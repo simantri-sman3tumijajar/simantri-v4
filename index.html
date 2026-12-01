@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <script>
+      (function() {
+        // Intercept and prevent benign unhandled rejections from Vite HMR WebSockets in iFrame proxy
+        function isIgnorableError(msg) {
+          if (!msg) return false;
+          var s = String(msg).toLowerCase();
+          return (
+            s.indexOf('websocket closed without opened') !== -1 ||
+            s.indexOf('timed out waiting for new targets') !== -1
+          );
+        }
+
+        var origError = console.error;
+        console.error = function() {
+          var str = '';
+          for (var i = 0; i < arguments.length; i++) {
+            var arg = arguments[i];
+            str += (typeof arg === 'string' ? arg : (arg && arg.message ? arg.message : JSON.stringify(arg) || '')) + ' ';
+          }
+          if (isIgnorableError(str)) {
+            return;
+          }
+          if (origError) {
+            origError.apply(console, arguments);
+          }
+        };
+
+        window.addEventListener('unhandledrejection', function(event) {
+          var reason = event && event.reason;
+          var msg = reason ? (reason.message || String(reason)) : '';
+          if (isIgnorableError(msg)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('error', function(event) {
+          var msg = event ? (event.message || String(event.error || '')) : '';
+          if (isIgnorableError(msg)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+    <title>SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar</title>
+    <meta name="description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
+    <link rel="canonical" href="https://simantri.sman3tumijajar.sch.id" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="id_ID" />
+    <meta property="og:site_name" content="SiMantri — SMAN 3 Tumijajar" />
+    <meta property="og:url" content="https://simantri.sman3tumijajar.sch.id" />
+    <meta property="og:title" content="SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar" />
+    <meta property="og:description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
+    <meta property="og:image" content="/og-simantri.jpg" />
+    <meta property="og:image:secure_url" content="/og-simantri.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar" />
+    <meta name="twitter:description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
+    <meta name="twitter:image" content="/og-simantri.jpg" />
+    <meta name="twitter:image:alt" content="Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SiMantri — SMAN 3 Tumijajar",
+        "alternateName": "Sistem Informasi & Manajemen Akademik Terpadu SMAN 3 Tumijajar",
+        "url": "https://simantri.sman3tumijajar.sch.id",
+        "image": "/og-simantri.jpg",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "All",
+        "inLanguage": "id-ID",
+        "description": "Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen & Koreksi AI, Ujian CBT Live, Rekap Nilai & e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah.",
+        "provider": {
+          "@type": "EducationalOrganization",
+          "name": "SMAN 3 Tumijajar"
+        }
+      }
+    </script>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#1e293b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SiMantri" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/logo-simantri-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/logo-simantri.png" />
+    <link rel="apple-touch-icon" href="/logo-simantri.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tinos:wght@400;700&display=swap"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tinos:wght@400;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tinos:wght@400;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-indigo-500 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

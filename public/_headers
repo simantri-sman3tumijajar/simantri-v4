@@ -1,0 +1,74 @@
+# Cloudflare Pages Custom Caching & Security Headers for SiMantri
+
+# 1. Dynamic HTML & Single-Page Application Routes: NEVER Cache Statically
+/*
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate, proxy-revalidate
+  Pragma: no-cache
+  Expires: 0
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)
+
+/index.html
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate, proxy-revalidate
+  Pragma: no-cache
+  Expires: 0
+
+# 2. Dynamic Backend APIs & Real-Time Streams: NEVER Cache
+/api/*
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate, proxy-revalidate
+  Pragma: no-cache
+  Expires: 0
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS
+  Access-Control-Allow-Headers: Content-Type, Authorization, Accept
+
+# 3. Service Worker & PWA Manifest: Revalidate Instantly
+/sw.js
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate, proxy-revalidate
+  Pragma: no-cache
+  Expires: 0
+
+/manifest.json
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate, proxy-revalidate
+  Pragma: no-cache
+  Expires: 0
+
+# 4. OpenGraph / WhatsApp Share Image & Official Logo Assets: Fast Edge Cache + Crawler CORS
+/og-simantri.jpg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+
+/logo-simantri.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+
+/logo-simantri-192.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+
+# 5. Static Compiled Bundles & Media with Hash: Long-term Immutable Cache
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  Vary: Accept-Encoding
+
+/assets/*.br
+  Cache-Control: public, max-age=31536000, immutable
+  Vary: Accept-Encoding
+
+/assets/*.gz
+  Cache-Control: public, max-age=31536000, immutable
+  Vary: Accept-Encoding
+
+/*.woff2
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.avif
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/*.webp
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400

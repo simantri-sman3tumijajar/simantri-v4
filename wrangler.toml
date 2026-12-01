@@ -1,0 +1,18 @@
+name = "simantri-v3-3"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"
+
+# Cloudflare D1 Database Binding for Real-Time Global Persistence
+[[d1_databases]]
+binding = "DB"
+database_name = "simantri-db"
+database_id = "072d0c15-04bf-4206-8da6-e9941c652045"
+migrations_dir = "migrations"
+
+# Optional Cloudflare KV Namespace for Fast Edge Caching & Presence
+# [[kv_namespaces]]
+# binding = "CACHE"
+# id = "simantri_edge_cache"
+
+[vars]
+NODE_ENV = "production"
