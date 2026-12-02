@@ -357,9 +357,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {
                   id: 'rekap-nilai-leger',
                   label: 'Input Nilai Sumatif & Bobot TP',
-                  desc: 'Pengisian nilai sumatif TP 1-6 & bobot penilaian',
+                  desc: 'Pengisian nilai sumatif TP & bobot penilaian',
                   icon: Calculator,
-                  badge: 'TP 1-6',
+                  badge: 'TP Dinamis',
                 },
                 {
                   id: 'rekap-nilai-olahranking',

@@ -1266,8 +1266,8 @@ export interface SubjectGradeRecapSheet {
   weightSemesterPercent: number; // default 50
   weightPTSPercent?: number; // default 50
   weightPASPercent?: number; // default 50
-  tpConfigs: TPConfig[]; // TP-1 to TP-6 descriptions
-  activeTPCount?: number; // 1 to 6 (default 6)
+  tpConfigs: TPConfig[]; // TP-1 to TP-N descriptions (unlimited)
+  activeTPCount?: number; // >= 1 (default 6, unlimited)
   tanggalCetak?: string; // e.g. "Desember 2026"
   studentRecords: StudentGradeRecord[];
   eraporMetadata?: ERaporMetadata;

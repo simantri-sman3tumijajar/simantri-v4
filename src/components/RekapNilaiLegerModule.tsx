@@ -90,6 +90,52 @@ export type CompetencyStyleType = 'deep_learning' | 'kurikulum_merdeka' | 'naras
 // Canonical string helper
 const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+const BASE_DEFAULT_TP_DESCRIPTIONS: string[] = [
+  'menganalisis dan memahami konsep esensial materi pembelajaran secara berkesadaran dan kontekstual',
+  'menerapkan penalaran kritis dan pemahaman konseptual mendalam dalam memecahkan masalah nyata',
+  'mengevaluasi data, fenomena, dan informasi pembelajaran secara mandiri dan bertanggung jawab',
+  'merumuskan ide dan gagasan solutif secara kreatif berdasarkan prinsip materi yang bermakna',
+  'mengomunikasikan argumentasi logis dan hasil observasi secara terstruktur dan reflektif',
+  'mengkreasi karya atau kesimpulan holistik berlandaskan etika, integritas, dan kecakapan hidup',
+];
+
+const buildDefaultTPConfig = (index1Based: number): TPConfig => ({
+  code: `TP-${index1Based}`,
+  description:
+    BASE_DEFAULT_TP_DESCRIPTIONS[index1Based - 1] ||
+    `menguasai dan mengaplikasikan tujuan pembelajaran ke-${index1Based} secara mandiri dan reflektif`,
+  officialCode: `TP.${1110 + index1Based}`,
+});
+
+const normalizeTPConfigs = (configs: TPConfig[] | undefined, count: number): TPConfig[] => {
+  const safeCount = Math.max(1, count);
+  const existingList = Array.isArray(configs) ? configs : [];
+  const byCode = new Map(existingList.map((t) => [t.code, t]));
+  const result: TPConfig[] = [];
+  for (let i = 1; i <= safeCount; i++) {
+    const code = `TP-${i}`;
+    const existing = byCode.get(code) || existingList[i - 1];
+    if (existing) {
+      result.push({
+        ...existing,
+        code,
+        description: existing.description ?? buildDefaultTPConfig(i).description,
+        officialCode: existing.officialCode || `TP.${1110 + i}`,
+      });
+    } else {
+      result.push(buildDefaultTPConfig(i));
+    }
+  }
+  existingList.forEach((t, idx) => {
+    const numMatch = t.code?.match(/^TP-(\d+)$/i);
+    const num = numMatch ? parseInt(numMatch[1], 10) : idx + 1;
+    if (num > safeCount && !result.some((r) => r.code === t.code)) {
+      result.push(t);
+    }
+  });
+  return result;
+};
+
 // Dictionary for subject acronyms and synonyms to guarantee accurate matching
 const SUBJECT_SYNONYMS: Record<string, string[]> = {
   'pendidikan agama islam': ['pai', 'agama islam', 'pabp islam', 'islam'],
@@ -169,7 +215,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     updateSchoolInfo,
   } = useApp();
   const school: SchoolInfo = state.schoolInfo || {};
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'operator' || currentUser?.roles?.includes('admin');
+  const isAdmin =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'operator' ||
+    currentUser?.roles?.includes('admin') ||
+    currentUser?.roles?.includes('operator');
 
   // Available classes & subjects
   const availableClasses = useMemo(() => {
@@ -290,15 +340,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     return `${tahunAjaran}_${semester}_${selectedClass}_${selectedSubject}`.replace(/[^a-zA-Z0-9_]/g, '_');
   }, [tahunAjaran, semester, selectedClass, selectedSubject]);
 
-  // Default TP Configurations (TP 1 to TP 6) with Deep Learning KKO
-  const defaultTPConfigs: TPConfig[] = useMemo(() => [
-    { code: 'TP-1', description: 'menganalisis dan memahami konsep esensial materi pembelajaran secara berkesadaran dan kontekstual' },
-    { code: 'TP-2', description: 'menerapkan penalaran kritis dan pemahaman konseptual mendalam dalam memecahkan masalah nyata' },
-    { code: 'TP-3', description: 'mengevaluasi data, fenomena, dan informasi pembelajaran secara mandiri dan bertanggung jawab' },
-    { code: 'TP-4', description: 'merumuskan ide dan gagasan solutif secara kreatif berdasarkan prinsip materi yang bermakna' },
-    { code: 'TP-5', description: 'mengomunikasikan argumentasi logis dan hasil observasi secara terstruktur dan reflektif' },
-    { code: 'TP-6', description: 'mengkreasi karya atau kesimpulan holistik berlandaskan etika, integritas, dan kecakapan hidup' },
-  ], []);
+  // Default TP Configurations (TP 1 to TP 6 base, expandable without limit)
+  const defaultTPConfigs: TPConfig[] = useMemo(
+    () => Array.from({ length: 6 }, (_, idx) => buildDefaultTPConfig(idx + 1)),
+    []
+  );
 
   // Sheet State (Local Sheet State with auto sync from/to AppState)
   const [sheet, setSheet] = useState<SubjectGradeRecapSheet>(() => {
@@ -366,9 +412,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         };
       });
 
+      const resolvedCount = Math.max(1, existing.activeTPCount || 6);
       setSheet({
         ...existing,
-        activeTPCount: existing.activeTPCount || 6,
+        activeTPCount: resolvedCount,
+        tpConfigs: normalizeTPConfigs(existing.tpConfigs, resolvedCount),
         tanggalCetak: existing.tanggalCetak || 'Desember 2026',
         studentRecords: updatedRecords,
         guruName: teacherForSubject.name,
@@ -421,11 +469,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   const [pasteExcelText, setPasteExcelText] = useState<string>('');
   const [pasteTargetCol, setPasteTargetCol] = useState<string>('TP-1');
 
-  // Active TP columns array based on activeTPCount (1 to 6)
-  const activeTPCount = sheet.activeTPCount || 6;
+  // Active TP columns array based on activeTPCount (>= 1, unlimited)
+  const activeTPCount = Math.max(1, sheet.activeTPCount || 6);
   const activeTPKeys = useMemo(() => {
     return Array.from({ length: activeTPCount }, (_, i) => `TP-${i + 1}`);
   }, [activeTPCount]);
+  const normalizedActiveTPConfigs = useMemo(() => {
+    return normalizeTPConfigs(sheet.tpConfigs, activeTPCount).slice(0, activeTPCount);
+  }, [sheet.tpConfigs, activeTPCount]);
+
+  useEffect(() => {
+    const isValidCol = (col: string) => col === 'PTS' || col === 'PAS' || activeTPKeys.includes(col);
+    if (!isValidCol(syncTargetColumn)) setSyncTargetColumn('TP-1');
+    if (!isValidCol(batchTargetCol)) setBatchTargetCol('TP-1');
+    if (!isValidCol(pasteTargetCol)) setPasteTargetCol('TP-1');
+  }, [activeTPKeys, syncTargetColumn, batchTargetCol, pasteTargetCol]);
 
   // Lock status helpers
   const isSheetFinalLocked = Boolean(sheet.isFinalLocked);
@@ -510,7 +568,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return '';
     }
 
-    const tpConfigs = sheet.tpConfigs || defaultTPConfigs;
+    const tpConfigs = normalizedActiveTPConfigs;
     const maxDesc = tpConfigs.find((t) => t.code === maxTPCode)?.description || '';
     const minDesc = tpConfigs.find((t) => t.code === minTPCode)?.description || '';
 
@@ -557,7 +615,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     }
 
     return `Menunjukkan pemahaman yang sangat mendalam dalam ${maxDesc}.`;
-  }, [calculateStudentAverages, sheet.tpConfigs, sheet.mataPelajaran, sheet.kktp, defaultTPConfigs, competencyStyle]);
+  }, [calculateStudentAverages, normalizedActiveTPConfigs, sheet.mataPelajaran, sheet.kktp, competencyStyle]);
 
   // E-Rapor SMA Validation & Checkbox Management
   const getStudentERaporValidation = useCallback(
@@ -768,7 +826,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       showToast('Menyiapkan Pratinjau', 'Sedang merender lembar Asesmen Harian TP...', 'info');
       const { doc, blobUrl } = await generateTab3FormatifTPPDF(sheet, school);
       setPdfPreviewData({
-        title: `Asesmen Harian TP 1-6 - ${sheet.mataPelajaran} (${sheet.kelas})`,
+        title: `Asesmen Harian TP 1-${activeTPCount} - ${sheet.mataPelajaran} (${sheet.kelas})`,
         subtitle: `Tahun Pelajaran ${sheet.tahunAjaran} Semester ${sheet.semester}`,
         blobUrl,
         fileName: `Asesmen_Harian_TP_${sheet.mataPelajaran}_${sheet.kelas}.pdf`,
@@ -874,44 +932,57 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     showToast('PDF Diunduh', 'Dokumen PDF Leger Historis berhasil diunduh.', 'success');
   };
 
-  // Adjust active TP count (+ / -)
+  // Adjust active TP count (+ / -) — unlimited for all subject teachers, admin & operator
   const handleAddTP = () => {
     if (isLockedOrFinal) {
       showToast('Akses Terkunci', isSheetFinalLocked ? 'Nilai telah berstatus FINAL permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
-    if (activeTPCount >= 6) {
-      showToast('Batas Maksimal', 'Jumlah Tujuan Pembelajaran (TP) maksimal adalah 6 kolom.', 'info');
-      return;
-    }
-    const updated = { ...sheet, activeTPCount: activeTPCount + 1, updatedAt: new Date().toISOString() };
+    const nextCount = activeTPCount + 1;
+    const updated = {
+      ...sheet,
+      activeTPCount: nextCount,
+      tpConfigs: normalizeTPConfigs(sheet.tpConfigs, nextCount),
+      updatedAt: new Date().toISOString(),
+    };
     setSheet(updated);
     saveGradeRecapSheet(updated);
-    showToast('TP Ditambahkan', `Kolom TP ${activeTPCount + 1} kini aktif.`, 'success');
+    showToast('TP Ditambahkan', `Kolom TP ${nextCount} kini aktif.`, 'success');
   };
 
   const handleRemoveTP = () => {
-    if (isLocked) {
-      showToast('Akses Terkunci', 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
+    if (isLockedOrFinal) {
+      showToast('Akses Terkunci', isSheetFinalLocked ? 'Nilai telah berstatus FINAL permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
     if (activeTPCount <= 1) {
       showToast('Batas Minimal', 'Jumlah Tujuan Pembelajaran (TP) minimal adalah 1 kolom.', 'info');
       return;
     }
-    const updated = { ...sheet, activeTPCount: activeTPCount - 1, updatedAt: new Date().toISOString() };
+    const nextCount = activeTPCount - 1;
+    const updated = {
+      ...sheet,
+      activeTPCount: nextCount,
+      tpConfigs: normalizeTPConfigs(sheet.tpConfigs, nextCount),
+      updatedAt: new Date().toISOString(),
+    };
     setSheet(updated);
     saveGradeRecapSheet(updated);
     showToast('TP Dikurangi', `Kolom TP ${activeTPCount} dinonaktifkan.`, 'info');
   };
 
   const handleUpdateActiveTPCount = (count: number) => {
-    if (isLocked) {
-      showToast('Akses Terkunci', 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
+    if (isLockedOrFinal) {
+      showToast('Akses Terkunci', isSheetFinalLocked ? 'Nilai telah berstatus FINAL permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
-    const safeCount = Math.max(1, Math.min(6, count));
-    const updated = { ...sheet, activeTPCount: safeCount, updatedAt: new Date().toISOString() };
+    const safeCount = Math.max(1, Math.floor(Number(count) || 1));
+    const updated = {
+      ...sheet,
+      activeTPCount: safeCount,
+      tpConfigs: normalizeTPConfigs(sheet.tpConfigs, safeCount),
+      updatedAt: new Date().toISOString(),
+    };
     setSheet(updated);
     saveGradeRecapSheet(updated);
     showToast('Jumlah TP Diperbarui', `Jumlah Tujuan Pembelajaran diatur menjadi ${safeCount} TP.`, 'success');
@@ -1501,7 +1572,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return;
     }
 
-    const updatedConfigs = (sheet.tpConfigs || defaultTPConfigs).map((t) => {
+    const updatedConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((t) => {
       const raw = t.description || '';
       return {
         ...t,
@@ -1563,7 +1634,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           `Deskripsi ${invalidTP.code} melebihi 100 karakter (${invalidTP.description.length} karakter). Sistem otomatis memangkas ke 100 karakter agar file tidak ditolak mesin e-Rapor SMA.`,
           'warning'
         );
-        const trimmedConfigs = (sheet.tpConfigs || defaultTPConfigs).map((t) => ({
+        const trimmedConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((t) => ({
           ...t,
           description: (t.description || '').length > 100 ? (t.description || '').substring(0, 100) : (t.description || ''),
         }));
@@ -1611,7 +1682,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           studentName: row.nama,
           kelas: sheet.kelas,
           nisn: row.nisn || existing?.nisn,
-          tpScores: existing?.tpScores || { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
+          tpScores: existing?.tpScores || {},
           tpAchievements: row.tpAchievements || existing?.tpAchievements || {},
           ptsScore: existing?.ptsScore ?? null,
           pasScore: row.nilaiRapor ?? existing?.pasScore ?? null,
@@ -1622,10 +1693,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         };
       });
 
+      const resolvedImportTPCount = Math.max(1, parsed.tpConfigs.length || sheet.activeTPCount || 6);
       const updatedSheet: SubjectGradeRecapSheet = {
         ...sheet,
-        activeTPCount: Math.min(6, Math.max(1, parsed.tpConfigs.length || sheet.activeTPCount || 4)),
-        tpConfigs: parsed.tpConfigs.length > 0 ? parsed.tpConfigs : sheet.tpConfigs,
+        activeTPCount: resolvedImportTPCount,
+        tpConfigs: parsed.tpConfigs.length > 0 ? normalizeTPConfigs(parsed.tpConfigs, resolvedImportTPCount) : normalizeTPConfigs(sheet.tpConfigs, resolvedImportTPCount),
         studentRecords: updatedRecords.length > 0 ? updatedRecords : sheet.studentRecords,
         eraporMetadata: {
           rombelPembelajaranId: parsed.rombelPembelajaranId,
@@ -1686,14 +1758,14 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     );
   };
 
-  // Apply Deep Learning Bloom Verbs Template to TP 1-6
+  // Apply Deep Learning Bloom Verbs Template to active TP 1..N
   const handleApplyDeepLearningTPTemplate = () => {
-    if (isLocked) {
-      showToast('Akses Terkunci', 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
+    if (isLockedOrFinal) {
+      showToast('Akses Terkunci', isSheetFinalLocked ? 'Nilai telah berstatus FINAL permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
     const cleanSubj = sheet.mataPelajaran;
-    const newConfigs: TPConfig[] = [
+    const baseDeepConfigs: TPConfig[] = [
       { code: 'TP-1', description: `menganalisis dan memahami konsep esensial materi ${cleanSubj} secara berkesadaran dan kontekstual` },
       { code: 'TP-2', description: `menerapkan penalaran kritis dan pemecahan masalah kompleks pada pembelajaran ${cleanSubj}` },
       { code: 'TP-3', description: `mengevaluasi fakta, bukti empiris, dan fenomena materi ${cleanSubj} secara mandiri dan reflektif` },
@@ -1701,20 +1773,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       { code: 'TP-5', description: `mengomunikasikan ide, sintesis materi, dan argumentasi logis secara kolaboratif dan efektif` },
       { code: 'TP-6', description: `mengkreasi karya nyata atau kesimpulan holistik berlandaskan integritas dan kecakapan hidup` },
     ];
+    const newConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((tp, idx) =>
+      baseDeepConfigs[idx]
+        ? { ...tp, description: baseDeepConfigs[idx].description }
+        : { ...tp, description: `mengaplikasikan capaian mendalam TP ${idx + 1} pada materi ${cleanSubj} secara reflektif` }
+    );
 
     const updated = { ...sheet, tpConfigs: newConfigs, updatedAt: new Date().toISOString() };
     setSheet(updated);
     saveGradeRecapSheet(updated);
-    showToast('Template TP Diterapkan', `Deskripsi TP 1-6 disesuaikan dengan Kata Kerja Operasional Pembelajaran Mendalam (Deep Learning).`, 'success');
+    showToast('Template TP Diterapkan', `Deskripsi TP 1-${activeTPCount} disesuaikan dengan Kata Kerja Operasional Pembelajaran Mendalam (Deep Learning).`, 'success');
   };
 
   // Apply Sample TP from Prompt Specification (HAM, Demokrasi, Talenta)
   const handleApplySampleTPFromPrompt = () => {
-    if (isLocked) {
-      showToast('Akses Terkunci', 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
+    if (isLockedOrFinal) {
+      showToast('Akses Terkunci', isSheetFinalLocked ? 'Nilai telah berstatus FINAL permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
-    const sampleConfigs: TPConfig[] = [
+    const baseSampleConfigs: TPConfig[] = [
       { code: 'TP-1', description: 'menganalisis dan memperjuangkan Hak Asasi Manusia sebagai anugerah Allah yang wajib dihormati' },
       { code: 'TP-2', description: 'menerapkan sikap demokrasi yang kritis dan damai berdasarkan nilai-nilai kasih Kristiani' },
       { code: 'TP-3', description: 'mengembangkan talenta secara bertanggung jawab untuk memuliakan Allah dan melayani sesama' },
@@ -1722,6 +1799,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       { code: 'TP-5', description: 'mengomunikasikan keteladanan kasih dan kerukunan antarsesama secara reflektif' },
       { code: 'TP-6', description: 'mengkreasi karya nyata yang berdampak positif berlandaskan integritas dan nilai luhur' },
     ];
+    const sampleConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((tp, idx) =>
+      baseSampleConfigs[idx] ? { ...tp, description: baseSampleConfigs[idx].description } : tp
+    );
 
     const updated = {
       ...sheet,
@@ -1732,7 +1812,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     };
     setSheet(updated);
     saveGradeRecapSheet(updated);
-    showToast('Contoh Spesifikasi Diterapkan', 'Deskripsi TP 1-6 dan materi "HAM, DEMOKRASI & TALENTA" berhasil diterapkan.', 'success');
+    showToast('Contoh Spesifikasi Diterapkan', `Deskripsi TP 1-${activeTPCount} dan materi "HAM, DEMOKRASI & TALENTA" berhasil diterapkan.`, 'success');
   };
 
   // Quick lookup for student NISN
@@ -1798,24 +1878,23 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             if (nums.length >= 1) {
               updatedCount++;
               const manualFlags = { ...(record.manualFlags || {}) };
+              const nextTpScores: Record<string, number | null> = { ...record.tpScores };
               activeTPKeys.forEach((k, i) => {
-                if (nums[i] !== undefined) manualFlags[k] = true;
+                if (nums[i] !== undefined) {
+                  nextTpScores[k] = nums[i];
+                  manualFlags[k] = true;
+                }
               });
-              if (nums[6] !== undefined) manualFlags['PTS'] = true;
-              if (nums[7] !== undefined) manualFlags['PAS'] = true;
+              const ptsIdx = activeTPKeys.length;
+              const pasIdx = activeTPKeys.length + 1;
+              if (nums[ptsIdx] !== undefined) manualFlags['PTS'] = true;
+              if (nums[pasIdx] !== undefined) manualFlags['PAS'] = true;
 
               return {
                 ...record,
-                tpScores: {
-                  'TP-1': nums[0] ?? record.tpScores['TP-1'],
-                  'TP-2': nums[1] ?? record.tpScores['TP-2'],
-                  'TP-3': nums[2] ?? record.tpScores['TP-3'],
-                  'TP-4': nums[3] ?? record.tpScores['TP-4'],
-                  'TP-5': nums[4] ?? record.tpScores['TP-5'],
-                  'TP-6': nums[5] ?? record.tpScores['TP-6'],
-                },
-                ptsScore: nums[6] ?? record.ptsScore,
-                pasScore: nums[7] ?? record.pasScore,
+                tpScores: nextTpScores,
+                ptsScore: nums[ptsIdx] ?? record.ptsScore,
+                pasScore: nums[pasIdx] ?? record.pasScore,
                 manualFlags,
               };
             }
@@ -2731,20 +2810,20 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <div className="flex items-center gap-1 bg-amber-50 p-1 rounded-xl border border-amber-300">
                     <button
                       type="button"
-                      disabled={isLocked || activeTPCount <= 1}
+                      disabled={isLockedOrFinal || activeTPCount <= 1}
                       onClick={handleRemoveTP}
-                      className="w-6 h-6 rounded-lg bg-white border border-amber-300 flex items-center justify-center font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
-                      title="Kurangi kolom TP"
+                      className="w-7 h-7 rounded-lg bg-white border border-amber-300 flex items-center justify-center font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40 cursor-pointer transition-colors"
+                      title="Kurangi kolom TP (minimal 1 TP)"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="px-2 font-black text-amber-950 text-xs">{activeTPCount} TP</span>
+                    <span className="px-2.5 font-black text-amber-950 text-xs tabular-nums">{activeTPCount} TP</span>
                     <button
                       type="button"
-                      disabled={isLocked || activeTPCount >= 6}
+                      disabled={isLockedOrFinal}
                       onClick={handleAddTP}
-                      className="w-6 h-6 rounded-lg bg-white border border-amber-300 flex items-center justify-center font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
-                      title="Tambah kolom TP"
+                      className="w-7 h-7 rounded-lg bg-amber-500 border border-amber-600 flex items-center justify-center font-bold text-white hover:bg-amber-600 disabled:opacity-40 cursor-pointer shadow-2xs transition-colors"
+                      title="Tambah kolom TP (tanpa batas)"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -3326,9 +3405,32 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
             {/* Right Col: Tabel Referensi Tujuan Pembelajaran */}
             <div className="space-y-3">
-              <div className="p-3 bg-amber-500 text-slate-950 rounded-2xl font-black text-xs uppercase flex items-center justify-between shadow-2xs">
-                <span>Tabel Referensi Tujuan Pembelajaran</span>
-                <Sliders className="w-4 h-4" />
+              <div className="p-3 bg-amber-500 text-slate-950 rounded-2xl font-black text-xs uppercase flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                <div className="flex items-center gap-1.5">
+                  <Sliders className="w-4 h-4 shrink-0" />
+                  <span>Referensi Tujuan Pembelajaran</span>
+                </div>
+                <div className="flex items-center gap-1 bg-white/90 px-1.5 py-0.5 rounded-xl border border-amber-600/40 normal-case">
+                  <button
+                    type="button"
+                    disabled={isLockedOrFinal || activeTPCount <= 1}
+                    onClick={handleRemoveTP}
+                    className="w-6 h-6 rounded-lg bg-amber-100 hover:bg-amber-200 flex items-center justify-center text-amber-950 disabled:opacity-40 cursor-pointer"
+                    title="Kurangi kolom TP"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="px-1.5 font-black text-amber-950 text-[11px] tabular-nums">{activeTPCount} TP</span>
+                  <button
+                    type="button"
+                    disabled={isLockedOrFinal}
+                    onClick={handleAddTP}
+                    className="w-6 h-6 rounded-lg bg-amber-600 hover:bg-amber-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
+                    title="Tambah kolom TP (tanpa batas)"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-amber-300 shadow-xs bg-white">
@@ -3342,7 +3444,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-amber-200">
-                    {(sheet.tpConfigs || defaultTPConfigs).slice(0, activeTPCount).map((tp, idx) => (
+                    {normalizedActiveTPConfigs.map((tp) => (
                       <tr key={tp.code} className="hover:bg-amber-50/50">
                         <td className="p-2.5 text-center font-black text-amber-950 align-top bg-amber-50/80 border-r border-amber-200">
                           <span className="px-2 py-0.5 rounded bg-amber-200 border border-amber-300 block text-xs">
@@ -3352,7 +3454,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         <td className="p-2 align-top bg-amber-50/40">
                           <textarea
                             maxLength={100}
-                            disabled={isLocked}
+                            disabled={isLockedOrFinal}
                             value={tp.description}
                             onChange={(e) => {
                               const raw = e.target.value;
@@ -3360,7 +3462,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                               if (raw.length > 100) {
                                 showToast('Batas Karakter', 'Deskripsi TP dibatasi maksimal 100 karakter untuk kesesuaian format resmi e-Rapor SMA.', 'warning');
                               }
-                              const newConfigs = (sheet.tpConfigs || defaultTPConfigs).map((t) =>
+                              const newConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((t) =>
                                 t.code === tp.code ? { ...t, description: trimmed } : t
                               );
                               const updated = { ...sheet, tpConfigs: newConfigs, updatedAt: new Date().toISOString() };
@@ -3510,7 +3612,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           {/* TP Character Length Warning Banner (if any TP exceeds 100 chars) */}
           {(() => {
-            const overlengthTPs = (sheet.tpConfigs || defaultTPConfigs).slice(0, activeTPCount).filter((t) => (t.description || '').length > 100);
+            const overlengthTPs = normalizedActiveTPConfigs.filter((t) => (t.description || '').length > 100);
             if (overlengthTPs.length === 0) return null;
             return (
               <div className="p-4 bg-amber-50 border-2 border-amber-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -3568,16 +3670,37 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <div className="flex items-center gap-1 text-xs">
+                    <div className="flex items-center gap-1.5 text-xs flex-wrap">
                       <span className="font-bold text-slate-600">Jumlah TP:</span>
+                      <div className="flex items-center gap-1 bg-amber-50 p-1 rounded-xl border border-amber-300">
+                        <button
+                          type="button"
+                          disabled={isLockedOrFinal || activeTPCount <= 1}
+                          onClick={handleRemoveTP}
+                          className="w-6 h-6 rounded-lg bg-white border border-amber-300 flex items-center justify-center font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+                          title="Kurangi jumlah TP"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="px-2 font-black text-amber-950 text-xs tabular-nums">{activeTPCount} TP</span>
+                        <button
+                          type="button"
+                          disabled={isLockedOrFinal}
+                          onClick={handleAddTP}
+                          className="w-6 h-6 rounded-lg bg-amber-500 border border-amber-600 flex items-center justify-center font-bold text-white hover:bg-amber-600 disabled:opacity-40 cursor-pointer"
+                          title="Tambah kolom TP (tanpa batas)"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                       <div className="flex items-center gap-1">
                         {[1, 2, 3, 4, 5, 6].map((num) => (
                           <button
                             key={num}
                             type="button"
-                            disabled={isLocked}
+                            disabled={isLockedOrFinal}
                             onClick={() => handleUpdateActiveTPCount(num)}
-                            className={`w-7 h-7 rounded-lg font-bold text-xs cursor-pointer transition-all ${
+                            className={`w-7 h-7 rounded-lg font-bold text-xs cursor-pointer transition-all disabled:opacity-40 ${
                               activeTPCount === num
                                 ? 'bg-indigo-600 text-white shadow-xs'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -3591,9 +3714,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
                     <button
                       type="button"
-                      disabled={isLocked}
+                      disabled={isLockedOrFinal}
                       onClick={handleApplyDeepLearningTPTemplate}
-                      className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-40"
                       title="Terapkan kata kerja operasional Pembelajaran Mendalam (Deep Learning)"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-purple-600" />
@@ -3603,7 +3726,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {(sheet.tpConfigs || defaultTPConfigs).slice(0, activeTPCount).map((tp, idx) => {
+                  {normalizedActiveTPConfigs.map((tp, idx) => {
                     const descLen = (tp.description || '').length;
                     return (
                       <div key={tp.code} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
@@ -3614,10 +3737,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             </span>
                             <input
                               type="text"
-                              disabled={isLocked}
+                              disabled={isLockedOrFinal}
                               value={tp.officialCode || `TP.${1111 + idx}`}
                               onChange={(e) => {
-                                const newConfigs = (sheet.tpConfigs || defaultTPConfigs).map((t) =>
+                                const newConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((t) =>
                                   t.code === tp.code ? { ...t, officialCode: e.target.value } : t
                                 );
                                 const updated = { ...sheet, tpConfigs: newConfigs, updatedAt: new Date().toISOString() };
@@ -3648,7 +3771,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
                         <textarea
                           maxLength={100}
-                          disabled={isLocked}
+                          disabled={isLockedOrFinal}
                           value={tp.description || ''}
                           onChange={(e) => {
                             const raw = e.target.value;
@@ -3656,7 +3779,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             if (raw.length > 100) {
                               showToast('Batas Karakter', 'Deskripsi TP dibatasi maksimal 100 karakter untuk kesesuaian format resmi e-Rapor SMA.', 'warning');
                             }
-                            const newConfigs = (sheet.tpConfigs || defaultTPConfigs).map((t) =>
+                            const newConfigs = normalizeTPConfigs(sheet.tpConfigs, activeTPCount).map((t) =>
                               t.code === tp.code ? { ...t, description: trimmed } : t
                             );
                             const updated = { ...sheet, tpConfigs: newConfigs, updatedAt: new Date().toISOString() };
@@ -3777,7 +3900,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </tr>
                 <tr className="bg-slate-700 text-white font-bold text-center text-[10.5px]">
                   {activeTPKeys.map((k, i) => {
-                    const tpCfg = sheet.tpConfigs?.[i];
+                    const tpCfg = normalizedActiveTPConfigs[i];
                     return (
                       <th key={k} className="p-1.5 border border-slate-600 bg-blue-800/80 min-w-[125px]" title={tpCfg?.description}>
                         <div className="font-black text-cyan-200">{tpCfg?.officialCode || `TP.${1111 + i}`}</div>
@@ -4577,7 +4700,15 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         const jClean = cleanCanonical(a.judul);
                         const isAsts = a.jenis === 'ASTS' || jClean.includes('asts') || jClean.includes('pts') || jClean.includes('tengah');
                         const isAsas = a.jenis === 'ASAS' || jClean.includes('asas') || jClean.includes('pas') || jClean.includes('akhir');
-                        const targetLabel = isAsts ? 'PTS' : isAsas ? 'PAS' : `TP ${Math.min(activeTPCount, i + 1)}`;
+                        const tpOrderIdx = matchingAssessments
+                          .slice(0, i + 1)
+                          .filter((m) => {
+                            const mj = cleanCanonical(m.judul);
+                            const mAsts = m.jenis === 'ASTS' || mj.includes('asts') || mj.includes('pts') || mj.includes('tengah');
+                            const mAsas = m.jenis === 'ASAS' || mj.includes('asas') || mj.includes('pas') || mj.includes('akhir');
+                            return !mAsts && !mAsas;
+                          }).length;
+                        const targetLabel = isAsts ? 'PTS' : isAsas ? 'PAS' : tpOrderIdx <= activeTPCount ? `TP ${tpOrderIdx}` : `Tidak dipetakan (> TP ${activeTPCount})`;
 
                         return (
                           <div key={a.id} className="p-2.5 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 shadow-2xs">

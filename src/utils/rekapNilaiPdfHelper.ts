@@ -296,7 +296,7 @@ export async function generateTab2PengetahuanCompetencyPDF(
 }
 
 /**
- * 3. TAB 3: ASESMEN HARIAN (TP 1 - TP 6)
+ * 3. TAB 3: ASESMEN HARIAN (TP 1 - TP N)
  */
 export async function generateTab3FormatifTPPDF(
   sheet: SubjectGradeRecapSheet,
@@ -308,11 +308,12 @@ export async function generateTab3FormatifTPPDF(
     format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM],
   });
 
+  const activeTPCount = Math.max(1, sheet.activeTPCount || 6);
   const startY = await drawOfficialKop(doc, school, 10, { pageWidth: F4_PAPER_HEIGHT_MM });
 
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
-  doc.text('REKAPITULASI NILAI ASESMEN HARIAN (TUJUAN PEMBELAJARAN TP 1 - TP 6)', F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
+  doc.text(`REKAPITULASI NILAI ASESMEN HARIAN (TUJUAN PEMBELAJARAN TP 1 - TP ${activeTPCount})`, F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
   doc.setFontSize(9);
   doc.setFont('times', 'normal');
   doc.text(
@@ -322,7 +323,6 @@ export async function generateTab3FormatifTPPDF(
     { align: 'center' }
   );
 
-  const activeTPCount = sheet.activeTPCount || 6;
   const tpHeaders = Array.from({ length: activeTPCount }, (_, i) => `TP-${i + 1}`);
 
   const head = [
@@ -347,18 +347,21 @@ export async function generateTab3FormatifTPPDF(
     ];
   });
 
+  const fontSize = activeTPCount > 18 ? 6 : activeTPCount > 12 ? 6.5 : 7.5;
+  const namaColWidth = activeTPCount > 14 ? 48 : activeTPCount > 10 ? 55 : 65;
+
   autoTable(doc, {
     startY: startY + 13,
     head: head,
     body: body,
-    styles: { font: 'times', fontSize: 7.5, cellPadding: 2, halign: 'center' },
+    styles: { font: 'times', fontSize, cellPadding: activeTPCount > 12 ? 1.2 : 2, halign: 'center' },
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     columnStyles: {
       0: { cellWidth: 8 },
-      1: { cellWidth: 26 },
-      2: { cellWidth: 65, halign: 'left' },
-      [activeTPCount + 3]: { cellWidth: 20, fontStyle: 'bold' },
-      [activeTPCount + 4]: { cellWidth: 28 },
+      1: { cellWidth: 24 },
+      2: { cellWidth: namaColWidth, halign: 'left' },
+      [activeTPCount + 3]: { cellWidth: 18, fontStyle: 'bold' },
+      [activeTPCount + 4]: { cellWidth: 25 },
     },
     didDrawPage: (data) => {
       doc.setFontSize(7);

@@ -59,7 +59,7 @@ export async function exportERaporSMAExcel(
     views: [{ showGridLines: true }],
   });
 
-  const activeTPCount = Math.max(1, Math.min(6, sheet.activeTPCount || sheet.tpConfigs?.length || 4));
+  const activeTPCount = Math.max(1, sheet.activeTPCount || sheet.tpConfigs?.length || 4);
   const JML_TP = activeTPCount;
   const JML_SISWA = sheet.studentRecords.length;
   const LAST_SISWA_ROW = 6 + JML_SISWA;
@@ -513,7 +513,7 @@ export async function parseERaporSMATemplate(file: File): Promise<ParsedERaporTe
   // Determine TP columns between Col H (8) and col with header "TR"
   let trColIndex = 0;
   const row6 = ws.getRow(6);
-  for (let c = 8; c <= 30; c++) {
+  for (let c = 8; c <= Math.max(100, ws.columnCount || 100); c++) {
     const val = row6.getCell(c).value?.toString()?.trim().toUpperCase();
     if (val === 'TR') {
       trColIndex = c;

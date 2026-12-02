@@ -258,7 +258,7 @@ export const RekapNilaiDashboardView: React.FC = () => {
                 Pusat Pengolahan Rekapitulasi Nilai &amp; Leger IKM
               </h1>
               <p className="text-sm text-slate-300 max-w-3xl leading-relaxed mt-1">
-                Kelola rekap nilai sumatif Tujuan Pembelajaran (TP 1-6), kalkulasi Nilai Akhir Rapor, validasi Ceklis TP format resmi e-Rapor SMA, dan pencetakan buku Leger Kelas SMAN 3 Tumijajar.
+                Kelola rekap nilai sumatif Tujuan Pembelajaran (TP dinamis), kalkulasi Nilai Akhir Rapor, validasi Ceklis TP format resmi e-Rapor SMA, dan pencetakan buku Leger Kelas SMAN 3 Tumijajar.
               </p>
             </div>
 
@@ -299,7 +299,7 @@ export const RekapNilaiDashboardView: React.FC = () => {
           className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-950 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer border border-indigo-200"
         >
           <Calculator className="w-3.5 h-3.5" />
-          <span>1. Input Nilai Sumatif (TP 1-6)</span>
+          <span>1. Input Nilai Sumatif (TP)</span>
         </button>
 
         <button
