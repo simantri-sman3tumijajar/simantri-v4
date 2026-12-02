@@ -8,6 +8,7 @@ import compression from 'compression';
 import mammoth from 'mammoth';
 import { resolveRouteSeoMetadata } from './src/utils/seoMetadata.ts';
 import { applyDeltaToSlice, mergeEntityFieldLevelLWW } from './src/lib/sync-engine/conflictResolver.ts';
+import { extractOfficeOrTextFromBase64, parseExamContentDeterministic } from './src/utils/examDocumentParser.ts';
 
 const isIgnorableServerLog = (str: string): boolean => {
   if (!str) return false;
@@ -3105,135 +3106,146 @@ Kembalikan seluruh baris siswa yang terdeteksi dalam format JSON Array terstrukt
   }
 });
 
-// 7b. Gemini AI Dedicated OCR Parser for Teacher Answer Key Photo (Math, Physics, Chemistry Formulas & Step-by-Step Solutions)
+// 7b. Gemini AI Dedicated OCR Parser for Teacher Answer Key Photo / Word / Excel / PDF (Mixed PG & Essay + STEM Formulas)
 app.post('/api/gemini/parse-answer-key', async (req: Request, res: Response) => {
+  let deterministicFallback: any = null;
   try {
-    const { rawText, imageBase64, imagesBase64, mimeType = 'image/jpeg', examType = 'ASTS', subjectName = 'Umum' } = req.body;
+    const { rawText = '', imageBase64, imagesBase64, mimeType = 'image/jpeg', fileName = '', examType = 'ASTS', subjectName = 'Umum' } = req.body;
 
     const parts: any[] = [];
+    const docTextChunks: string[] = rawText ? [rawText] : [];
     const imageList: string[] = Array.isArray(imagesBase64) && imagesBase64.length > 0
       ? imagesBase64
       : imageBase64 ? [imageBase64] : [];
 
-    imageList.forEach((imgData) => {
-      if (imgData) {
+    for (const imgData of imageList) {
+      if (!imgData) continue;
+      // Extract data URI mimeType if embedded
+      const uriMimeMatch = imgData.match(/^data:([^;]+);base64,/i);
+      const itemMime = uriMimeMatch?.[1] || mimeType;
+      const docExtract = await extractOfficeOrTextFromBase64(imgData, itemMime, fileName);
+      if (docExtract.handledAsDocumentText) {
+        if (docExtract.extractedText) docTextChunks.push(docExtract.extractedText);
+        if (docExtract.deterministicResult) {
+          deterministicFallback = docExtract.deterministicResult;
+        }
+      } else {
         const cleanBase64 = imgData.replace(/^data:[^;]+;base64,/, '');
         parts.push({
           inlineData: {
-            mimeType: mimeType,
+            mimeType: itemMime,
             data: cleanBase64,
           },
         });
       }
-    });
+    }
+
+    const mergedRawText = docTextChunks.filter(Boolean).join('\n\n');
+    if (!deterministicFallback && mergedRawText) {
+      deterministicFallback = parseExamContentDeterministic(mergedRawText);
+    }
 
     const prompt = `Anda adalah Pakar Pengenal Kunci Jawaban & OCR Rumus STEM (Matematika, Fisika, Kimia) SMAN 3 Tumijajar.
-Tugas Anda adalah membedah foto/dokumen kunci jawaban guru atas mata pelajaran "${subjectName}" (${examType === 'ASTS' ? 'Soal Essay/Uraian' : 'Soal Pilihan Ganda'}).
-Meskipun berupa foto tulisan tangan guru, catetan papan tulis, atau ketikan dokumen yang mencakup beberapa butir soal sekaligus, bacalah dengan akurasi ultra-tinggi!
+Tugas Anda adalah membedah foto/dokumen kunci jawaban guru atas mata pelajaran "${subjectName}" (Asesmen: ${examType}).
+Dokumen bisa berisi KUNCI PILIHAN GANDA (PG/BS/PG Kompleks), KUNCI ESSAY/URAIAN, ATAU GABUNGAN KEDUANYA dalam satu berkas!
+Ekstrak SELURUH kunci PG ke dalam \`mcqQuestions\` dan SELURUH kunci Essay/Uraian ke dalam \`essayRubrik\`.
 
 PRINSIP UTAMA: DATA APA ADANYA (VERBATIM):
-- Ekstrak seluruh teks butir soal, kunci jawaban, dan pembahasan secara APA ADANYA (verbatim) sesuai persis dengan apa yang tertulis/tercantum pada dokumen atau foto guru.
-- JANGAN PERNAH mengubah, memparafrase, menyunting, menambah, atau mengurangi kalimat asli guru. Pertahankan kata demi kata, simbol, dan susunan kalimat asli dari guru.
-- Kunci jawaban guru adalah data apa adanya (verbatim). DILARANG KERAS mengganti, mengubah, atau menebak kunci jawaban yang berbeda dari apa yang tertulis pada dokumen atau foto guru.
+- Ekstrak seluruh teks butir soal, kunci jawaban, dan pembahasan secara APA ADANYA (verbatim) sesuai dokumen/foto guru.
+- JANGAN PERNAH mengubah, memparafrase, atau mengganti kunci jawaban asli guru.
+- Untuk rumus STEM gunakan unicode standar teks bersih (x², H₂O, Fe²⁺, ΔH) tanpa sintaks $...$ LaTeX.
+- Untuk setiap soal essay, isi 'essayType' ('TERBUKA' atau 'TERTUTUP'), 'catatanKhususGuru', dan 'skorMaks'.
 
-PENTING UNTUK RUMUS MATEMATIKA, FISIKA, & KIMIA:
-1. Bacalah dengan cermat seluruh simbol matematika: persamaan aljabar, kalkulus, trigonometri, limit, turunan, integral, matriks, pecahan, dan eksponen.
-2. Untuk FISIKA: kenali persamaan kinematika/dinamika, variabel fisik, Hukum Newton, Listrik Magnet, Termodinamika, dan satuan (N, J, Pa, m/s^2, Hz, Ohm) dengan presisi.
-3. Untuk KIMIA: tulislah persamaan reaksi kimia seimbang (misal: 2H2 + O2 -> 2H2O), molekul (H2SO4, NaOH), wujud zat (s, l, g, aq), tata nama, dan perhitungan mol/stoikiometri/pH secara rinci apa adanya.
-4. Pada \`kunciJawaban\` atau \`pembahasan\`, sertakan langkah-langkah pengerjaan/derivasi rumus apa adanya secara runtut dan rapi.
-5. JANGAN PERNAH menggunakan pembatas dollar ($...$ atau $$...$$) atau sintaks LaTeX dalam menuliskan rumus. Gunakan penulisan unicode standar teks biasa yang rapi dan bersih (misal: x², H₂O, Fe²⁺, α, β, ΔH).
+${mergedRawText ? `Teks dokumen/catatan kunci:\n${mergedRawText}` : ''}
 
-${rawText ? `Teks tambahan/catatan kunci:\n${rawText}` : ''}
-PENTING UNTUK SOAL ESSAY/URAIAN:
-- Untuk setiap butir soal essay, deteksi apakah tergolong Essay Terbuka ('TERBUKA') atau Essay Tertutup ('TERTUTUP').
-- Buatkan 'catatanKhususGuru' yang berisi toleransi penilaian, pedoman kelonggaran variasi kalimat/bahasa buatan siswa, contoh-contoh lain yang relevan, serta batas toleransi ejaan/kata kunci.
-
-Kembalikan JSON berstruktur rapi apa adanya.`;
+Kembalikan JSON terstruktur berisi \`mcqQuestions\` (array, kosong [] jika tidak ada PG) dan \`essayRubrik\` (array, kosong [] jika tidak ada Essay).`;
 
     parts.push({ text: prompt });
 
-    if (examType === 'ASTS') {
-      const { response } = await generateContentWithFallback({
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              mataPelajaran: { type: Type.STRING },
-              essayRubrik: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    nomor: { type: Type.INTEGER },
-                    soal: { type: Type.STRING },
-                    kunciJawaban: { type: Type.STRING },
-                    essayType: { type: Type.STRING },
-                    catatanKhususGuru: { type: Type.STRING },
-                    toleransiJawaban: { type: Type.STRING },
-                    skorMaks: { type: Type.INTEGER },
-                    dimensiPembelajaran: { type: Type.STRING },
-                  },
-                  required: ['nomor', 'soal', 'kunciJawaban', 'skorMaks'],
-                },
-              },
-            },
-            required: ['essayRubrik'],
-          },
-        },
-      });
-
-      const parsed = JSON.parse(response.text?.trim() || '{}');
-      return res.json({ success: true, result: parsed });
-    } else {
-      const { response } = await generateContentWithFallback({
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              mataPelajaran: { type: Type.STRING },
-              mcqQuestions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    nomor: { type: Type.INTEGER },
-                    soal: { type: Type.STRING },
-                    pilihan: {
-                      type: Type.OBJECT,
-                      properties: {
-                        A: { type: Type.STRING },
-                        B: { type: Type.STRING },
-                        C: { type: Type.STRING },
-                        D: { type: Type.STRING },
-                        E: { type: Type.STRING },
-                      },
-                      required: ['A', 'B', 'C', 'D', 'E'],
+    const { response } = await generateContentWithFallback({
+      contents: { parts },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            mataPelajaran: { type: Type.STRING },
+            mcqQuestions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  soal: { type: Type.STRING },
+                  modelSoal: { type: Type.STRING },
+                  pilihan: {
+                    type: Type.OBJECT,
+                    properties: {
+                      A: { type: Type.STRING },
+                      B: { type: Type.STRING },
+                      C: { type: Type.STRING },
+                      D: { type: Type.STRING },
+                      E: { type: Type.STRING },
                     },
-                    kunci: { type: Type.STRING },
-                    skor: { type: Type.INTEGER },
                   },
-                  required: ['nomor', 'soal', 'pilihan', 'kunci'],
+                  kunci: { type: Type.STRING },
+                  kunciMulti: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  skor: { type: Type.INTEGER },
+                  penjelasan: { type: Type.STRING },
                 },
+                required: ['nomor', 'kunci'],
               },
             },
-            required: ['mcqQuestions'],
+            essayRubrik: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  soal: { type: Type.STRING },
+                  kunciJawaban: { type: Type.STRING },
+                  essayType: { type: Type.STRING },
+                  catatanKhususGuru: { type: Type.STRING },
+                  toleransiJawaban: { type: Type.STRING },
+                  skorMaks: { type: Type.INTEGER },
+                  dimensiPembelajaran: { type: Type.STRING },
+                },
+                required: ['nomor', 'kunciJawaban', 'skorMaks'],
+              },
+            },
           },
         },
-      });
+      },
+    });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
-      return res.json({ success: true, result: parsed });
-    }
+    const parsed = JSON.parse(response.text?.trim() || '{}');
+    const finalResult = {
+      ...parsed,
+      mcqQuestions:
+        Array.isArray(parsed?.mcqQuestions) && parsed.mcqQuestions.length > 0
+          ? parsed.mcqQuestions
+          : deterministicFallback?.mcqQuestions || [],
+      essayRubrik:
+        Array.isArray(parsed?.essayRubrik) && parsed.essayRubrik.length > 0
+          ? parsed.essayRubrik
+          : deterministicFallback?.essayRubrik || [],
+    };
+    return res.json({ success: true, result: finalResult });
   } catch (err: any) {
     console.error('Parse answer key error:', err);
+    if (
+      deterministicFallback &&
+      ((deterministicFallback.mcqQuestions?.length ?? 0) > 0 || (deterministicFallback.essayRubrik?.length ?? 0) > 0)
+    ) {
+      return res.json({ success: true, result: deterministicFallback, parsedOffline: true });
+    }
     const friendlyMessage =
       err?.message?.includes('503') || err?.message?.includes('429') || err?.message?.includes('quota')
-        ? 'Layanan AI Vision sedang dalam antrian beban tinggi. Silakan ulangi beberapa saat lagi atau masukkan kunci secara manual.'
-        : 'Gagal membedah foto kunci jawaban guru: ' + (err.message || 'Kesalahan koneksi');
+        ? 'Layanan AI Vision sedang dalam antrian beban tinggi. Silakan ulangi beberapa saat lagi atau unggah file Word/Excel.'
+        : 'Gagal membedah kunci jawaban guru: ' + (err.message || 'Kesalahan koneksi');
     res.status(500).json({ success: false, message: friendlyMessage });
   }
 });
@@ -3476,24 +3488,39 @@ app.post('/api/gemini/generate-from-materials', async (req: Request, res: Respon
 
     const parts: any[] = [];
 
-    // Process inline text and base64 material files
+    // Process inline text and base64 material files (extracting Office Word/Excel text cleanly first!)
     if (Array.isArray(materials) && materials.length > 0) {
-      materials.forEach((mat: any, idx: number) => {
+      for (let idx = 0; idx < materials.length; idx++) {
+        const mat = materials[idx];
         if (mat.textContent) {
           parts.push({
             text: `--- BERKAS SUMBER MATERI #${idx + 1}: ${mat.name || 'Dokumen'} ---\n${mat.textContent}`,
           });
         }
         if (mat.contentBase64) {
-          const cleanBase64 = mat.contentBase64.replace(/^data:[^;]+;base64,/, '');
-          parts.push({
-            inlineData: {
-              mimeType: mat.mimeType || 'image/jpeg',
-              data: cleanBase64,
-            },
-          });
+          const uriMime = mat.contentBase64.match(/^data:([^;]+);base64,/i)?.[1];
+          const docExtract = await extractOfficeOrTextFromBase64(
+            mat.contentBase64,
+            mat.mimeType || uriMime || '',
+            mat.name || ''
+          );
+          if (docExtract.handledAsDocumentText) {
+            if (docExtract.extractedText) {
+              parts.push({
+                text: `--- EKSTRAK DOKUMEN #${idx + 1}: ${mat.name || 'Dokumen'} ---\n${docExtract.extractedText}`,
+              });
+            }
+          } else {
+            const cleanBase64 = mat.contentBase64.replace(/^data:[^;]+;base64,/, '');
+            parts.push({
+              inlineData: {
+                mimeType: mat.mimeType || uriMime || 'image/jpeg',
+                data: cleanBase64,
+              },
+            });
+          }
         }
-      });
+      }
     }
 
     const targetCount = Number(targetQuestionCount) || (examType === 'ASTS' ? 10 : 50);
@@ -3926,126 +3953,48 @@ Kembalikan seluruh data dalam format JSON Object yang presisi.`;
 });
 
 app.post('/api/gemini/parse-exam', async (req: Request, res: Response) => {
+  let deterministicFallback: any = null;
   try {
-    const { rawText, imageBase64, mimeType = 'image/jpeg', examType = 'ASTS', targetQuestionCount = 10 } = req.body;
+    const {
+      rawText = '',
+      imageBase64,
+      mimeType = 'image/jpeg',
+      fileName = '',
+      examType = 'ASTS',
+      targetQuestionCount = 10,
+    } = req.body;
 
     const parts: any[] = [];
+    let combinedRawText = rawText || '';
+
     if (imageBase64) {
-      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
-      parts.push({
-        inlineData: {
-          mimeType: mimeType,
-          data: cleanBase64,
-        },
-      });
+      const uriMime = imageBase64.match(/^data:([^;]+);base64,/i)?.[1];
+      const effectiveMime = mimeType || uriMime || 'image/jpeg';
+      const docExtract = await extractOfficeOrTextFromBase64(imageBase64, effectiveMime, fileName);
+      if (docExtract.handledAsDocumentText) {
+        combinedRawText = [combinedRawText, docExtract.extractedText].filter(Boolean).join('\n\n');
+        deterministicFallback = docExtract.deterministicResult || null;
+      } else {
+        const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+        parts.push({
+          inlineData: {
+            mimeType: effectiveMime,
+            data: cleanBase64,
+          },
+        });
+      }
     }
 
-    if (examType === 'ASTS') {
-      // ASTS Essay (5 or 10 questions)
-      const prompt = `Anda adalah asisten pembuatan soal Asesmen Sumatif Tengah Semester (ASTS) SMAN 3 Tumijajar berbasis Pembelajaran Mendalam (Deep Learning).
-Format soal adalah ESSAY / URAIAN sebanyak ${targetQuestionCount} soal.
+    if (!deterministicFallback && combinedRawText) {
+      deterministicFallback = parseExamContentDeterministic(combinedRawText);
+    }
 
-PRINSIP UTAMA: DATA APA ADANYA (VERBATIM):
-- Ekstrak seluruh teks butir pertanyaan, rubrik penilaian, dan kunci jawaban APA ADANYA sesuai dokumen/gambar/teks yang diunggah. Dilarang memparafrase, menyunting, atau mengubah redaksi kalimat asli dari guru.
-
-Analisis dokumen/teks/gambar yang diunggah, ekstrak atau buatkan:
-1. Mata Pelajaran, Kelas, Fase (Fase E untuk kelas X, Fase F untuk kelas XI/XII), Alokasi Waktu.
-2. Daftar ${targetQuestionCount} soal essay berbobot dengan rubrik penilaian, kunci jawaban komprehensif apa adanya, skor maksimal per soal, dan dimensi Profil Lulusan Pembelajaran Mendalam.
-3. Untuk setiap soal, tentukan 'essayType' ('TERBUKA' atau 'TERTUTUP') serta sediakan 'catatanKhususGuru' yang memuat toleransi penilaian, kalimat/frasa sinonim, dan kebebasan gaya bahasa siswa untuk Essay Terbuka.
-
-${rawText ? `Input teks soal:\n${rawText}` : ''}
-Kembalikan JSON berstruktur apa adanya.`;
-
-      parts.push({ text: prompt });
-
-      const { response } = await generateContentWithFallback({
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              judul: { type: Type.STRING },
-              mataPelajaran: { type: Type.STRING },
-              kelas: { type: Type.STRING },
-              fase: { type: Type.STRING },
-              petunjukUmum: { type: Type.STRING },
-              essayRubrik: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    nomor: { type: Type.INTEGER },
-                    soal: { type: Type.STRING },
-                    kunciJawaban: { type: Type.STRING },
-                    essayType: { type: Type.STRING },
-                    catatanKhususGuru: { type: Type.STRING },
-                    toleransiJawaban: { type: Type.STRING },
-                    skorMaks: { type: Type.INTEGER },
-                    dimensiPembelajaran: { type: Type.STRING },
-                  },
-                  required: ['nomor', 'soal', 'kunciJawaban', 'skorMaks'],
-                },
-              },
-            },
-            required: ['mataPelajaran', 'essayRubrik'],
-          },
-        },
-      });
-
-      const parsed = JSON.parse(response.text?.trim() || '{}');
-      return res.json({ success: true, result: parsed });
-    } else if (examType === 'DSMART') {
+    if (examType === 'DSMART' && !combinedRawText && parts.length === 0) {
       // Simulasi D'SMART Lampung (50 Soal PG HOTS)
-      const prompt = `You are an expert psychometrician, curriculum developer, and Senior Test Item Writer for high-stakes national examinations in Indonesia. Your task is to generate a comprehensive, high-quality, and deeply contextualized Question Bank consisting of exactly 50 Multiple Choice Questions (Pilihan Ganda - 5 options: A, B, C, D, E) for "Simulasi D'SMART Lampung". 
+      const prompt = `You are an expert psychometrician, curriculum developer, and Senior Test Item Writer for high-stakes national examinations in Indonesia. Your task is to generate a comprehensive, high-quality, and deeply contextualized Question Bank consisting of exactly 50 Multiple Choice Questions (Pilihan Ganda - 5 options: A, B, C, D, E) for "Simulasi D'SMART Lampung".
 
 This Question Bank will be uploaded to "SiMantri", the LMS of SMAN 3 Tumijajar, to prepare Grade 12 students for the official D'SMART evaluation.
-
----
-
-### [CORE SPECIFICATIONS & CONTEXTUAL RULES]
-1. Language: Written strictly in formal, academic Indonesian (Bahasa Indonesia baku yang komunikatif namun berbobot).
-2. Contextualization: Integrate local contexts of Lampung and Tulang Bawang Barat (e.g., local commodities like cassava/rubber, agro-industry, multicultural dynamics, local wisdom like Nenemo: Nemen, Nedes, Nerimo) where applicable, especially in Numeracy and Character Survey.
-3. Cognitive Level: Balance between Medium (Aplikasi) and High-Order Thinking Skills (HOTS - Analisis, Evaluasi, Kreasi). Avoid simple recall questions.
-4. Structure per Item:
-   - nomor: (1 to 50)
-   - soal: [Stimulus + Clear unambiguous stem]
-   - pilihan: { A, B, C, D, E }
-   - kunci: [A / B / C / D / E]
-   - skor: 2
-   - penjelasan: [Why it is correct/incorrect]
-   - hint: [A short, conceptual clue for students]
-
----
-
-### [EXACT BLUEPRINT & DISTRIBUTION OF THE 50 QUESTIONS]
-
-#### PART 1: LITERASI MEMBACA (15 Questions | Items 1 - 15)
-Focus on evaluating the student's ability to understand, use, evaluate, and reflect on written texts.
-- Items 1-5: Informational Texts (Scientific & Socio-humaniora). Themes: Green technology, renewable energy, digital economy, or modern sociology.
-- Items 6-10: Literary Texts (Sastra & Culture). Themes: Reflection of moral values, philosophy, short stories, or essays on local/national heritage.
-- Items 11-15: Critical Discourse Analysis & Evaluation. Assessing bias, underlying assumptions, logical fallacies, and structural intent of the author.
-
-#### PART 2: NUMERASI (15 Questions | Items 16 - 30)
-Focus on mathematical reasoning, formulas, and real-world problem-solving.
-- Items 16-19: Algebra & Functions (Exponential growth, quadratic modeling, financial math, function transformations).
-- Items 20-23: Data & Uncertainty (Descriptive statistics, weighted average, probability, reading complex matrices/graphs).
-- Items 24-27: Geometry & Measurement (Spatial reasoning, trigonometry, coordinate boundaries, optimization of area/volume).
-- Items 28-30: Number Systems & Logic (Patterns, numerical logic, sequences).
-
-#### PART 3: PEMAHAMAN PRA KAMPUS (10 Questions | Items 31 - 40)
-Focus on transition to higher education, national selection mechanisms, and scholarship readiness.
-- Items 31-34: National Selection Literacy (SNBP portfolio strategies, UTBK-SNBT Scholastic Aptitude logic, Independent selection ethics).
-- Items 35-37: Scholarship & Global Opportunities (Beasiswa Indonesia Maju/BIM, KIP-Kuliah, decoding Personal Statement criteria, motivation essay structure).
-- Items 38-40: Academic Rigor & University Adaptation (Critical thinking in research, university-level citations, active learning, time-management under academic pressure).
-
-#### PART 4: SURVEI KARAKTER (10 Questions | Items 41 - 50)
-Focus on situational judgment tests evaluating character according to Profil Pelajar Pancasila and moral reasoning.
-- Items 41-43: Global Diversity & Nationalism (Balancing local identity with global forces, responding to cultural shifts critically).
-- Items 44-46: Integrity & Moral Reasoning (Anti-plagiarism dilemmas, academic honesty vs. peer pressure, high-level ethical decision making).
-- Items 47-50: Social Collaboration & Civic Engagement (Mutual cooperation/Gotong Royong, resolving community conflicts using consensus, applying the Nenemo philosophy in daily conflicts).
-
-${rawText ? `Konteks/Input Guru:\n${rawText}` : ''}
+Written in formal academic Indonesian with Lampung/Tubaba contextualization, balanced HOTS, and complete fields (nomor, soal, pilihan A-E, kunci, skor: 2, penjelasan, hint).
 Generate all 50 questions step-by-step from Item 1 to Item 50. Kembalikan JSON berstruktur resmi.`;
 
       parts.push({ text: prompt });
@@ -4095,19 +4044,28 @@ Generate all 50 questions step-by-step from Item 1 to Item 50. Kembalikan JSON b
       const parsed = JSON.parse(response.text?.trim() || '{}');
       return res.json({ success: true, result: parsed });
     } else {
-      // Pilihan Ganda, Benar/Salah, & Pilihan Ganda Kompleks (Custom target question count)
-      const targetCount = Number(targetQuestionCount) || 20;
-      const prompt = `Anda adalah asisten pembaca dan penyusun soal Asesmen / Bank Soal Ujian SMAN 3 Tumijajar berbasis Pembelajaran Mendalam.
-Format soal mencakup 3 MODEL SOAL OBJEKTIF sebanyak ${targetCount} butir soal:
-1. 'PG': PILIHAN GANDA STANDARD (A, B, C, D, E dengan 1 Kunci Jawaban Benar).
-2. 'BS': BENAR ATAU SALAH (A: 'Benar', B: 'Salah' dengan Kunci Jawaban 'Benar' atau 'Salah').
-3. 'PG_KOMPLEKS': PILIHAN GANDA KOMPLEKS / MENCEKLIS BEBERAPA JAWABAN (A, B, C, D, E dengan MULTI KUNCI JAWABAN BENAR, misal 'A, C' atau kunciMulti: ['A', 'C']).
+      const targetCount = Number(targetQuestionCount) || (examType === 'ASTS' ? 10 : 25);
+      const isUploadedSource = parts.length > 0 || combinedRawText.length > 180;
+      const prompt = isUploadedSource
+        ? `Anda adalah asisten pembaca dan ekstraktor naskah soal Asesmen SMAN 3 Tumijajar dengan akurasi 100%.
+PENTING: Dokumen ini DAPAT berisi:
+- HANYA Soal Pilihan Ganda (PG / Benar-Salah / PG Kompleks),
+- HANYA Soal Essay / Uraian, ATAU
+- GABUNGAN KEDUANYA (Pilihan Ganda DAN Essay/Uraian beserta Kunci Jawaban di bagian bawah/inline dalam satu file Word/PDF/Gambar!).
 
-PRINSIP UTAMA: DATA APA ADANYA (VERBATIM):
-- Ekstrak seluruh teks butir soal, pilihan jawaban, dan kunci jawaban persis APA ADANYA (verbatim) sesuai naskah dokumen/gambar/teks guru.
-- DILARANG memparafrase, menyunting, mengubah redaksi, atau mengganti pilihan kunci jawaban asli dari guru.
-${rawText ? `Input teks:\n${rawText}` : ''}
-Kembalikan JSON berstruktur.`;
+TUGAS ANDA:
+1. Deteksi OTOMATIS setiap soal Pilihan Ganda / Benar-Salah / PG Kompleks (yang memiliki opsi A-E atau Benar/Salah) dan masukkan ke \`mcqQuestions\` lengkap dengan \`kunci\` (atau \`kunciMulti\`).
+2. Deteksi OTOMATIS setiap soal Essay / Uraian (termasuk yang berada di Bagian II / Uraian / tanpa opsi A-E) dan masukkan ke \`essayRubrik\` lengkap dengan \`kunciJawaban\`, \`skorMaks\`, \`essayType\` ('TERBUKA'/'TERTUTUP'), dan \`catatanKhususGuru\`.
+3. Jika dokumen memuat bagian KUNCI JAWABAN terpisah (di akhir dokumen atau tabel kunci), PASANGKAN setiap kunci PG ke \`mcqQuestions[i].kunci\` dan setiap kunci Essay ke \`essayRubrik[i].kunciJawaban\`. Jangan tinggalkan kunci kosong jika tertera di naskah!
+4. Jika ada teks wacana ("Bacalah teks berikut untuk soal nomor X s.d. Y"), masukkan ke \`readingPassages\`.
+5. PRINSIP DATA APA ADANYA (VERBATIM): Salin teks soal, opsi jawaban, dan kunci jawaban APA ADANYA dari dokumen tanpa memparafrase atau mengubah arti. Gunakan Unicode standar (x², H₂O) dan jangan gunakan sintaks LaTeX $...$.
+
+${combinedRawText ? `Isi Naskah Dokumen:\n${combinedRawText}` : ''}
+Kembalikan JSON terstruktur yang lengkap (isi array kosong [] untuk tipe yang memang tidak ada di naskah).`
+        : `Anda adalah asisten penyusun soal Asesmen ${examType} SMAN 3 Tumijajar berbasis Pembelajaran Mendalam (Deep Learning).
+Susunlah butir soal berkualitas sebanyak ~${targetCount} soal (${examType === 'ASTS' ? 'utamakan Essay/Uraian berbobot di essayRubrik' : 'utamakan Pilihan Ganda A-E / BS / PG Kompleks di mcqQuestions'}).
+${combinedRawText ? `Instruksi / Topik:\n${combinedRawText}` : ''}
+Kembalikan JSON berstruktur lengkap.`;
 
       parts.push({ text: prompt });
 
@@ -4123,6 +4081,19 @@ Kembalikan JSON berstruktur.`;
               kelas: { type: Type.STRING },
               fase: { type: Type.STRING },
               petunjukUmum: { type: Type.STRING },
+              readingPassages: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    judul: { type: Type.STRING },
+                    teks: { type: Type.STRING },
+                    nomorAwal: { type: Type.INTEGER },
+                    nomorAkhir: { type: Type.INTEGER },
+                  },
+                },
+              },
               mcqQuestions: {
                 type: Type.ARRAY,
                 items: {
@@ -4130,7 +4101,7 @@ Kembalikan JSON berstruktur.`;
                   properties: {
                     nomor: { type: Type.INTEGER },
                     soal: { type: Type.STRING },
-                    modelSoal: { type: Type.STRING }, // 'PG', 'BS', atau 'PG_KOMPLEKS'
+                    modelSoal: { type: Type.STRING },
                     pilihan: {
                       type: Type.OBJECT,
                       properties: {
@@ -4140,7 +4111,6 @@ Kembalikan JSON berstruktur.`;
                         D: { type: Type.STRING },
                         E: { type: Type.STRING },
                       },
-                      required: ['A', 'B', 'C', 'D', 'E'],
                     },
                     kunci: { type: Type.STRING },
                     kunciMulti: {
@@ -4148,25 +4118,87 @@ Kembalikan JSON berstruktur.`;
                       items: { type: Type.STRING },
                     },
                     skor: { type: Type.INTEGER },
+                    penjelasan: { type: Type.STRING },
                   },
-                  required: ['nomor', 'soal', 'pilihan', 'kunci'],
+                  required: ['nomor', 'soal'],
+                },
+              },
+              essayRubrik: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    nomor: { type: Type.INTEGER },
+                    soal: { type: Type.STRING },
+                    kunciJawaban: { type: Type.STRING },
+                    essayType: { type: Type.STRING },
+                    catatanKhususGuru: { type: Type.STRING },
+                    toleransiJawaban: { type: Type.STRING },
+                    skorMaks: { type: Type.INTEGER },
+                    dimensiPembelajaran: { type: Type.STRING },
+                  },
+                  required: ['nomor', 'soal', 'skorMaks'],
                 },
               },
             },
-            required: ['mataPelajaran', 'mcqQuestions'],
           },
         },
       });
 
       const parsed = JSON.parse(response.text?.trim() || '{}');
-      return res.json({ success: true, result: parsed });
+      // Merge with deterministic parse fallback so neither PG nor Essay nor Keys can be dropped
+      const aiMcq = Array.isArray(parsed?.mcqQuestions) ? parsed.mcqQuestions : [];
+      const aiEssay = Array.isArray(parsed?.essayRubrik) ? parsed.essayRubrik : [];
+      const detMcq = deterministicFallback?.mcqQuestions || [];
+      const detEssay = deterministicFallback?.essayRubrik || [];
+
+      const mergedMcq = aiMcq.length >= detMcq.length ? aiMcq : detMcq;
+      const mergedEssay = aiEssay.length >= detEssay.length ? aiEssay : detEssay;
+
+      // Backfill any missing keys on merged items from the other source
+      mergedMcq.forEach((q: any) => {
+        if (!q.kunci) {
+          const matchDet = detMcq.find((d: any) => d.nomor === q.nomor);
+          if (matchDet?.kunci) {
+            q.kunci = matchDet.kunci;
+            if (!q.kunciMulti && matchDet.kunciMulti) q.kunciMulti = matchDet.kunciMulti;
+          }
+        }
+      });
+      mergedEssay.forEach((e: any) => {
+        if (!e.kunciJawaban) {
+          const matchDet = detEssay.find((d: any) => d.nomor === e.nomor);
+          if (matchDet?.kunciJawaban) e.kunciJawaban = matchDet.kunciJawaban;
+        }
+      });
+
+      const finalResult = {
+        ...deterministicFallback,
+        ...parsed,
+        mataPelajaran: parsed?.mataPelajaran || deterministicFallback?.mataPelajaran,
+        kelas: parsed?.kelas || deterministicFallback?.kelas,
+        fase: parsed?.fase || deterministicFallback?.fase,
+        mcqQuestions: mergedMcq,
+        essayRubrik: mergedEssay,
+        readingPassages:
+          Array.isArray(parsed?.readingPassages) && parsed.readingPassages.length > 0
+            ? parsed.readingPassages
+            : deterministicFallback?.readingPassages || [],
+      };
+      return res.json({ success: true, result: finalResult });
     }
   } catch (err: any) {
     console.error('Gemini exam parse error:', err);
+    if (
+      deterministicFallback &&
+      ((deterministicFallback.mcqQuestions?.length ?? 0) > 0 || (deterministicFallback.essayRubrik?.length ?? 0) > 0)
+    ) {
+      return res.json({ success: true, result: deterministicFallback, parsedOffline: true });
+    }
     const friendlyMessage =
       err?.message?.includes('503') || err?.message?.includes('429') || err?.message?.includes('quota')
-        ? 'Layanan AI sedang mengalami antrian beban tinggi. Silakan ulangi beberapa saat lagi atau buat butir soal langsung di editor.'
-        : 'Gagal memproses dan menyusun soal dengan AI: ' + (err.message || 'Kesalahan koneksi');
+        ? 'Layanan AI sedang mengalami antrian beban tinggi. Untuk file Word/Excel, pastikan penomoran soal rapi (1., 2., 3.) agar terbaca otomatis.'
+        : 'Gagal memproses dan membaca dokumen soal: ' + (err.message || 'Kesalahan koneksi');
     res.status(500).json({ success: false, message: friendlyMessage });
   }
 });

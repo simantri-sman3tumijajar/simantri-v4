@@ -344,6 +344,61 @@ export async function exportASASSoalWord(assessment: Assessment, schoolInfo: Sch
     `;
   });
 
+  // Generate Essay Questions HTML if mixed assessment also includes Essay/Uraian
+  let essaySectionHtml = '';
+  let essayKeysHtml = '';
+  if (Array.isArray(assessment.essayRubrik) && assessment.essayRubrik.length > 0) {
+    let essayItemsHtml = '';
+    let essayKeyItemsHtml = '';
+    assessment.essayRubrik.forEach((item) => {
+      essayItemsHtml += `
+        <div style="margin-bottom: 10pt; text-align: justify; line-height: 1.2;">
+          <table style="width: 100%; border-collapse: collapse; border: none;">
+            <tr>
+              <td style="width: 25px; vertical-align: top; border: none; padding: 0 4px 0 0;">${item.nomor}.</td>
+              <td style="vertical-align: top; text-align: justify; border: none; padding: 0;">${formatTextForWord(item.soal)}</td>
+            </tr>
+          </table>
+        </div>
+      `;
+      essayKeyItemsHtml += `
+        <tr>
+          <td style="border: 1pt solid #000; padding: 4px 6px; text-align: center; vertical-align: top;">${item.nomor}</td>
+          <td style="border: 1pt solid #000; padding: 4px 8px; vertical-align: top;">${formatTextForWord(item.kunciJawaban || '-')}</td>
+          <td style="border: 1pt solid #000; padding: 4px 6px; text-align: center; vertical-align: top;">${item.skorMaks || 10}</td>
+        </tr>
+      `;
+    });
+
+    essaySectionHtml = `
+      <div style="margin-top: 14pt; margin-bottom: 8pt; font-weight: bold; text-transform: uppercase;">
+        B. SOAL URAIAN / ESSAY
+      </div>
+      <div>${essayItemsHtml}</div>
+    `;
+
+    essayKeysHtml = `
+      <div style="margin-top: 18pt; font-size: 12pt; font-weight: bold; text-align: center; text-transform: uppercase; margin-bottom: 8pt;">
+        KUNCI JAWABAN URAIAN / ESSAY
+      </div>
+      <table style="width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border: 1pt solid #000; font-size: 10.5pt;">
+        <col style="width: 45px;" />
+        <col style="width: auto;" />
+        <col style="width: 65px;" />
+        <thead>
+          <tr style="background-color: #e2e8f0;">
+            <th style="border: 1pt solid #000; padding: 4px; text-align: center;">No</th>
+            <th style="border: 1pt solid #000; padding: 4px; text-align: left;">Kunci Jawaban</th>
+            <th style="border: 1pt solid #000; padding: 4px; text-align: center;">Skor</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${essayKeyItemsHtml}
+        </tbody>
+      </table>
+    `;
+  }
+
   // Generate Answer Key Table (Appendix)
   let keyRows = '';
   const half = Math.ceil(assessment.mcqQuestions.length / 2);
@@ -498,9 +553,10 @@ export async function exportASASSoalWord(assessment: Assessment, schoolInfo: Sch
 
         <div style="border-bottom: 0.5pt solid #000000; margin-bottom: 10pt;"></div>
 
-        <!-- Daftar Butir Soal Pilihan Ganda -->
+        <!-- Daftar Butir Soal Pilihan Ganda (+ Bagian Essay jika ada) -->
         <div>
           ${questionsHtml}
+          ${essaySectionHtml}
         </div>
 
         <!-- Halaman Lampiran Kunci Jawaban -->
@@ -527,6 +583,7 @@ export async function exportASASSoalWord(assessment: Assessment, schoolInfo: Sch
             ${keyRows}
           </tbody>
         </table>
+        ${essayKeysHtml}
       </div>
     </body>
     </html>

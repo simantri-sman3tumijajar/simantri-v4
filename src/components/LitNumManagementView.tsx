@@ -63,7 +63,7 @@ import {
   normalizeStudentName,
 } from '../utils/googleFormExcelImporter';
 import { getScoreDiagnosis } from '../utils/litnumRealtimeHelper';
-import { calculate2026RaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
+import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
 import { MCQQuestionItem, ReadingPassage, Assessment, LitNumRecord, RaporPendidikanDoc, LitNumScheduleConfig } from '../types';
 import {
   DEFAULT_LITNUM_SCHEDULE_CONFIG,
@@ -72,6 +72,7 @@ import {
 } from '../utils/litnumScheduleHelper';
 import { LitNumExecutiveAnalyticsView } from './LitNumExecutiveAnalyticsView';
 import { TablePagination } from './TablePagination';
+import { parseExamFileClient } from '../utils/examDocumentParser';
 
 export const LitNumManagementView: React.FC = () => {
   const {
@@ -138,12 +139,16 @@ export const LitNumManagementView: React.FC = () => {
   const [manualMapStudentSearch, setManualMapStudentSearch] = useState<string>('');
   const [cachedUploadedFiles, setCachedUploadedFiles] = useState<File[]>([]);
 
-  // Rapor Pendidikan Upload states
+  // Rapor Pendidikan Upload states (multi-year, sorted newest year first)
+  const sortedRaportDocs = React.useMemo(
+    () => [...(state?.raportPendidikanDocs || [])].sort((a, b) => b.tahun - a.tahun),
+    [state?.raportPendidikanDocs]
+  );
+
   const [isParsingRapor, setIsParsingRapor] = useState(false);
   const [parsedRaporDoc, setParsedRaporDoc] = useState<RaporPendidikanDoc | null>(() => {
-    return state?.raportPendidikanDocs && state.raportPendidikanDocs.length > 0
-      ? state.raportPendidikanDocs[0]
-      : null;
+    const docs = [...(state?.raportPendidikanDocs || [])].sort((a, b) => b.tahun - a.tahun);
+    return docs.length > 0 ? docs[0] : null;
   });
   const [raporSubTab, setRaporSubTab] = useState<'indikator' | 'rekomendasi' | 'sheets'>('indikator');
   const [indicatorCategoryFilter, setIndicatorCategoryFilter] = useState<string>('all');
@@ -154,10 +159,10 @@ export const LitNumManagementView: React.FC = () => {
   const [customYearInput, setCustomYearInput] = useState<string>('');
 
   useEffect(() => {
-    if (!parsedRaporDoc && state?.raportPendidikanDocs && state.raportPendidikanDocs.length > 0) {
-      setParsedRaporDoc(state.raportPendidikanDocs[0]);
+    if (!parsedRaporDoc && sortedRaportDocs.length > 0) {
+      setParsedRaporDoc(sortedRaportDocs[0]);
     }
-  }, [state?.raportPendidikanDocs, parsedRaporDoc]);
+  }, [sortedRaportDocs, parsedRaporDoc]);
 
   // Bank Soal states
   const [selectedDay, setSelectedDay] = useState<'selasa' | 'rabu'>('selasa'); // Selasa = Literasi, Rabu = Numerasi
@@ -227,8 +232,13 @@ export const LitNumManagementView: React.FC = () => {
   const litnumRecords = state?.litnumRecords || [];
   const raportDocs = state?.raportPendidikanDocs || [];
 
-  // Calculate 2026 Rapor Pendidikan estimation
-  const estimation2026 = calculate2026RaporPendidikanEstimation(litnumRecords, raportDocs);
+  // Calculate next-year Rapor Pendidikan estimation automatically from latest CBT + Excel results
+  const estimation2026 = calculateNextYearRaporPendidikanEstimation(
+    litnumRecords,
+    raportDocs,
+    state?.assessments || [],
+    state?.students || []
+  );
 
   // File input refs
   const googleFormFileRef = useRef<HTMLInputElement>(null);
@@ -260,6 +270,15 @@ export const LitNumManagementView: React.FC = () => {
     setSelectedFileIndex(0);
     setIsParsingForm(false);
 
+    if (results.length === 0) {
+      showToast(
+        'Tidak Ada Data Excel Terbaca',
+        'Semua file yang dipilih gagal dibaca atau tidak berisi baris nilai siswa yang valid.',
+        'warning'
+      );
+      return;
+    }
+
     const totalClean = results.reduce((acc, r) => acc + r.uniqueStudentsCount, 0);
     const totalDuplicates = results.reduce((acc, r) => acc + r.duplicateRowsCount, 0);
 
@@ -276,6 +295,7 @@ export const LitNumManagementView: React.FC = () => {
     if (!files || files.length === 0) return;
 
     const fileList = Array.from(files);
+    e.target.value = '';
     setCachedUploadedFiles(fileList);
     await processUploadedExcelFiles(fileList, dedupStrategy);
   };
@@ -417,7 +437,7 @@ export const LitNumManagementView: React.FC = () => {
   };
 
   const handleUpdateRaporYear = async (newYear: number) => {
-    if (!parsedRaporDoc || isNaN(newYear) || newYear < 2020 || newYear > 2035) return;
+    if (!parsedRaporDoc || isNaN(newYear) || newYear < 2020 || newYear > 2039) return;
     const updated: RaporPendidikanDoc = {
       ...parsedRaporDoc,
       tahun: newYear
@@ -432,7 +452,7 @@ export const LitNumManagementView: React.FC = () => {
     if (e) e.stopPropagation();
     if (!window.confirm('Hapus dokumen Rapor Pendidikan ini?')) return;
     await deleteRaporPendidikanDoc(id);
-    const remaining = raportDocs.filter((d) => d.id !== id);
+    const remaining = sortedRaportDocs.filter((d) => d.id !== id);
     setParsedRaporDoc(remaining.length > 0 ? remaining[0] : null);
     showToast('Rapor Dihapus', 'Dokumen Rapor Pendidikan berhasil dihapus.', 'info');
   };
@@ -458,6 +478,101 @@ export const LitNumManagementView: React.FC = () => {
 
     updated[editingQuestionIndex] = q;
     setQuestions(updated);
+  };
+
+  // Upload Word/Excel/PDF/Photo questions + answer keys into LitNum Bank Soal
+  const [isUploadingLitNumBank, setIsUploadingLitNumBank] = useState(false);
+
+  const handleLitNumBankFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingLitNumBank(true);
+    try {
+      const clientParsed = await parseExamFileClient(file);
+      let finalResult: any = clientParsed.parsed;
+
+      if (clientParsed.needsVisionAiOnly) {
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve((reader.result as string) || '');
+          reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+          reader.readAsDataURL(file);
+        });
+        const res = await fetch('/api/gemini/parse-exam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: base64,
+            fileName: file.name,
+            mimeType: file.type || 'application/pdf',
+            examType: 'DSMART',
+          }),
+        });
+        const json = await res.json().catch(() => ({ success: false }));
+        if (res.ok && json.success && json.result) {
+          finalResult = json.result;
+        } else {
+          showToast('Gagal Membaca Berkas', json.message || 'Gunakan file Word (.docx/.doc) atau Excel (.xlsx) agar pembacaan instan.', 'error');
+          return;
+        }
+      }
+
+      const domainVal: 'literasi' | 'numerasi' = selectedDay === 'selasa' ? 'literasi' : 'numerasi';
+      const parsedMcq: MCQQuestionItem[] = Array.isArray(finalResult?.mcqQuestions)
+        ? finalResult.mcqQuestions.map((q: any, i: number) => ({
+            nomor: Number(q.nomor) || i + 1,
+            soal: String(q.soal || `Soal Nomor ${i + 1}`),
+            modelSoal: q.modelSoal || 'PG',
+            pilihan: {
+              A: q.pilihan?.A ?? '',
+              B: q.pilihan?.B ?? '',
+              C: q.pilihan?.C ?? '',
+              D: q.pilihan?.D ?? '',
+              E: q.pilihan?.E ?? '',
+            },
+            kunci: String(q.kunci || ''),
+            kunciMulti: Array.isArray(q.kunciMulti) ? q.kunciMulti : undefined,
+            skor: Number(q.skor) || 20,
+            penjelasan: q.penjelasan || undefined,
+            wacanaId: q.wacanaId || undefined,
+            domainLitNum: domainVal,
+          }))
+        : [];
+
+      const parsedEssayAsUraian: MCQQuestionItem[] = Array.isArray(finalResult?.essayRubrik)
+        ? finalResult.essayRubrik.map((er: any, idx: number) => ({
+            nomor: parsedMcq.length + idx + 1,
+            soal: String(er.soal || `Soal Uraian Nomor ${idx + 1}`),
+            modelSoal: 'URAIAN',
+            pilihan: { A: '', B: '', C: '', D: '', E: '' },
+            kunci: String(er.kunciJawaban || ''),
+            skor: Number(er.skorMaks) || 20,
+            essayRubrikDesc: String(er.kunciJawaban || ''),
+            penjelasan: er.catatanKhususGuru || undefined,
+            domainLitNum: domainVal,
+          }))
+        : [];
+
+      const combined = [...parsedMcq, ...parsedEssayAsUraian];
+      if (combined.length > 0) {
+        setQuestions(combined);
+        if (Array.isArray(finalResult?.readingPassages) && finalResult.readingPassages.length > 0) {
+          setReadingPassages(finalResult.readingPassages);
+        }
+        showToast(
+          'Bank Soal LitNum Terbaca!',
+          `Berhasil mengekstrak ${parsedMcq.length} soal PG & ${parsedEssayAsUraian.length} soal Uraian beserta kunci jawaban dari ${file.name}.`,
+          'success'
+        );
+      } else {
+        showToast('Tidak Ada Soal Terbaca', 'Tidak ditemukan butir soal bernomor di dalam file tersebut.', 'warning');
+      }
+    } catch (err: any) {
+      showToast('Gagal Mengunggah Soal', err?.message || 'Terjadi kesalahan membaca dokumen.', 'error');
+    } finally {
+      setIsUploadingLitNumBank(false);
+      e.target.value = '';
+    }
   };
 
   // Save bank soal as an active assessment
@@ -492,24 +607,46 @@ export const LitNumManagementView: React.FC = () => {
     }
   };
 
-  // Prepare chart data for analytics
-  const classAnalyticsMap: Record<string, { class: string; literasiAvg: number; numerasiAvg: number; count: number }> = {};
+  // Prepare real per-class chart data from both litnumRecords and CBT assessments (no synthetic fallback)
+  const classAnalyticsMap: Record<string, { class: string; litScores: number[]; numScores: number[] }> = {};
   (state?.classes || []).forEach((c) => {
-    classAnalyticsMap[c.nama] = { class: c.nama, literasiAvg: 0, numerasiAvg: 0, count: 0 };
+    classAnalyticsMap[c.nama] = { class: c.nama, litScores: [], numScores: [] };
   });
 
   litnumRecords.forEach((r) => {
-    if (!classAnalyticsMap[r.kelas]) {
-      classAnalyticsMap[r.kelas] = { class: r.kelas, literasiAvg: 0, numerasiAvg: 0, count: 0 };
+    const cls = r.kelas || 'Umum';
+    if (!classAnalyticsMap[cls]) {
+      classAnalyticsMap[cls] = { class: cls, litScores: [], numScores: [] };
+    }
+    if (typeof r.score === 'number' && !isNaN(r.score)) {
+      if (r.type === 'numerasi') classAnalyticsMap[cls].numScores.push(r.score);
+      else classAnalyticsMap[cls].litScores.push(r.score);
     }
   });
 
-  const chartData = Object.values(classAnalyticsMap).map((item) => {
-    const classLitRecords = litnumRecords.filter((r) => r.kelas === item.class && r.type === 'literasi');
-    const classNumRecords = litnumRecords.filter((r) => r.kelas === item.class && r.type === 'numerasi');
+  (state?.assessments || []).forEach((asm) => {
+    const isLitNum =
+      asm.jenis === 'DSMART' ||
+      (asm.mataPelajaran && (asm.mataPelajaran.toLowerCase().includes('literasi') || asm.mataPelajaran.toLowerCase().includes('numerasi'))) ||
+      (asm.judul && (asm.judul.toLowerCase().includes('literasi') || asm.judul.toLowerCase().includes('numerasi')));
+    if (!isLitNum || !asm.submissions) return;
+    const isNum = asm.mataPelajaran?.toLowerCase().includes('numerasi') || asm.judul?.toLowerCase().includes('numerasi');
+    asm.submissions.forEach((sub) => {
+      const cls = sub.kelas || asm.kelas || 'Umum';
+      if (!classAnalyticsMap[cls]) {
+        classAnalyticsMap[cls] = { class: cls, litScores: [], numScores: [] };
+      }
+      const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
+      if (typeof rawScore === 'number' && !isNaN(rawScore)) {
+        if (isNum) classAnalyticsMap[cls].numScores.push(rawScore);
+        else classAnalyticsMap[cls].litScores.push(rawScore);
+      }
+    });
+  });
 
-    const litAvg = classLitRecords.length > 0 ? Math.round(classLitRecords.reduce((a, b) => a + b.score, 0) / classLitRecords.length) : 72;
-    const numAvg = classNumRecords.length > 0 ? Math.round(classNumRecords.reduce((a, b) => a + b.score, 0) / classNumRecords.length) : 69;
+  const chartData = Object.values(classAnalyticsMap).map((item) => {
+    const litAvg = item.litScores.length > 0 ? Math.round(item.litScores.reduce((a, b) => a + b, 0) / item.litScores.length) : 0;
+    const numAvg = item.numScores.length > 0 ? Math.round(item.numScores.reduce((a, b) => a + b, 0) / item.numScores.length) : 0;
 
     return {
       kelas: item.class,
@@ -648,16 +785,16 @@ export const LitNumManagementView: React.FC = () => {
               </div>
               <div>
                 <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {parsedRaporDoc?.skorLiterasi || 90.1} <span className="text-sm font-bold text-slate-400">/ 100</span>
+                  {parsedRaporDoc?.skorLiterasi ?? estimation2026.baselineLitScore} <span className="text-sm font-bold text-slate-400">/ 100</span>
                 </p>
                 <p className="text-xs font-extrabold text-emerald-700 mt-1 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{parsedRaporDoc?.capaianLiterasi || 'Tinggi (90.1% Tuntas Min.)'}</span>
+                  <span>{parsedRaporDoc?.capaianLiterasi || estimation2026.baselineLitBand}</span>
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                 <span>Dokumen Rapor:</span>
-                <span className="font-bold text-slate-800">Tahun {parsedRaporDoc?.tahun || 2025}</span>
+                <span className="font-bold text-slate-800">Tahun {parsedRaporDoc?.tahun ?? estimation2026.baselineYear}</span>
               </div>
             </div>
 
@@ -673,16 +810,16 @@ export const LitNumManagementView: React.FC = () => {
               </div>
               <div>
                 <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {parsedRaporDoc?.skorNumerasi || 78.6} <span className="text-sm font-bold text-slate-400">/ 100</span>
+                  {parsedRaporDoc?.skorNumerasi ?? estimation2026.baselineNumScore} <span className="text-sm font-bold text-slate-400">/ 100</span>
                 </p>
                 <p className="text-xs font-extrabold text-sky-700 mt-1 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-sky-600" />
-                  <span>{parsedRaporDoc?.capaianNumerasi || 'Sedang (78.6% Tuntas Min.)'}</span>
+                  <span>{parsedRaporDoc?.capaianNumerasi || estimation2026.baselineNumBand}</span>
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                 <span>Dokumen Rapor:</span>
-                <span className="font-bold text-slate-800">Tahun {parsedRaporDoc?.tahun || 2025}</span>
+                <span className="font-bold text-slate-800">Tahun {parsedRaporDoc?.tahun ?? estimation2026.baselineYear}</span>
               </div>
             </div>
 
@@ -698,10 +835,10 @@ export const LitNumManagementView: React.FC = () => {
               </div>
               <div>
                 <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {litnumRecords.length} <span className="text-sm font-bold text-slate-400">Entri Siswa</span>
+                  {estimation2026.totalStudentsEvaluated || litnumRecords.length} <span className="text-sm font-bold text-slate-400">Siswa Teruji</span>
                 </p>
                 <p className="text-xs font-extrabold text-indigo-700 mt-1">
-                  Terakumulasi Anti-Ganda Real-Time
+                  CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount}) + Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount})
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
@@ -710,11 +847,11 @@ export const LitNumManagementView: React.FC = () => {
               </div>
             </div>
 
-            {/* Card 4: Proyeksi Estimasi 2026 */}
+            {/* Card 4: Proyeksi Estimasi Tahun Berikutnya */}
             <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-3 relative overflow-hidden">
               <div className="flex items-center justify-between">
                 <span className="text-[10.5px] font-black uppercase tracking-wider text-purple-800 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200">
-                  PROYEKSI RAPOR 2026
+                  PROYEKSI RAPOR {estimation2026.targetYear}
                 </span>
                 <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shadow-md">
                   <TrendingUp className="w-5 h-5" />
@@ -722,15 +859,17 @@ export const LitNumManagementView: React.FC = () => {
               </div>
               <div>
                 <p className="text-2xl font-black text-slate-900 font-mono tracking-tight">
-                  Lit: {estimation2026.literasiProjectedScore}%
+                  Lit: {estimation2026.literasiProjectedCompetencePercent}%
                 </p>
                 <p className="text-xs font-extrabold text-purple-700 mt-0.5 font-mono">
-                  Num: {estimation2026.numerasiProjectedScore}%
+                  Num: {estimation2026.numerasiProjectedCompetencePercent}%
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                <span>Simulasi Mutu:</span>
-                <span className="font-bold text-emerald-700">Meningkat +3.2%</span>
+                <span>vs Rapor {estimation2026.baselineYear}:</span>
+                <span className={`font-bold ${estimation2026.literasiGrowthDelta >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {estimation2026.literasiGrowthDelta >= 0 ? '+' : ''}{estimation2026.literasiGrowthDelta}% Lit • {estimation2026.numerasiGrowthDelta >= 0 ? '+' : ''}{estimation2026.numerasiGrowthDelta}% Num
+                </span>
               </div>
             </div>
           </div>
@@ -745,7 +884,7 @@ export const LitNumManagementView: React.FC = () => {
                   <h3 className="font-black text-slate-900 text-base">Capaian Rapor Pendidikan Resmi</h3>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                  Tahun {parsedRaporDoc?.tahun || 2025}
+                  Tahun {parsedRaporDoc?.tahun ?? estimation2026.baselineYear}
                 </span>
               </div>
 
@@ -903,7 +1042,7 @@ export const LitNumManagementView: React.FC = () => {
                 </span>
               </div>
 
-              {/* Card 2: Proyeksi 2026 */}
+              {/* Card 2: Proyeksi Tahun Berikutnya */}
               <div
                 onClick={() => handleSwitchTab('analytics')}
                 className="p-5 rounded-2xl border-2 border-purple-100 hover:border-purple-400 bg-purple-50/40 hover:bg-purple-50/90 transition-all cursor-pointer space-y-2 group"
@@ -911,12 +1050,12 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
                   <TrendingUp className="w-5 h-5" />
                 </div>
-                <h4 className="font-black text-sm text-slate-900">Proyeksi &amp; Simulasi Rapor 2026</h4>
+                <h4 className="font-black text-sm text-slate-900">Proyeksi &amp; Simulasi Rapor {estimation2026.targetYear}</h4>
                 <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                  Visualisasi grafik capaian, simulasi estimasi skor mutu 2026, dan pengaturan sakelar jadwal otomatis.
+                  Visualisasi grafik capaian, simulasi estimasi skor mutu {estimation2026.targetYear} otomatis dari CBT &amp; Excel, dan sakelar jadwal.
                 </p>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 pt-1">
-                  <span>Lihat Proyeksi 2026</span>
+                  <span>Lihat Proyeksi {estimation2026.targetYear}</span>
                   <ChevronRight className="w-4 h-4" />
                 </span>
               </div>
@@ -1011,7 +1150,7 @@ export const LitNumManagementView: React.FC = () => {
                 }`}
               >
                 <Sliders className="w-4 h-4" />
-                <span>Kontrol Penjadwalan &amp; Estimasi Rapor 2026</span>
+                <span>Kontrol Penjadwalan &amp; Estimasi Rapor {estimation2026.targetYear}</span>
               </button>
             </div>
 
@@ -1349,25 +1488,25 @@ export const LitNumManagementView: React.FC = () => {
             </div>
           </div>
 
-          {/* Card Estimate Proyeksi 2026 Rapor Pendidikan */}
+          {/* Card Estimate Proyeksi Rapor Pendidikan Tahun Berikutnya */}
           <div className="p-6 sm:p-7 bg-gradient-to-br from-amber-50 via-amber-100/40 to-orange-50 border-2 border-amber-300 rounded-3xl shadow-md relative overflow-hidden space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-amber-200/80 pb-5">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full text-[10.5px] font-black uppercase tracking-wider bg-amber-200 text-amber-950 border border-amber-300 flex items-center gap-1.5">
                     <Activity className="w-3.5 h-3.5 text-amber-800" />
-                    <span>ESTIMASI ANALITIK INTERNAL SEKOLAH (PREDIKTIF 2026)</span>
+                    <span>ESTIMASI ANALITIK INTERNAL SEKOLAH (PREDIKTIF {estimation2026.targetYear})</span>
                   </span>
                   <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-white text-slate-800 border border-amber-200 shadow-2xs">
-                    {estimation2026.totalStudentsEvaluated} Siswa Terdata • {estimation2026.totalTestsEvaluated} Tes Pengerjaan Riil
+                    {estimation2026.totalStudentsEvaluated} Siswa Unik • {estimation2026.totalTestsEvaluated} Hasil Terbaru
                   </span>
                 </div>
                 <h3 className="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2.5">
                   <Award className="w-7 h-7 text-amber-600 shrink-0" />
-                  <span>Proyeksi Estimasi Rapor Pendidikan SMAN 3 Tumijajar 2026</span>
+                  <span>Proyeksi Estimasi Rapor Pendidikan {state?.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'} {estimation2026.targetYear}</span>
                 </h3>
                 <p className="text-xs text-slate-600 font-medium leading-relaxed max-w-3xl">
-                  Gambaran estimasi persentase ketercapaian literasi &amp; numerasi Rapor Pendidikan sekolah tahun 2026 berdasarkan integrasi analitik baseline resmi Kemendikdasmen dengan data riil pengerjaan asesmen siswa terkini apa adanya.
+                  Estimasi ketercapaian literasi &amp; numerasi Rapor Pendidikan tahun {estimation2026.targetYear} sesuai kaidah resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84), dihitung otomatis dari Rapor resmi terbaru ({estimation2026.baselineYear}) serta hasil tes siswa terkini via CBT maupun unggahan Excel.
                 </p>
               </div>
 
@@ -1382,7 +1521,7 @@ export const LitNumManagementView: React.FC = () => {
                     onClick={() => handleSwitchTab('upload_rapor')}
                     className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-[11px] transition-all cursor-pointer"
                   >
-                    Buka Dokumen
+                    Kelola / Unggah Rapor
                   </button>
                 </div>
               </div>
@@ -1392,13 +1531,83 @@ export const LitNumManagementView: React.FC = () => {
             <div className="p-3.5 rounded-2xl bg-amber-100/80 border border-amber-300/80 flex items-start gap-2.5 text-xs text-amber-950 font-medium">
               <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                <strong>Catatan Resmi:</strong> Proyeksi estimasi Rapor Pendidikan 2026 ini merupakan kalkulasi analitik internal prediktif sekolah SMAN 3 Tumijajar yang menggabungkan baseline resmi Rapor-PBD Kemendikdasmen dengan data empiris asesmen siswa apa adanya. <em>Bukan sebagai hasil resmi karena hasil resmi ada pada yang dilaporkan dan dirilis resmi oleh Kemendikdasmen RI.</em>
+                <strong>Catatan Resmi Kaidah Kemendikdasmen:</strong> {estimation2026.disclaimer}
               </p>
             </div>
 
+            {/* Automatic CBT & Excel Live Data Ingestion Telemetry */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-indigo-200 shadow-2xs space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">Input Otomatis CBT Siswa</span>
+                <div className="text-base font-black text-slate-900 font-mono">
+                  {estimation2026.sourceBreakdown.cbtLitCount} Lit • {estimation2026.sourceBreakdown.cbtNumCount} Num
+                </div>
+                <span className="text-[10.5px] text-slate-500 block">
+                  Final: {estimation2026.sourceBreakdown.finalCbtIncludedCount} • Draf CBT: {estimation2026.sourceBreakdown.draftCbtIncludedCount}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-white border border-amber-200 shadow-2xs space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 block">Input Otomatis Upload Excel</span>
+                <div className="text-base font-black text-slate-900 font-mono">
+                  {estimation2026.sourceBreakdown.excelLitCount} Lit • {estimation2026.sourceBreakdown.excelNumCount} Num
+                </div>
+                <span className="text-[10.5px] text-slate-500 block">
+                  Eksklusif Excel: {estimation2026.sourceBreakdown.excelOnlyStudents} siswa
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-white border border-purple-200 shadow-2xs space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 block">Bobot Empiris Siswa Terkini</span>
+                <div className="text-base font-black text-slate-900 font-mono">
+                  Lit {estimation2026.sourceBreakdown.litEmpiricalWeightPercent}% • Num {estimation2026.sourceBreakdown.numEmpiricalWeightPercent}%
+                </div>
+                <span className="text-[10.5px] text-slate-500 block">
+                  Dual-Sync (CBT+Excel): {estimation2026.sourceBreakdown.dualSourceStudents} siswa
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-white border border-emerald-200 shadow-2xs space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">Pembaruan Data Terakhir</span>
+                <div className="text-base font-black text-slate-900 font-mono">
+                  {estimation2026.sourceBreakdown.latestUpdateDate || 'Baseline Rapor'}
+                </div>
+                <span className="text-[10px] text-slate-500 block">
+                  Skor terbaru tiap siswa otomatis dipakai
+                </span>
+              </div>
+            </div>
+
+            {/* Multi-Year Historical Rapor Trajectory (when >= 1 uploaded year exists) */}
+            {estimation2026.historicalYears.length > 0 && (
+              <div className="p-4 rounded-2xl bg-white/90 border border-amber-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-black text-slate-900 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-amber-600" />
+                    <span>Rekam Jejak Multi-Tahun Rapor Pendidikan &rarr; Target {estimation2026.targetYear}</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {estimation2026.historicalYears.length} Tahun Terarsip + Proyeksi {estimation2026.targetYear}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {estimation2026.historicalYears.map((hy) => (
+                    <div key={hy.tahun} className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                      <span className="font-black text-slate-900">{hy.tahun}</span>
+                      <span className="font-mono text-indigo-700 font-bold">Lit: {hy.litCompetence}%</span>
+                      <span className="font-mono text-teal-700 font-bold">Num: {hy.numCompetence}%</span>
+                    </div>
+                  ))}
+                  <ChevronRight className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border-2 border-emerald-400 flex items-center gap-3 shadow-2xs">
+                    <span className="font-black text-emerald-900">Estimasi {estimation2026.targetYear}</span>
+                    <span className="font-mono text-indigo-800 font-black">Lit: {estimation2026.literasiProjectedCompetencePercent}%</span>
+                    <span className="font-mono text-teal-800 font-black">Num: {estimation2026.numerasiProjectedCompetencePercent}%</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Dual Core Domain Estimations: Literasi & Numerasi */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Card Estimasi Literasi 2026 */}
+              {/* Card Estimasi Literasi Tahun Berikutnya */}
               <div className="p-5 sm:p-6 bg-white rounded-3xl border-2 border-indigo-200 shadow-xs space-y-5">
                 <div className="flex items-start justify-between border-b border-indigo-100 pb-4">
                   <div className="flex items-center gap-3">
@@ -1407,7 +1616,7 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-700 block">INDIKATOR PRIORITAS A.1</span>
-                      <h4 className="text-lg font-black text-slate-900">Kemampuan Literasi 2026</h4>
+                      <h4 className="text-lg font-black text-slate-900">Kemampuan Literasi {estimation2026.targetYear}</h4>
                       <span className="text-xs text-slate-500 font-semibold">{estimation2026.literasiProjectedBand}</span>
                     </div>
                   </div>
@@ -1417,7 +1626,7 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                     <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.literasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`} vs baseline
+                      {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
                     </span>
                   </div>
                 </div>
@@ -1430,21 +1639,21 @@ export const LitNumManagementView: React.FC = () => {
                     <span className="text-[10px] text-slate-500 block font-medium">Skor: {estimation2026.baselineLitScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200">
-                    <span className="text-[10px] font-bold text-indigo-700 uppercase block">2. Siswa Riil</span>
+                    <span className="text-[10px] font-bold text-indigo-700 uppercase block">2. CBT &amp; Excel</span>
                     <span className="text-sm font-black text-indigo-900 font-mono">{estimation2026.litPassingRatePercent}%</span>
                     <span className="text-[10px] text-indigo-600 block font-medium">Rata2: {estimation2026.avgStudentLitScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi 2026</span>
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
                     <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.literasiProjectedCompetencePercent}%</span>
                     <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.literasiProjectedScore}</span>
                   </div>
                 </div>
 
-                {/* Sebaran Kemahiran 4 Spektrum 2026 */}
+                {/* Sebaran Kemahiran 4 Spektrum */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>Prediksi Sebaran Spektrum Kemahiran 2026:</span>
+                    <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
                     <span className="text-indigo-700">Total: 100%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -1476,7 +1685,7 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Card Estimasi Numerasi 2026 */}
+              {/* Card Estimasi Numerasi Tahun Berikutnya */}
               <div className="p-5 sm:p-6 bg-white rounded-3xl border-2 border-teal-200 shadow-xs space-y-5">
                 <div className="flex items-start justify-between border-b border-teal-100 pb-4">
                   <div className="flex items-center gap-3">
@@ -1485,7 +1694,7 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[10.5px] font-black uppercase tracking-wider text-teal-700 block">INDIKATOR PRIORITAS A.2</span>
-                      <h4 className="text-lg font-black text-slate-900">Kemampuan Numerasi 2026</h4>
+                      <h4 className="text-lg font-black text-slate-900">Kemampuan Numerasi {estimation2026.targetYear}</h4>
                       <span className="text-xs text-slate-500 font-semibold">{estimation2026.numerasiProjectedBand}</span>
                     </div>
                   </div>
@@ -1495,7 +1704,7 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                     <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.numerasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`} vs baseline
+                      {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
                     </span>
                   </div>
                 </div>
@@ -1508,21 +1717,21 @@ export const LitNumManagementView: React.FC = () => {
                     <span className="text-[10px] text-slate-500 block font-medium">Skor: {estimation2026.baselineNumScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-teal-50 border border-teal-200">
-                    <span className="text-[10px] font-bold text-teal-700 uppercase block">2. Siswa Riil</span>
+                    <span className="text-[10px] font-bold text-teal-700 uppercase block">2. CBT &amp; Excel</span>
                     <span className="text-sm font-black text-teal-900 font-mono">{estimation2026.numPassingRatePercent}%</span>
                     <span className="text-[10px] text-teal-600 block font-medium">Rata2: {estimation2026.avgStudentNumScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi 2026</span>
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
                     <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.numerasiProjectedCompetencePercent}%</span>
                     <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.numerasiProjectedScore}</span>
                   </div>
                 </div>
 
-                {/* Sebaran Kemahiran 4 Spektrum 2026 */}
+                {/* Sebaran Kemahiran 4 Spektrum */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>Prediksi Sebaran Spektrum Kemahiran 2026:</span>
+                    <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
                     <span className="text-teal-700">Total: 100%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -1555,15 +1764,15 @@ export const LitNumManagementView: React.FC = () => {
               </div>
             </div>
 
-            {/* Simulasi Skenario Intervensi Strategis 2026 */}
+            {/* Simulasi Skenario Intervensi Strategis Tahun Berikutnya */}
             <div className="p-5 sm:p-6 bg-white rounded-3xl border border-amber-200 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <Sliders className="w-4 h-4 text-amber-600" />
-                    <span>Simulasi Skenario Target Intervensi Sekolah 2026</span>
+                    <span>Simulasi Skenario Target Intervensi Sekolah {estimation2026.targetYear}</span>
                   </h4>
-                  <p className="text-xs text-slate-500 font-medium">Pilih skenario kebijakan untuk melihat dinamika estimasi persentase Rapor Pendidikan 2026.</p>
+                  <p className="text-xs text-slate-500 font-medium">Pilih skenario kebijakan untuk melihat dinamika estimasi persentase Rapor Pendidikan {estimation2026.targetYear}.</p>
                 </div>
                 <span className="text-[11px] font-extrabold text-amber-800 bg-amber-100 px-3 py-1 rounded-full self-start sm:self-auto">
                   Skenario Aktif: #{selectedScenarioIdx + 1}
@@ -1607,7 +1816,7 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="border-b border-slate-100 pb-3">
                   <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-indigo-600" />
-                    <span>Kontribusi Empiris Siswa Riil per Jenjang / Fase Menuju 2026</span>
+                    <span>Kontribusi Empiris Siswa Riil per Jenjang / Fase Menuju {estimation2026.targetYear}</span>
                   </h4>
                   <p className="text-xs text-slate-500 font-medium">Ketercapaian kompetensi minimum siswa riil berdasarkan pengerjaan asesmen di setiap tingkatan kelas SMAN 3 Tumijajar.</p>
                 </div>
@@ -1815,31 +2024,44 @@ export const LitNumManagementView: React.FC = () => {
 
             {/* Questions List & Builder */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-black text-sm text-slate-900">Daftar Butir Soal ({questions.length} Soal)</h4>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const newNo = questions.length + 1;
-                    setQuestions([
-                      ...questions,
-                      {
-                        nomor: newNo,
-                        soal: `Soal nomor ${newNo}...`,
-                        modelSoal: 'PG',
-                        pilihan: { A: 'Pilihan A', B: 'Pilihan B', C: 'Pilihan C', D: 'Pilihan D', E: 'Pilihan E' },
-                        kunci: 'A',
-                        skor: 20,
-                        penjelasan: 'Penjelasan singkat jawaban.',
-                        domainLitNum: selectedDay === 'selasa' ? 'literasi' : 'numerasi'
-                      }
-                    ]);
-                  }}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5 shadow-xs"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Tambah Butir Soal</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5 shadow-xs">
+                    <Upload className="w-4 h-4" />
+                    <span>{isUploadingLitNumBank ? 'Memproses...' : 'Unggah Soal & Kunci (Word/Excel/PDF)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
+                      disabled={isUploadingLitNumBank}
+                      onChange={handleLitNumBankFileUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newNo = questions.length + 1;
+                      setQuestions([
+                        ...questions,
+                        {
+                          nomor: newNo,
+                          soal: `Soal nomor ${newNo}...`,
+                          modelSoal: 'PG',
+                          pilihan: { A: 'Pilihan A', B: 'Pilihan B', C: 'Pilihan C', D: 'Pilihan D', E: 'Pilihan E' },
+                          kunci: 'A',
+                          skor: 20,
+                          penjelasan: 'Penjelasan singkat jawaban.',
+                          domainLitNum: selectedDay === 'selasa' ? 'literasi' : 'numerasi'
+                        }
+                      ]);
+                    }}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Butir Soal</span>
+                  </button>
+                </div>
               </div>
 
               {questions.map((q, qIdx) => {
@@ -1889,28 +2111,29 @@ export const LitNumManagementView: React.FC = () => {
           <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
-                <h3 className="text-lg font-black text-slate-900">Unggah File Rapor Pendidikan (Kemendikdasmen RI)</h3>
-                <p className="text-xs text-slate-500 font-medium">Unggah file EXCEL (.xlsx / .xls) resmi RAPOR-PBD yang diunduh langsung dari situs resmi Kemendikdasmen. Seluruh isi sheet, indikator, dan rekomendasi terbaca akurat secara otomatis.</p>
+                <h3 className="text-lg font-black text-slate-900">Unggah File Rapor Pendidikan Multi-Tahun (Kemendikdasmen RI)</h3>
+                <p className="text-xs text-slate-500 font-medium">Unggah file resmi RAPOR-PBD (.xlsx / .xls / .csv) untuk tahun 2025, 2026, 2027, dan seterusnya. Tahun laporan terbaru otomatis menjadi acuan estimasi tahun berikutnya bersama hasil CBT &amp; Excel.</p>
               </div>
 
-              {parsedRaporDoc && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchTab('analytics')}
-                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0"
-                >
-                  <TrendingUp className="w-4 h-4" />
-                  <span>Lihat Estimasi Proyeksi 2026</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalyticsSubTab('schedule_estimator');
+                  handleSwitchTab('analytics');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0"
+              >
+                <TrendingUp className="w-4 h-4" />
+                <span>Lihat Estimasi Proyeksi {estimation2026.targetYear}</span>
+              </button>
             </div>
 
             {/* Document Year Selector / Switcher if multiple documents exist */}
-            {raportDocs.length > 0 && (
+            {sortedRaportDocs.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600">Dokumen Rapor Tersimpan:</span>
-                  {raportDocs.map((doc) => (
+                  <span className="text-xs font-bold text-slate-600">Arsip Rapor Multi-Tahun:</span>
+                  {sortedRaportDocs.map((doc) => (
                     <div key={doc.id} className="flex items-center gap-1">
                       <button
                         type="button"
@@ -1945,8 +2168,32 @@ export const LitNumManagementView: React.FC = () => {
                   className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200 flex items-center gap-1.5 cursor-pointer transition-all"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>+ Unggah Rapor File Lain</span>
+                  <span>+ Unggah Rapor Tahun Lain (2026/2027)</span>
                 </button>
+              </div>
+            )}
+
+            {/* Multi-Year Summary Strip + Next-Year Auto Sync Info */}
+            {estimation2026.historicalYears.length > 0 && (
+              <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                <div className="space-y-1">
+                  <span className="font-black text-indigo-950 block">
+                    Riwayat Multi-Tahun Tersimpan &rarr; Proyeksi Otomatis Tahun {estimation2026.targetYear}
+                  </span>
+                  <p className="text-[11px] text-indigo-800">
+                    Hasil CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount} skor) dan Upload Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount} skor) otomatis menyempurnakan estimasi tahun {estimation2026.targetYear}.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {estimation2026.historicalYears.map((hy) => (
+                    <span key={hy.tahun} className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 font-mono font-bold text-[11px] text-slate-800">
+                      {hy.tahun}: Lit {hy.litCompetence}% / Num {hy.numCompetence}%
+                    </span>
+                  ))}
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-mono font-black text-[11px]">
+                    Est. {estimation2026.targetYear}: Lit {estimation2026.literasiProjectedCompetencePercent}% / Num {estimation2026.numerasiProjectedCompetencePercent}%
+                  </span>
+                </div>
               </div>
             )}
 
@@ -1959,15 +2206,15 @@ export const LitNumManagementView: React.FC = () => {
                 type="file"
                 ref={raporFileRef}
                 onChange={handleRaporFileSelected}
-                accept=".xlsx,.xls"
+                accept=".xlsx,.xls,.csv"
                 className="hidden"
               />
               <div className="w-16 h-16 rounded-2xl bg-emerald-100 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto shadow-xs">
                 <FileSpreadsheet className="w-8 h-8" />
               </div>
               <div>
-                <h4 className="text-sm font-black text-slate-900">Klik atau seret file Excel RAPOR-PBD di sini</h4>
-                <p className="text-xs text-slate-500 font-medium mt-1">Mendukung format resmi Excel Kemendikdasmen (.xlsx, .xls) — tahun laporan dan seluruh indikator langsung terdeteksi akurat.</p>
+                <h4 className="text-sm font-black text-slate-900">Klik atau seret file Rapor Pendidikan (2025, 2026, 2027, dst.) di sini</h4>
+                <p className="text-xs text-slate-500 font-medium mt-1">Mendukung format Excel &amp; CSV Kemendikdasmen (.xlsx, .xls, .csv) — tahun terbaru dan kolom capaian target otomatis terdeteksi akurat.</p>
               </div>
             </div>
 
@@ -2005,7 +2252,7 @@ export const LitNumManagementView: React.FC = () => {
                         {editingYear && (
                           <div className="flex items-center gap-1.5 bg-white text-slate-900 px-2.5 py-1 rounded-xl shadow-md border border-slate-300">
                             <span className="text-[11px] font-bold">Pilih:</span>
-                            {[2024, 2025, 2026, 2023].map((y) => (
+                            {[2024, 2025, 2026, 2027, 2028].map((y) => (
                               <button
                                 key={y}
                                 type="button"
@@ -2085,15 +2332,18 @@ export const LitNumManagementView: React.FC = () => {
                         className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
                       >
                         <Upload className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>Ganti File Excel Rapor</span>
+                        <span>Unggah Rapor Tahun Berikutnya</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSwitchTab('analytics')}
+                        onClick={() => {
+                          setAnalyticsSubTab('schedule_estimator');
+                          handleSwitchTab('analytics');
+                        }}
                         className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         <TrendingUp className="w-3.5 h-3.5" />
-                        <span>Buka Simulasi Estimasi 2026</span>
+                        <span>Buka Simulasi Estimasi {estimation2026.targetYear}</span>
                       </button>
                     </div>
                   </div>

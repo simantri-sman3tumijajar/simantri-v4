@@ -39,6 +39,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { exportBeritaAcaraPDF } from '../utils/pdfExport';
 import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
+import { parseExamFileClient, parseBeritaAcaraTextDeterministic } from '../utils/examDocumentParser';
 
 export const BeritaAcaraView: React.FC = () => {
   const { state, currentUser, saveBeritaAcara, deleteBeritaAcara, showToast } = useApp();
@@ -232,11 +233,23 @@ export const BeritaAcaraView: React.FC = () => {
     setIsParsing(true);
     setParsingStep(`Membaca ${fileList.length} berkas/foto berita acara...`);
 
+    const defaultType = (formData.assessmentType === 'ASAS' ? 'ASAS' : 'ASTS') as 'ASTS' | 'ASAS';
+
     try {
-      const readFileBase64 = (file: File): Promise<{ fileBase64: string; mimeType: string; fileName: string }> => {
+      const readFileBase64 = (file: File): Promise<{ fileBase64: string; mimeType: string; fileName: string; rawText?: string }> => {
         return new Promise((resolve, reject) => {
           const reader = new FileReader();
-          const mimeType = file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : file.name.endsWith('.docx') ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'image/jpeg');
+          const mimeType =
+            file.type ||
+            (file.name.toLowerCase().endsWith('.pdf')
+              ? 'application/pdf'
+              : file.name.toLowerCase().endsWith('.docx')
+              ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              : file.name.toLowerCase().endsWith('.doc')
+              ? 'application/msword'
+              : file.name.toLowerCase().endsWith('.txt')
+              ? 'text/plain'
+              : 'image/jpeg');
           reader.onload = () => {
             resolve({
               fileBase64: reader.result as string,
@@ -244,36 +257,70 @@ export const BeritaAcaraView: React.FC = () => {
               fileName: file.name,
             });
           };
-          reader.onerror = reject;
+          reader.onerror = () => reject(new Error(`Gagal membaca berkas ${file.name}`));
           reader.readAsDataURL(file);
         });
       };
 
       const preparedFiles = await Promise.all(fileList.map(readFileBase64));
 
+      // Also extract text client-side for .docx/.doc/.txt/.rtf/.xlsx so it works reliably even offline / Cloudflare Edge
+      const clientExtractedTexts: string[] = [];
+      for (const f of fileList) {
+        try {
+          const res = await parseExamFileClient(f);
+          if (res.extractedText && res.extractedText.trim().length > 10) {
+            clientExtractedTexts.push(res.extractedText.trim());
+          }
+        } catch {
+          // Non-text binary (PDF/Image)
+        }
+      }
+      const combinedClientText = clientExtractedTexts.join('\n\n');
+
+      const fileProofList: BeritaAcaraFileProof[] = preparedFiles.map((pf) => ({
+        url: pf.fileBase64,
+        name: pf.fileName,
+        type: pf.mimeType.includes('pdf')
+          ? 'pdf'
+          : pf.mimeType.includes('word') || pf.mimeType.includes('docx') || pf.fileName.toLowerCase().endsWith('.doc') || pf.fileName.toLowerCase().endsWith('.docx')
+          ? 'docx'
+          : 'image',
+      }));
+
       setParsingStep('Memproses AI Vision & Menggabungkan presensi multi-halaman...');
 
-      const response = await fetch('/api/gemini/parse-berita-acara', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          files: preparedFiles,
-          defaultType: formData.assessmentType || 'ASTS',
-        }),
-      });
+      let parsedData: any = null;
+      let apiErrorMsg = '';
+      try {
+        const response = await fetch('/api/gemini/parse-berita-acara', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            files: preparedFiles,
+            defaultType,
+            extractedText: combinedClientText || undefined,
+          }),
+        });
+        const json = await response.json().catch(() => ({ success: false }));
+        if (response.ok && json.success && json.beritaAcara) {
+          parsedData = json.beritaAcara;
+        } else {
+          apiErrorMsg = json.message || '';
+        }
+      } catch (fetchErr: any) {
+        apiErrorMsg = fetchErr?.message || '';
+      }
 
-      const json = await response.json();
+      // Deterministic Word/Text fallback if AI route unavailable / returned no data
+      if (!parsedData && combinedClientText.trim().length > 15) {
+        parsedData = parseBeritaAcaraTextDeterministic(combinedClientText, defaultType);
+      }
 
-      if (json.success && json.beritaAcara) {
-        const b = json.beritaAcara;
+      if (parsedData) {
+        const b = parsedData;
         const parsedStudentDetail: StudentAttendanceItem[] = Array.isArray(b.daftarSiswaDetail) ? b.daftarSiswaDetail : [];
         const parsedAbsentDetail: AbsentStudentInfo[] = Array.isArray(b.siswaTidakHadirDetail) ? b.siswaTidakHadirDetail : [];
-
-        const fileProofList: BeritaAcaraFileProof[] = preparedFiles.map((pf) => ({
-          url: pf.fileBase64,
-          name: pf.fileName,
-          type: pf.mimeType.includes('pdf') ? 'pdf' : pf.mimeType.includes('word') || pf.mimeType.includes('docx') ? 'docx' : 'image',
-        }));
 
         setFormData((prev) => ({
           ...prev,
@@ -285,14 +332,14 @@ export const BeritaAcaraView: React.FC = () => {
           waktuPelaksanaan: b.waktuPelaksanaan || prev.waktuPelaksanaan,
           pengawas1: b.pengawas1 || prev.pengawas1,
           nipPengawas1: b.nipPengawas1 || prev.nipPengawas1,
-          pengawas2: b.pengawas2 || '',
-          nipPengawas2: b.nipPengawas2 || '',
-          jumlahPesertaSeharusnya: Number(b.jumlahPesertaSeharusnya) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.length : 36),
-          jumlahPesertaHadir: Number(b.jumlahPesertaHadir) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.filter(s => s.hasSignature).length : 36),
-          jumlahPesertaTidakHadir: Number(b.jumlahPesertaTidakHadir) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.filter(s => !s.hasSignature).length : 0),
-          daftarSiswaDetail: parsedStudentDetail,
-          siswaTidakHadirDetail: parsedAbsentDetail,
-          catatanKejadianKhusus: b.catatanKejadianKhusus || 'Pelaksanaan berjalan lancar dan tertib.',
+          pengawas2: b.pengawas2 || prev.pengawas2 || '',
+          nipPengawas2: b.nipPengawas2 || prev.nipPengawas2 || '',
+          jumlahPesertaSeharusnya: Number(b.jumlahPesertaSeharusnya) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.length : prev.jumlahPesertaSeharusnya || 36),
+          jumlahPesertaHadir: Number(b.jumlahPesertaHadir) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.filter((s) => s.hasSignature).length : prev.jumlahPesertaHadir || 36),
+          jumlahPesertaTidakHadir: Number(b.jumlahPesertaTidakHadir) || (parsedStudentDetail.length > 0 ? parsedStudentDetail.filter((s) => !s.hasSignature).length : prev.jumlahPesertaTidakHadir || 0),
+          daftarSiswaDetail: parsedStudentDetail.length > 0 ? parsedStudentDetail : prev.daftarSiswaDetail,
+          siswaTidakHadirDetail: parsedAbsentDetail.length > 0 ? parsedAbsentDetail : prev.siswaTidakHadirDetail,
+          catatanKejadianKhusus: b.catatanKejadianKhusus || prev.catatanKejadianKhusus || 'Pelaksanaan berjalan lancar dan tertib.',
           fileBuktiUrl: fileProofList[0]?.url || '',
           fileBuktiName: fileProofList[0]?.name || fileList[0].name,
           fileBuktiType: fileProofList[0]?.type || 'image',
@@ -301,18 +348,32 @@ export const BeritaAcaraView: React.FC = () => {
 
         showToast(
           `${fileList.length} Berkas Dikombinasikan & Terbaca!`,
-          'Sistem AI telah menggabungkan seluruh lembar berita acara & presensi siswa dengan presisi.',
+          'Data berita acara & daftar kehadiran berhasil diekstrak ke formulir. Silakan periksa lalu simpan.',
           'success'
         );
         setUploadTab('MANUAL');
       } else {
-        throw new Error(json.message || 'Gagal membaca isi berkas.');
+        // Still attach uploaded proof files even when OCR/AI was unavailable
+        setFormData((prev) => ({
+          ...prev,
+          fileBuktiUrl: fileProofList[0]?.url || prev.fileBuktiUrl,
+          fileBuktiName: fileProofList[0]?.name || fileList[0].name,
+          fileBuktiType: fileProofList[0]?.type || prev.fileBuktiType || 'image',
+          fileBuktiList: fileProofList,
+        }));
+        showToast(
+          'Berkas Terlampir',
+          apiErrorMsg || 'Lampiran tersimpan. Ekstraksi otomatis berkas gambar/PDF memerlukan koneksi AI aktif — silakan lengkapi rincian secara manual.',
+          'warning'
+        );
+        setUploadTab('MANUAL');
       }
     } catch (err: any) {
-      showToast('Proses AI Terkendala', err.message || 'Silakan lengkapi atau periksa form secara manual.', 'warning');
+      showToast('Gagal Membaca Berkas', err.message || 'Silakan periksa format file atau lengkapi form secara manual.', 'warning');
       setUploadTab('MANUAL');
     } finally {
       setIsParsing(false);
+      if (e.target) e.target.value = '';
     }
   };
 

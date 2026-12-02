@@ -47,10 +47,13 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({ isOpen, onCl
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const compressed = await compressProfilePhotoBase64(file, 400, 0.8);
       if (compressed) {
         setFotoUrl(compressed);
+      } else {
+        showToast('Gagal Membaca Foto', 'Foto profil gagal diproses. Pastikan format gambar valid.', 'error');
       }
     }
   };

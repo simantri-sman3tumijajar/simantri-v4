@@ -1,4 +1,4 @@
-import { LitNumRecord, RaporPendidikanDoc } from '../types';
+import { Assessment, LitNumRecord, RaporPendidikanDoc, Student } from '../types';
 
 export interface CohortLevelStat {
   tingkat: string; // 'Kelas X (Fase E)' | 'Kelas XI (Fase F)' | 'Kelas XII (Fase F)'
@@ -7,8 +7,8 @@ export interface CohortLevelStat {
   avgLitScore: number;
   totalNumTests: number;
   avgNumScore: number;
-  litCompetenceRate: number; // % Mahir + Cakap (>=65)
-  numCompetenceRate: number; // % Mahir + Cakap (>=65)
+  litCompetenceRate: number; // % Mahir + Cakap (>= 70 Kemendikdasmen)
+  numCompetenceRate: number; // % Mahir + Cakap (>= 70 Kemendikdasmen)
 }
 
 export interface ScenarioSimulationResult {
@@ -20,13 +20,37 @@ export interface ScenarioSimulationResult {
   projectedNumScore: number;
 }
 
-export interface RaporPendidikanEstimation2026 {
+export interface RaporSourceBreakdown {
+  cbtLitCount: number;
+  cbtNumCount: number;
+  excelLitCount: number;
+  excelNumCount: number;
+  cbtOnlyStudents: number;
+  excelOnlyStudents: number;
+  dualSourceStudents: number;
+  draftCbtIncludedCount: number;
+  finalCbtIncludedCount: number;
+  latestUpdateDate: string | null;
+  litEmpiricalWeightPercent: number;
+  numEmpiricalWeightPercent: number;
+}
+
+export interface HistoricalRaporPoint {
+  tahun: number;
+  skorLiterasi: number;
+  litCompetence: number;
+  skorNumerasi: number;
+  numCompetence: number;
+}
+
+export interface RaporPendidikanEstimation {
   schoolName: string;
   npsn: string;
   baselineYear: number;
+  targetYear: number; // Tahun estimasi berikutnya = baselineYear + 1 (misal 2026 -> 2027)
   hasRealBaseline: boolean;
 
-  // Baseline Data (from uploaded official Kemendikdasmen RAPOR-PBD Excel)
+  // Baseline Data (from uploaded latest official Kemendikdasmen RAPOR-PBD Excel)
   baselineLitScore: number;
   baselineLitCompetencePercent: number; // Mahir + Cakap %
   baselineLitBand: string;
@@ -43,15 +67,16 @@ export interface RaporPendidikanEstimation2026 {
   baselineNumDasarPercent: number;
   baselineNumIntervensiPercent: number;
 
-  // Real-time Student Testing Statistics (Empiris apa adanya dari CBT & Google Form)
+  // Real-time Student Testing Statistics (Latest & Updated per student across CBT & Excel)
+  totalStudentsRegistered: number;
   totalStudentsEvaluated: number;
   totalTestsEvaluated: number;
   totalLitTests: number;
   totalNumTests: number;
   avgStudentLitScore: number;
   avgStudentNumScore: number;
-  litPassingRatePercent: number; // % siswa mencapai batas kompetensi (>= 65)
-  numPassingRatePercent: number; // % siswa mencapai batas kompetensi (>= 65)
+  litPassingRatePercent: number; // % siswa mencapai kompetensi minimum (Mahir + Cakap, skor >= 70)
+  numPassingRatePercent: number; // % siswa mencapai kompetensi minimum (Mahir + Cakap, skor >= 70)
   liveLitMahirPercent: number;
   liveLitCakapPercent: number;
   liveLitDasarPercent: number;
@@ -61,212 +86,517 @@ export interface RaporPendidikanEstimation2026 {
   liveNumDasarPercent: number;
   liveNumIntervensiPercent: number;
 
+  sourceBreakdown: RaporSourceBreakdown;
+  historicalYears: HistoricalRaporPoint[];
+
   // Cohort level breakdowns (Fase E & Fase F)
   cohortBreakdowns: CohortLevelStat[];
 
-  // 2026 Projected Estimations (Internal Predictive School Simulation)
-  literasiProjectedCompetencePercent: number; // % Siswa Mencapai Batas Minimum 2026 (Mahir + Cakap)
-  literasiProjectedScore: number; // Indeks Nilai 0-100
+  // Next-Year Projected Estimations (Internal Predictive School Simulation aligned with Kemendikdasmen)
+  literasiProjectedCompetencePercent: number; // % Siswa Mencapai Kompetensi Minimum (Mahir + Cakap)
+  literasiProjectedScore: number; // Indeks Rapor Pendidikan A.1 (0-100)
   literasiProjectedBand: string;
   literasiMahirPercent: number;
   literasiCakapPercent: number;
   literasiDasarPercent: number;
   literasiIntervensiPercent: number;
-  literasiGrowthDelta: number; // e.g. +4.2%
+  literasiGrowthDelta: number; // vs baseline (% poin)
 
-  numerasiProjectedCompetencePercent: number; // % Siswa Mencapai Batas Minimum 2026 (Mahir + Cakap)
-  numerasiProjectedScore: number; // Indeks Nilai 0-100
+  numerasiProjectedCompetencePercent: number; // % Siswa Mencapai Kompetensi Minimum (Mahir + Cakap)
+  numerasiProjectedScore: number; // Indeks Rapor Pendidikan A.2 (0-100)
   numerasiProjectedBand: string;
   numerasiMahirPercent: number;
   numerasiCakapPercent: number;
   numerasiDasarPercent: number;
   numerasiIntervensiPercent: number;
-  numerasiGrowthDelta: number; // e.g. +5.1%
+  numerasiGrowthDelta: number; // vs baseline (% poin)
 
   // Simulation Scenarios (What-if strategic projections)
   scenarios: ScenarioSimulationResult[];
 
-  spmStatusLiterasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh' | 'Mendekati Tercapai' | 'Perlu Intervensi';
-  spmStatusNumerasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh' | 'Mendekati Tercapai' | 'Perlu Intervensi';
+  spmStatusLiterasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh (Baik)' | 'Belum Tuntas (Sedang)' | 'Perlu Intervensi Khusus';
+  spmStatusNumerasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh (Baik)' | 'Belum Tuntas (Sedang)' | 'Perlu Intervensi Khusus';
 
   disclaimer: string;
 }
 
-/**
- * Calculates real-time empirical estimation for 2026 Kemendikdasmen Rapor Pendidikan
- * based on actual student tests (CBT & Google Form) and official uploaded RAPOR-PBD baseline.
- */
-export function calculate2026RaporPendidikanEstimation(
-  litnumRecords: LitNumRecord[] = [],
-  raportDocs: RaporPendidikanDoc[] = []
-): RaporPendidikanEstimation2026 {
-  // Sort Rapor Docs by year descending to get the latest official baseline
-  const latestBaselineDoc = raportDocs.length > 0
-    ? [...raportDocs].sort((a, b) => b.tahun - a.tahun)[0]
-    : null;
+// Backward-compatible type alias
+export type RaporPendidikanEstimation2026 = RaporPendidikanEstimation;
 
-  const baselineYear = latestBaselineDoc ? latestBaselineDoc.tahun : 2024;
+/**
+ * Official Kemendikdasmen Rapor Pendidikan individual tier thresholds (0-100 scale):
+ * - Mahir: >= 85 (Di atas kompetensi minimum)
+ * - Cakap: 70 - 84 (Mencapai kompetensi minimum)
+ * - Dasar: 40 - 69 (Di bawah kompetensi minimum)
+ * - Perlu Intervensi Khusus: < 40 (Jauh di bawah kompetensi minimum)
+ */
+export const KEMENDIKDASMEN_COMPETENCE_MIN_SCORE = 70;
+export const KEMENDIKDASMEN_MAHIR_MIN_SCORE = 85;
+export const KEMENDIKDASMEN_DASAR_MIN_SCORE = 40;
+
+function normalizeKey(str: string): string {
+  return (str || '').toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+}
+
+function normalizeDateStr(raw?: string): string {
+  if (!raw) return '1970-01-01';
+  const s = String(raw).trim();
+  const isoMatch = s.match(/(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  const parsed = Date.parse(s);
+  if (!isNaN(parsed)) return new Date(parsed).toISOString().split('T')[0];
+  return '1970-01-01';
+}
+
+function parseTimestampMs(dateStr?: string, isoTimestamp?: string): number {
+  if (isoTimestamp) {
+    const t = Date.parse(isoTimestamp);
+    if (!isNaN(t)) return t;
+  }
+  if (dateStr) {
+    const t = Date.parse(normalizeDateStr(dateStr));
+    if (!isNaN(t)) return t;
+  }
+  return 0;
+}
+
+/**
+ * Official Kemendikdasmen Rapor Pendidikan Satuan Pendidikan Predicate (A.1 & A.2 SMA/SMK)
+ * Baik: >= 70% mencapai kompetensi minimum (Mahir + Cakap)
+ * Sedang: 40% - 69.9%
+ * Kurang: < 40%
+ */
+export function getKemendikdasmenBand(competencePercent: number): string {
+  if (competencePercent >= 85) return 'Baik (Mencapai Kompetensi Minimum - Unggul)';
+  if (competencePercent >= 70) return 'Baik (Mencapai Kompetensi Minimum)';
+  if (competencePercent >= 40) return 'Sedang (Sebagian Mencapai Kompetensi Minimum)';
+  return 'Kurang (Perlu Intervensi Khusus)';
+}
+
+function normalizeFourBandsExact(m: number, c: number, d: number, i: number): {
+  mahir: number;
+  cakap: number;
+  dasar: number;
+  intervensi: number;
+} {
+  const mVal = Math.max(0, m);
+  const cVal = Math.max(0, c);
+  const dVal = Math.max(0, d);
+  const iVal = Math.max(0, i);
+  const total = mVal + cVal + dVal + iVal;
+  if (total <= 0) {
+    return { mahir: 35, cakap: 35, dasar: 20, intervensi: 10 };
+  }
+  const mahir = Math.round((mVal / total) * 1000) / 10;
+  const cakap = Math.round((cVal / total) * 1000) / 10;
+  const dasar = Math.round((dVal / total) * 1000) / 10;
+  const intervensi = Math.max(0, Math.round((100 - (mahir + cakap + dasar)) * 10) / 10);
+  return { mahir, cakap, dasar, intervensi };
+}
+
+interface ResolvedStudentAttempt {
+  studentKey: string;
+  studentName: string;
+  kelas: string;
+  domain: 'literasi' | 'numerasi';
+  score: number;
+  date: string;
+  timestampMs: number;
+  sourceKind: 'cbt' | 'excel';
+  isFinal: boolean;
+}
+
+/**
+ * Calculates next-year Kemendikdasmen Rapor Pendidikan estimation automatically
+ * from:
+ * 1. Latest official uploaded Rapor Pendidikan documents (multi-year trend + baseline, e.g. 2025, 2026 -> predicts 2027).
+ * 2. Latest & updated student Literasi/Numerasi results from BOTH CBT (state.assessments + live_test) AND uploaded Excel.
+ * 3. Official Kemendikdasmen 4-tier competency rules (Mahir + Cakap = % Mencapai Kompetensi Minimum).
+ */
+export function calculateNextYearRaporPendidikanEstimation(
+  litnumRecords: LitNumRecord[] = [],
+  raportDocs: RaporPendidikanDoc[] = [],
+  assessments: Assessment[] = [],
+  masterStudents: Student[] = []
+): RaporPendidikanEstimation {
+  const sortedDocsDesc = [...(raportDocs || [])].sort((a, b) => b.tahun - a.tahun);
+  const sortedDocsAsc = [...sortedDocsDesc].reverse();
+  const latestBaselineDoc = sortedDocsDesc.length > 0 ? sortedDocsDesc[0] : null;
+  const prevBaselineDoc = sortedDocsDesc.length > 1 ? sortedDocsDesc[1] : null;
+
+  // Next year automatically shifts when a new Rapor Pendidikan (e.g. 2026 -> predicts 2027) is uploaded!
+  const baselineYear = latestBaselineDoc ? latestBaselineDoc.tahun : 2025;
+  const targetYear = baselineYear + 1;
   const schoolName = latestBaselineDoc?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR';
   const npsn = latestBaselineDoc?.npsn || '10809544';
 
-  const baseLitScore = latestBaselineDoc ? latestBaselineDoc.skorLiterasi : 70.0;
-  const baseNumScore = latestBaselineDoc ? latestBaselineDoc.skorNumerasi : 68.5;
+  const rawBaseLitMahir = latestBaselineDoc?.literasiMahirPercent ?? 38.0;
+  const rawBaseLitCakap = latestBaselineDoc?.literasiCakapPercent ?? 46.0;
+  const rawBaseLitDasar = latestBaselineDoc?.literasiDasarPercent ?? 12.0;
+  const rawBaseLitIntervensi = latestBaselineDoc?.literasiPerluIntervensiPercent ?? 4.0;
+  const normBaseLit = normalizeFourBandsExact(rawBaseLitMahir, rawBaseLitCakap, rawBaseLitDasar, rawBaseLitIntervensi);
 
-  const baseLitMahir = latestBaselineDoc?.literasiMahirPercent ?? 38.0;
-  const baseLitCakap = latestBaselineDoc?.literasiCakapPercent ?? 46.0;
-  const baseLitDasar = latestBaselineDoc?.literasiDasarPercent ?? 12.0;
-  const baseLitIntervensi = latestBaselineDoc?.literasiPerluIntervensiPercent ?? 4.0;
-  const baseLitCompetence = Math.round((baseLitMahir + baseLitCakap) * 10) / 10;
+  const baseLitCompetence = Math.round((normBaseLit.mahir + normBaseLit.cakap) * 10) / 10;
+  const baseLitScore = latestBaselineDoc?.skorLiterasi ?? baseLitCompetence;
 
-  const baseNumMahir = latestBaselineDoc?.numerasiMahirPercent ?? 34.0;
-  const baseNumCakap = latestBaselineDoc?.numerasiCakapPercent ?? 48.0;
-  const baseNumDasar = latestBaselineDoc?.numerasiDasarPercent ?? 14.0;
-  const baseNumIntervensi = latestBaselineDoc?.numerasiPerluIntervensiPercent ?? 4.0;
-  const baseNumCompetence = Math.round((baseNumMahir + baseNumCakap) * 10) / 10;
+  const rawBaseNumMahir = latestBaselineDoc?.numerasiMahirPercent ?? 34.0;
+  const rawBaseNumCakap = latestBaselineDoc?.numerasiCakapPercent ?? 48.0;
+  const rawBaseNumDasar = latestBaselineDoc?.numerasiDasarPercent ?? 14.0;
+  const rawBaseNumIntervensi = latestBaselineDoc?.numerasiPerluIntervensiPercent ?? 4.0;
+  const normBaseNum = normalizeFourBandsExact(rawBaseNumMahir, rawBaseNumCakap, rawBaseNumDasar, rawBaseNumIntervensi);
 
-  // Filter LitNum records for Literasi and Numerasi - ONLY FINALIZED SCORES
-  // Records with status === 'draft' (e.g. newly submitted by students awaiting review) are strictly excluded!
-  const eligibleRecords = litnumRecords.filter(
-    (r) => r.status === 'final' || (!r.status && r.source !== 'live_test')
-  );
-  const litRecords = eligibleRecords.filter((r) => r.type === 'literasi');
-  const numRecords = eligibleRecords.filter((r) => r.type === 'numerasi');
+  const baseNumCompetence = Math.round((normBaseNum.mahir + normBaseNum.cakap) * 10) / 10;
+  const baseNumScore = latestBaselineDoc?.skorNumerasi ?? baseNumCompetence;
 
-  // Real-time student performance calculation
-  const totalLitScores = litRecords.reduce((acc, r) => acc + r.score, 0);
-  const avgLitStudentScore = litRecords.length > 0
-    ? Math.round((totalLitScores / litRecords.length) * 10) / 10
+  // Build lookup indexes from Master Data Siswa so CBT & Excel match the exact same student
+  const validStudentIds = new Set<string>();
+  const studentMetaById = new Map<string, Student>();
+  const nameClassLookup = new Map<string, string>();
+  const nameOnlyCount = new Map<string, number>();
+  const nameOnlyLookup = new Map<string, string>();
+
+  (masterStudents || []).forEach((st) => {
+    if (!st.id) return;
+    validStudentIds.add(st.id);
+    studentMetaById.set(st.id, st);
+    const nKey = normalizeKey(st.nama);
+    const cKey = normalizeKey(st.kelas);
+    if (nKey && cKey) nameClassLookup.set(`${nKey}_${cKey}`, st.id);
+    if (nKey) {
+      nameOnlyCount.set(nKey, (nameOnlyCount.get(nKey) || 0) + 1);
+      nameOnlyLookup.set(nKey, st.id);
+    }
+  });
+
+  const resolveStudentKey = (rawId: string | undefined, name: string, kelas: string): { key: string; resolvedName: string; resolvedClass: string } => {
+    if (rawId && !rawId.startsWith('st-unmatched') && validStudentIds.has(rawId)) {
+      const st = studentMetaById.get(rawId)!;
+      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
+    }
+    const nKey = normalizeKey(name);
+    const cKey = normalizeKey(kelas);
+    const compKey = `${nKey}_${cKey}`;
+    if (nameClassLookup.has(compKey)) {
+      const id = nameClassLookup.get(compKey)!;
+      const st = studentMetaById.get(id)!;
+      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
+    }
+    if (nKey && nameOnlyCount.get(nKey) === 1 && nameOnlyLookup.has(nKey)) {
+      const id = nameOnlyLookup.get(nKey)!;
+      const st = studentMetaById.get(id)!;
+      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
+    }
+    if (rawId && !rawId.startsWith('st-unmatched') && masterStudents.length === 0) {
+      return { key: rawId, resolvedName: name, resolvedClass: kelas };
+    }
+    return {
+      key: rawId && !rawId.startsWith('st-unmatched') ? rawId : `ext_${nKey}_${cKey || 'umum'}`,
+      resolvedName: name,
+      resolvedClass: kelas || 'X'
+    };
+  };
+
+  // Collect all attempts from both LitNumRecords (CBT live_test/cbt_system & Excel) AND Assessments (CBT DSMART/LitNum)
+  const allAttempts: ResolvedStudentAttempt[] = [];
+  let draftCbtCount = 0;
+  let finalCbtCount = 0;
+
+  (litnumRecords || []).forEach((rec) => {
+    const score = typeof rec.score === 'number' && !isNaN(rec.score) ? Math.max(0, Math.min(100, Math.round(rec.score))) : 0;
+    const isExcel = rec.source === 'google_form_excel' || rec.source === 'manual_entry';
+    const isFinal = rec.status === 'final' || (!rec.status && rec.source !== 'live_test');
+    if (!isExcel) {
+      if (isFinal) finalCbtCount++;
+      else draftCbtCount++;
+    }
+    const { key, resolvedName, resolvedClass } = resolveStudentKey(rec.studentId, rec.studentName, rec.kelas);
+    const dateStr = normalizeDateStr(rec.date || rec.createdAt);
+    const ts = parseTimestampMs(dateStr, rec.finalizedAt || rec.createdAt);
+
+    allAttempts.push({
+      studentKey: key,
+      studentName: resolvedName,
+      kelas: resolvedClass,
+      domain: rec.type === 'numerasi' ? 'numerasi' : 'literasi',
+      score,
+      date: dateStr,
+      timestampMs: ts,
+      sourceKind: isExcel ? 'excel' : 'cbt',
+      isFinal
+    });
+  });
+
+  (assessments || []).forEach((asm) => {
+    const titleLower = (asm.judul || '').toLowerCase();
+    const mapelLower = (asm.mataPelajaran || '').toLowerCase();
+    const isLitNum =
+      asm.jenis === 'DSMART' ||
+      titleLower.includes('literasi') ||
+      titleLower.includes('numerasi') ||
+      mapelLower.includes('literasi') ||
+      mapelLower.includes('numerasi');
+
+    if (!isLitNum || !Array.isArray(asm.submissions)) return;
+
+    const domain: 'literasi' | 'numerasi' =
+      mapelLower.includes('numerasi') || titleLower.includes('numerasi') ? 'numerasi' : 'literasi';
+
+    asm.submissions.forEach((sub) => {
+      const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
+      const score = typeof rawScore === 'number' && !isNaN(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
+      const rawTimestamp = sub.finalizedAt || sub.waktuKoreksi || (sub as any).submittedAt;
+      const dateStr = normalizeDateStr(rawTimestamp || asm.hariTanggal);
+      const ts = parseTimestampMs(dateStr, rawTimestamp);
+      const isFinal = sub.status === 'final' || (sub.status !== 'draft' && (typeof sub.nilaiAkhir === 'number' || Boolean(sub.statusKoreksi)));
+      if (isFinal) finalCbtCount++;
+      else draftCbtCount++;
+
+      const { key, resolvedName, resolvedClass } = resolveStudentKey(
+        sub.studentId,
+        sub.studentName || sub.namaSiswa || 'Siswa',
+        sub.kelas || asm.kelas || 'X'
+      );
+
+      allAttempts.push({
+        studentKey: key,
+        studentName: resolvedName,
+        kelas: resolvedClass,
+        domain,
+        score,
+        date: dateStr,
+        timestampMs: ts,
+        sourceKind: 'cbt',
+        isFinal
+      });
+    });
+  });
+
+  // Resolve LATEST & UPDATED performance per unique student per domain
+  // Priority: newer test date > newer timestamp > finalized > higher score on exact same day/timestamp
+  const shouldReplace = (prev: ResolvedStudentAttempt, next: ResolvedStudentAttempt): boolean => {
+    if (next.date !== prev.date) return next.date > prev.date;
+    if (next.timestampMs !== prev.timestampMs) return next.timestampMs > prev.timestampMs;
+    if (next.isFinal !== prev.isFinal) return next.isFinal;
+    return next.score > prev.score;
+  };
+
+  const latestLitByStudent = new Map<string, ResolvedStudentAttempt>();
+  const latestNumByStudent = new Map<string, ResolvedStudentAttempt>();
+  const studentSourcesSeen = new Map<string, { hasCbt: boolean; hasExcel: boolean }>();
+  let latestUpdateDate: string | null = null;
+
+  allAttempts.forEach((att) => {
+    if (att.date !== '1970-01-01' && (!latestUpdateDate || att.date > latestUpdateDate)) {
+      latestUpdateDate = att.date;
+    }
+    const seen = studentSourcesSeen.get(att.studentKey) || { hasCbt: false, hasExcel: false };
+    if (att.sourceKind === 'cbt') seen.hasCbt = true;
+    else seen.hasExcel = true;
+    studentSourcesSeen.set(att.studentKey, seen);
+
+    const targetMap = att.domain === 'literasi' ? latestLitByStudent : latestNumByStudent;
+    const prev = targetMap.get(att.studentKey);
+    if (!prev || shouldReplace(prev, att)) {
+      targetMap.set(att.studentKey, att);
+    }
+  });
+
+  const latestLitList = Array.from(latestLitByStudent.values());
+  const latestNumList = Array.from(latestNumByStudent.values());
+  const uniqueEvaluatedStudents = new Set([...latestLitByStudent.keys(), ...latestNumByStudent.keys()]);
+
+  let cbtOnlyStudents = 0;
+  let excelOnlyStudents = 0;
+  let dualSourceStudents = 0;
+  uniqueEvaluatedStudents.forEach((k) => {
+    const seen = studentSourcesSeen.get(k);
+    if (seen?.hasCbt && seen?.hasExcel) dualSourceStudents++;
+    else if (seen?.hasExcel) excelOnlyStudents++;
+    else if (seen?.hasCbt) cbtOnlyStudents++;
+  });
+
+  const cbtLitCount = latestLitList.filter((a) => a.sourceKind === 'cbt').length;
+  const excelLitCount = latestLitList.filter((a) => a.sourceKind === 'excel').length;
+  const cbtNumCount = latestNumList.filter((a) => a.sourceKind === 'cbt').length;
+  const excelNumCount = latestNumList.filter((a) => a.sourceKind === 'excel').length;
+
+  // Student empirical averages & 4-tier counts (official Kemendikdasmen bands)
+  const avgLitStudentScore = latestLitList.length > 0
+    ? Math.round((latestLitList.reduce((acc, r) => acc + r.score, 0) / latestLitList.length) * 10) / 10
     : baseLitScore;
 
-  const totalNumScores = numRecords.reduce((acc, r) => acc + r.score, 0);
-  const avgNumStudentScore = numRecords.length > 0
-    ? Math.round((totalNumScores / numRecords.length) * 10) / 10
+  const avgNumStudentScore = latestNumList.length > 0
+    ? Math.round((latestNumList.reduce((acc, r) => acc + r.score, 0) / latestNumList.length) * 10) / 10
     : baseNumScore;
 
-  // Kemendikdasmen standard: KKTP >= 65 is competency threshold (Cakap & Mahir)
-  const litPassingCount = litRecords.filter((r) => r.score >= 65).length;
-  const litPassingRate = litRecords.length > 0
-    ? Math.round((litPassingCount / litRecords.length) * 1000) / 10
+  const litPassingCount = latestLitList.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length;
+  const litPassingRate = latestLitList.length > 0
+    ? Math.round((litPassingCount / latestLitList.length) * 1000) / 10
     : baseLitCompetence;
 
-  const numPassingCount = numRecords.filter((r) => r.score >= 65).length;
-  const numPassingRate = numRecords.length > 0
-    ? Math.round((numPassingCount / numRecords.length) * 1000) / 10
+  const numPassingCount = latestNumList.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length;
+  const numPassingRate = latestNumList.length > 0
+    ? Math.round((numPassingCount / latestNumList.length) * 1000) / 10
     : baseNumCompetence;
 
-  // Empirical Distribution Calculations from Real-Time Records
-  // Kemendikdasmen bands: Mahir (>=85), Cakap (65-84), Dasar (45-64), Perlu Intervensi (<45)
-  const calcDistribution = (records: LitNumRecord[], baseM: number, baseC: number, baseD: number, baseI: number) => {
-    if (records.length === 0) {
+  // Historical YoY velocity if 2+ official Rapor documents exist (dampened momentum)
+  let annualLitTrend = 0;
+  let annualNumTrend = 0;
+  if (latestBaselineDoc && prevBaselineDoc && latestBaselineDoc.tahun > prevBaselineDoc.tahun) {
+    const yearGap = latestBaselineDoc.tahun - prevBaselineDoc.tahun;
+    const prevLitComp = Math.round(((prevBaselineDoc.literasiMahirPercent ?? 0) + (prevBaselineDoc.literasiCakapPercent ?? 0)) * 10) / 10 || prevBaselineDoc.skorLiterasi;
+    const prevNumComp = Math.round(((prevBaselineDoc.numerasiMahirPercent ?? 0) + (prevBaselineDoc.numerasiCakapPercent ?? 0)) * 10) / 10 || prevBaselineDoc.skorNumerasi;
+    annualLitTrend = Math.max(-10, Math.min(10, (baseLitCompetence - prevLitComp) / yearGap));
+    annualNumTrend = Math.max(-10, Math.min(10, (baseNumCompetence - prevNumComp) / yearGap));
+  }
+
+  // Empirical weight based on cohort participation coverage (smooth curve 0 -> 0.65; up to 0.75 without baseline)
+  const registeredCount = masterStudents.length > 0 ? masterStudents.length : Math.max(uniqueEvaluatedStudents.size, 45);
+  const calcEmpiricalWeight = (nSample: number): number => {
+    if (nSample <= 0) return 0;
+    const coverage = Math.min(1, nSample / Math.max(1, registeredCount));
+    const maxCap = latestBaselineDoc ? 0.65 : 0.75;
+    const rawW = 0.14 + (maxCap - 0.14) * Math.sqrt(coverage);
+    return Math.min(maxCap, Math.round(rawW * 1000) / 1000);
+  };
+
+  const litEmpWeight = calcEmpiricalWeight(latestLitList.length);
+  const numEmpWeight = calcEmpiricalWeight(latestNumList.length);
+
+  // Compute live & blended Kemendikdasmen 4-tier distributions
+  const calcDistribution = (
+    attempts: ResolvedStudentAttempt[],
+    baseM: number,
+    baseC: number,
+    baseD: number,
+    baseI: number,
+    empWeight: number,
+    yoyTrend: number
+  ) => {
+    // Apply dampened historical momentum to baseline before live blending
+    const trendShift = yoyTrend * 0.25;
+    const trendAdjustedBase = normalizeFourBandsExact(
+      Math.max(0, baseM + trendShift * 0.55),
+      Math.max(0, baseC + trendShift * 0.45),
+      Math.max(0, baseD - trendShift * 0.65),
+      Math.max(0, baseI - trendShift * 0.35)
+    );
+
+    if (attempts.length === 0) {
       return {
-        mahir: baseM,
-        cakap: baseC,
-        dasar: baseD,
-        intervensi: baseI,
+        mahir: trendAdjustedBase.mahir,
+        cakap: trendAdjustedBase.cakap,
+        dasar: trendAdjustedBase.dasar,
+        intervensi: trendAdjustedBase.intervensi,
         liveM: baseM,
         liveC: baseC,
         liveD: baseD,
         liveI: baseI
       };
     }
-    const mCount = records.filter((r) => r.score >= 85).length;
-    const cCount = records.filter((r) => r.score >= 65 && r.score < 85).length;
-    const dCount = records.filter((r) => r.score >= 45 && r.score < 65).length;
-    const iCount = records.filter((r) => r.score < 45).length;
-    const n = records.length;
 
-    const liveM = Math.round((mCount / n) * 1000) / 10;
-    const liveC = Math.round((cCount / n) * 1000) / 10;
-    const liveD = Math.round((dCount / n) * 1000) / 10;
-    const liveI = Math.round((iCount / n) * 1000) / 10;
+    const n = attempts.length;
+    const mCount = attempts.filter((r) => r.score >= KEMENDIKDASMEN_MAHIR_MIN_SCORE).length;
+    const cCount = attempts.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE && r.score < KEMENDIKDASMEN_MAHIR_MIN_SCORE).length;
+    const dCount = attempts.filter((r) => r.score >= KEMENDIKDASMEN_DASAR_MIN_SCORE && r.score < KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length;
+    const iCount = attempts.filter((r) => r.score < KEMENDIKDASMEN_DASAR_MIN_SCORE).length;
 
-    // Blend: 55% baseline historical stability + 45% live empirical cohort progression
-    let blendM = Math.round((baseM * 0.55 + liveM * 0.45) * 10) / 10;
-    let blendC = Math.round((baseC * 0.55 + liveC * 0.45) * 10) / 10;
-    let blendD = Math.round((baseD * 0.55 + liveD * 0.45) * 10) / 10;
-    let blendI = Math.round((100 - (blendM + blendC + blendD)) * 10) / 10;
+    const liveNorm = normalizeFourBandsExact(
+      (mCount / n) * 100,
+      (cCount / n) * 100,
+      (dCount / n) * 100,
+      (iCount / n) * 100
+    );
 
-    if (blendI < 0) blendI = 0;
+    const baseWeight = 1 - empWeight;
+    const blended = normalizeFourBandsExact(
+      trendAdjustedBase.mahir * baseWeight + liveNorm.mahir * empWeight,
+      trendAdjustedBase.cakap * baseWeight + liveNorm.cakap * empWeight,
+      trendAdjustedBase.dasar * baseWeight + liveNorm.dasar * empWeight,
+      trendAdjustedBase.intervensi * baseWeight + liveNorm.intervensi * empWeight
+    );
 
     return {
-      mahir: Math.max(0, blendM),
-      cakap: Math.max(0, blendC),
-      dasar: Math.max(0, blendD),
-      intervensi: Math.max(0, blendI),
-      liveM,
-      liveC,
-      liveD,
-      liveI
+      mahir: blended.mahir,
+      cakap: blended.cakap,
+      dasar: blended.dasar,
+      intervensi: blended.intervensi,
+      liveM: liveNorm.mahir,
+      liveC: liveNorm.cakap,
+      liveD: liveNorm.dasar,
+      liveI: liveNorm.intervensi
     };
   };
 
-  const litDist = calcDistribution(litRecords, baseLitMahir, baseLitCakap, baseLitDasar, baseLitIntervensi);
-  const numDist = calcDistribution(numRecords, baseNumMahir, baseNumCakap, baseNumDasar, baseNumIntervensi);
+  const litDist = calcDistribution(
+    latestLitList,
+    normBaseLit.mahir,
+    normBaseLit.cakap,
+    normBaseLit.dasar,
+    normBaseLit.intervensi,
+    litEmpWeight,
+    annualLitTrend
+  );
 
-  // Projected 2026 Competency Percentages (% Mahir + Cakap)
+  const numDist = calcDistribution(
+    latestNumList,
+    normBaseNum.mahir,
+    normBaseNum.cakap,
+    normBaseNum.dasar,
+    normBaseNum.intervensi,
+    numEmpWeight,
+    annualNumTrend
+  );
+
+  // Per official Kemendikdasmen standard:
+  // Indikator A.1 & A.2 headline competence % === % Mahir + % Cakap
   const litProjectedCompetence = Math.round((litDist.mahir + litDist.cakap) * 10) / 10;
   const numProjectedCompetence = Math.round((numDist.mahir + numDist.cakap) * 10) / 10;
 
-  // Projected 2026 Composite Scores (0-100 index)
-  const hasLiveLit = litRecords.length > 0;
-  const hasLiveNum = numRecords.length > 0;
+  // Projected Rapor A.1 / A.2 score aligned with Kemendikdasmen 0-100 competence scale
+  const litProjectedScore = litProjectedCompetence;
+  const numProjectedScore = numProjectedCompetence;
 
-  const litProjectedScore = hasLiveLit
-    ? Math.min(100, Math.round((baseLitScore * 0.55 + avgLitStudentScore * 0.45) * 10) / 10)
-    : baseLitScore;
-
-  const numProjectedScore = hasLiveNum
-    ? Math.min(100, Math.round((baseNumScore * 0.55 + avgNumStudentScore * 0.45) * 10) / 10)
-    : baseNumScore;
-
-  // Growth Deltas vs Baseline
+  // Growth deltas vs latest official baseline competence
   const litGrowthDelta = Math.round((litProjectedCompetence - baseLitCompetence) * 10) / 10;
   const numGrowthDelta = Math.round((numProjectedCompetence - baseNumCompetence) * 10) / 10;
 
-  // Performance band evaluator
-  const getBand = (score: number) => {
-    if (score >= 80) return 'Mencapai Batas Kompetensi Minimum (Sangat Baik / Mahir)';
-    if (score >= 60) return 'Mencapai Batas Kompetensi Minimum (Baik / Cakap)';
-    if (score >= 40) return 'Belum Mencapai Batas Minimum (Sedang / Dasar)';
-    return 'Perlu Intervensi Khusus';
-  };
-
-  // Cohort level breakdowns (Kelas X / Fase E, Kelas XI / Fase F, Kelas XII / Fase F)
+  // Cohort level breakdowns (Kelas X / Fase E, Kelas XI / Fase F, Kelas XII / Fase F) using latest scores
   const cohortBreakdowns: CohortLevelStat[] = [
     { tingkat: 'Kelas X (Fase E)', prefix: 'X' },
     { tingkat: 'Kelas XI (Fase F)', prefix: 'XI' },
     { tingkat: 'Kelas XII (Fase F)', prefix: 'XII' }
   ].map(({ tingkat, prefix }) => {
     const isMatchingClass = (cName: string) => {
-      const up = (cName || '').toUpperCase().trim();
-      if (prefix === 'X') return up.startsWith('X-') || up.startsWith('X ') || (up.startsWith('X') && !up.startsWith('XI') && !up.startsWith('XII'));
-      if (prefix === 'XI') return up.startsWith('XI-') || up.startsWith('XI ') || (up.startsWith('XI') && !up.startsWith('XII'));
-      return up.startsWith('XII-') || up.startsWith('XII ');
+      const up = (cName || '').toUpperCase().trim().replace(/\./g, '-');
+      if (prefix === 'X') return up === 'X' || up.startsWith('X-') || up.startsWith('X ') || (up.startsWith('X') && !up.startsWith('XI') && !up.startsWith('XII'));
+      if (prefix === 'XI') return up === 'XI' || up.startsWith('XI-') || up.startsWith('XI ') || (up.startsWith('XI') && !up.startsWith('XII'));
+      return up === 'XII' || up.startsWith('XII-') || up.startsWith('XII ');
     };
 
-    const cLit = litRecords.filter((r) => isMatchingClass(r.kelas));
-    const cNum = numRecords.filter((r) => isMatchingClass(r.kelas));
-    const uniqueStudents = new Set([...cLit, ...cNum].map((r) => r.studentId));
+    const cLit = latestLitList.filter((r) => isMatchingClass(r.kelas));
+    const cNum = latestNumList.filter((r) => isMatchingClass(r.kelas));
+    const uniqueGradeStudents = new Set([...cLit, ...cNum].map((r) => r.studentKey));
 
     const avgLit = cLit.length > 0
       ? Math.round((cLit.reduce((s, r) => s + r.score, 0) / cLit.length) * 10) / 10
-      : avgLitStudentScore;
+      : 0;
 
     const avgNum = cNum.length > 0
       ? Math.round((cNum.reduce((s, r) => s + r.score, 0) / cNum.length) * 10) / 10
-      : avgNumStudentScore;
+      : 0;
 
     const litComp = cLit.length > 0
-      ? Math.round((cLit.filter((r) => r.score >= 65).length / cLit.length) * 1000) / 10
-      : litPassingRate;
+      ? Math.round((cLit.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length / cLit.length) * 1000) / 10
+      : 0;
 
     const numComp = cNum.length > 0
-      ? Math.round((cNum.filter((r) => r.score >= 65).length / cNum.length) * 1000) / 10
-      : numPassingRate;
+      ? Math.round((cNum.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length / cNum.length) * 1000) / 10
+      : 0;
 
     return {
       tingkat,
-      totalStudents: uniqueStudents.size,
+      totalStudents: uniqueGradeStudents.size,
       totalLitTests: cLit.length,
       avgLitScore: avgLit,
       totalNumTests: cNum.length,
@@ -276,81 +606,89 @@ export function calculate2026RaporPendidikanEstimation(
     };
   });
 
+  // Historical multi-year trajectory for YoY visualization
+  const historicalYears: HistoricalRaporPoint[] = sortedDocsAsc.map((doc) => ({
+    tahun: doc.tahun,
+    skorLiterasi: doc.skorLiterasi,
+    litCompetence: Math.round(((doc.literasiMahirPercent ?? 0) + (doc.literasiCakapPercent ?? 0)) * 10) / 10 || doc.skorLiterasi,
+    skorNumerasi: doc.skorNumerasi,
+    numCompetence: Math.round(((doc.numerasiMahirPercent ?? 0) + (doc.numerasiCakapPercent ?? 0)) * 10) / 10 || doc.skorNumerasi
+  }));
+
   // What-if Scenarios for School Planning
   const scenarios: ScenarioSimulationResult[] = [
     {
-      scenarioName: '1. Skenario Tren Saat Ini (Status Quo Empiris)',
-      description: 'Proyeksi berjalan normal mengikuti rata-rata pengerjaan real-time siswa saat ini tanpa intervensi tambahan.',
+      scenarioName: `1. Skenario Tren Empiris Terkini (${targetYear})`,
+      description: 'Proyeksi otomatis berdasarkan gabungan baseline Rapor Pendidikan terbaru dan hasil CBT + upload Excel siswa terkini.',
       projectedLitCompetencePercent: litProjectedCompetence,
       projectedLitScore: litProjectedScore,
       projectedNumCompetencePercent: numProjectedCompetence,
       projectedNumScore: numProjectedScore
     },
     {
-      scenarioName: '2. Skenario Intervensi Terarah Klinik LitNum (+5%)',
-      description: 'Pelaksanaan klinik remedial terjadwal dan pengayaan wacana berbasis konteks setiap Selasa & Rabu.',
+      scenarioName: '2. Skenario Intervensi Klinik LitNum (+5%)',
+      description: 'Pendampingan khusus kelompok Dasar & Perlu Intervensi Khusus serta pengayaan wacana terjadwal setiap Selasa & Rabu.',
       projectedLitCompetencePercent: Math.min(100, Math.round((litProjectedCompetence + 5.0) * 10) / 10),
-      projectedLitScore: Math.min(100, Math.round((litProjectedScore + 3.8) * 10) / 10),
+      projectedLitScore: Math.min(100, Math.round((litProjectedScore + 5.0) * 10) / 10),
       projectedNumCompetencePercent: Math.min(100, Math.round((numProjectedCompetence + 5.0) * 10) / 10),
-      projectedNumScore: Math.min(100, Math.round((numProjectedScore + 4.0) * 10) / 10)
+      projectedNumScore: Math.min(100, Math.round((numProjectedScore + 5.0) * 10) / 10)
     },
     {
       scenarioName: '3. Skenario Transformasi Deep Learning & Kombel (+10%)',
-      description: 'Integrasi penuh siklus Meaningful & Joyful Learning, adopsi modul PMM secara terpadu, dan pelatihan kombel berkala.',
+      description: 'Integrasi penuh pembelajaran kontekstual berbasis literasi-numerasi lintas mapel dan supervisi Kombel berkala.',
       projectedLitCompetencePercent: Math.min(100, Math.round((litProjectedCompetence + 10.0) * 10) / 10),
-      projectedLitScore: Math.min(100, Math.round((litProjectedScore + 7.5) * 10) / 10),
+      projectedLitScore: Math.min(100, Math.round((litProjectedScore + 10.0) * 10) / 10),
       projectedNumCompetencePercent: Math.min(100, Math.round((numProjectedCompetence + 10.0) * 10) / 10),
-      projectedNumScore: Math.min(100, Math.round((numProjectedScore + 7.8) * 10) / 10)
+      projectedNumScore: Math.min(100, Math.round((numProjectedScore + 10.0) * 10) / 10)
     }
   ];
 
-  // Evaluate unique students evaluated
-  const uniqueStudentsAll = new Set(litnumRecords.map((r) => r.studentId));
-
-  const spmStatusLiterasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh' | 'Mendekati Tercapai' | 'Perlu Intervensi' =
+  const spmStatusLiterasi: RaporPendidikanEstimation['spmStatusLiterasi'] =
     litProjectedCompetence >= 85
       ? 'Tuntas / Sangat Baik'
       : litProjectedCompetence >= 70
-      ? 'Tercapai Penuh'
-      : litProjectedCompetence >= 55
-      ? 'Mendekati Tercapai'
-      : 'Perlu Intervensi';
+      ? 'Tercapai Penuh (Baik)'
+      : litProjectedCompetence >= 40
+      ? 'Belum Tuntas (Sedang)'
+      : 'Perlu Intervensi Khusus';
 
-  const spmStatusNumerasi: 'Tuntas / Sangat Baik' | 'Tercapai Penuh' | 'Mendekati Tercapai' | 'Perlu Intervensi' =
+  const spmStatusNumerasi: RaporPendidikanEstimation['spmStatusNumerasi'] =
     numProjectedCompetence >= 85
       ? 'Tuntas / Sangat Baik'
       : numProjectedCompetence >= 70
-      ? 'Tercapai Penuh'
-      : numProjectedCompetence >= 55
-      ? 'Mendekati Tercapai'
-      : 'Perlu Intervensi';
+      ? 'Tercapai Penuh (Baik)'
+      : numProjectedCompetence >= 40
+      ? 'Belum Tuntas (Sedang)'
+      : 'Perlu Intervensi Khusus';
 
   return {
     schoolName,
     npsn,
     baselineYear,
+    targetYear,
     hasRealBaseline: Boolean(latestBaselineDoc),
 
     baselineLitScore: baseLitScore,
     baselineLitCompetencePercent: baseLitCompetence,
-    baselineLitBand: getBand(baseLitScore),
-    baselineLitMahirPercent: baseLitMahir,
-    baselineLitCakapPercent: baseLitCakap,
-    baselineLitDasarPercent: baseLitDasar,
-    baselineLitIntervensiPercent: baseLitIntervensi,
+    baselineLitBand: getKemendikdasmenBand(baseLitCompetence),
+    baselineLitMahirPercent: normBaseLit.mahir,
+    baselineLitCakapPercent: normBaseLit.cakap,
+    baselineLitDasarPercent: normBaseLit.dasar,
+    baselineLitIntervensiPercent: normBaseLit.intervensi,
 
     baselineNumScore: baseNumScore,
     baselineNumCompetencePercent: baseNumCompetence,
-    baselineNumBand: getBand(baseNumScore),
-    baselineNumMahirPercent: baseNumMahir,
-    baselineNumCakapPercent: baseNumCakap,
-    baselineNumDasarPercent: baseNumDasar,
-    baselineNumIntervensiPercent: baseNumIntervensi,
+    baselineNumBand: getKemendikdasmenBand(baseNumCompetence),
+    baselineNumMahirPercent: normBaseNum.mahir,
+    baselineNumCakapPercent: normBaseNum.cakap,
+    baselineNumDasarPercent: normBaseNum.dasar,
+    baselineNumIntervensiPercent: normBaseNum.intervensi,
 
-    totalStudentsEvaluated: uniqueStudentsAll.size,
-    totalTestsEvaluated: litnumRecords.length,
-    totalLitTests: litRecords.length,
-    totalNumTests: numRecords.length,
+    totalStudentsRegistered: registeredCount,
+    totalStudentsEvaluated: uniqueEvaluatedStudents.size,
+    totalTestsEvaluated: allAttempts.length,
+    totalLitTests: latestLitList.length,
+    totalNumTests: latestNumList.length,
     avgStudentLitScore: avgLitStudentScore,
     avgStudentNumScore: avgNumStudentScore,
     litPassingRatePercent: litPassingRate,
@@ -364,11 +702,26 @@ export function calculate2026RaporPendidikanEstimation(
     liveNumDasarPercent: numDist.liveD,
     liveNumIntervensiPercent: numDist.liveI,
 
+    sourceBreakdown: {
+      cbtLitCount,
+      cbtNumCount,
+      excelLitCount,
+      excelNumCount,
+      cbtOnlyStudents,
+      excelOnlyStudents,
+      dualSourceStudents,
+      draftCbtIncludedCount: draftCbtCount,
+      finalCbtIncludedCount: finalCbtCount,
+      latestUpdateDate,
+      litEmpiricalWeightPercent: Math.round(litEmpWeight * 100),
+      numEmpiricalWeightPercent: Math.round(numEmpWeight * 100)
+    },
+    historicalYears,
     cohortBreakdowns,
 
     literasiProjectedCompetencePercent: litProjectedCompetence,
     literasiProjectedScore: litProjectedScore,
-    literasiProjectedBand: getBand(litProjectedScore),
+    literasiProjectedBand: getKemendikdasmenBand(litProjectedCompetence),
     literasiMahirPercent: litDist.mahir,
     literasiCakapPercent: litDist.cakap,
     literasiDasarPercent: litDist.dasar,
@@ -377,7 +730,7 @@ export function calculate2026RaporPendidikanEstimation(
 
     numerasiProjectedCompetencePercent: numProjectedCompetence,
     numerasiProjectedScore: numProjectedScore,
-    numerasiProjectedBand: getBand(numProjectedScore),
+    numerasiProjectedBand: getKemendikdasmenBand(numProjectedCompetence),
     numerasiMahirPercent: numDist.mahir,
     numerasiCakapPercent: numDist.cakap,
     numerasiDasarPercent: numDist.dasar,
@@ -389,6 +742,9 @@ export function calculate2026RaporPendidikanEstimation(
     spmStatusNumerasi,
 
     disclaimer:
-      'Perhatian Resmi: Estimasi proyeksi Rapor Pendidikan 2026 ini merupakan kalkulasi analitik internal sekolah SMAN 3 Tumijajar berbasis penggabungan data empiris riil pengerjaan asesmen siswa terkini dengan baseline resmi RAPOR-PBD Kemendikdasmen. BUKAN MERUPAKAN HASIL RESMI KEMENDIKDASMEN RI (Hasil resmi final diterbitkan berkala oleh Kemendikdasmen RI).'
+      `Perhatian Resmi: Estimasi proyeksi Rapor Pendidikan Tahun ${targetYear} ini merupakan kalkulasi analitik internal sekolah (${schoolName}) berbasis penggabungan otomatis data terbaru siswa dari CBT & unggahan Excel dengan baseline resmi RAPOR-PBD Tahun ${baselineYear} sesuai kaidah perhitungan Kompetensi Minimum (% Mahir + % Cakap) Kemendikdasmen RI. BUKAN MERUPAKAN RILIS RESMI KEMENDIKDASMEN RI.`
   };
 }
+
+// Backward-compatible wrapper alias
+export const calculate2026RaporPendidikanEstimation = calculateNextYearRaporPendidikanEstimation;

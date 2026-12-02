@@ -612,6 +612,11 @@ export const MasterClassSubjectView: React.FC = () => {
       }
     };
 
+    reader.onerror = () => {
+      showToast('Gagal Membaca File', 'Berkas Excel mata pelajaran tidak dapat dibaca dari perangkat.', 'error');
+      e.target.value = '';
+    };
+
     reader.readAsArrayBuffer(file);
   };
 
@@ -1100,7 +1105,7 @@ export const MasterClassSubjectView: React.FC = () => {
                   <span>Impor Excel</span>
                   <input
                     type="file"
-                    accept=".xlsx, .xls"
+                    accept=".xlsx, .xls, .csv"
                     onChange={handleImportSubjectsExcel}
                     className="hidden"
                   />

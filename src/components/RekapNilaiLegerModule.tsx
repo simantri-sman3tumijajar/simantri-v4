@@ -1857,21 +1857,38 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
   // Excel Import Handler
   const handleExcelImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
     if (isLocked) {
       showToast('Akses Terkunci', 'Pengisian nilai sedang dikunci oleh Administrator.', 'warning');
       return;
     }
-    const file = e.target.files?.[0];
     if (!file) return;
 
+    const normalizeKey = (s: string) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('Gagal Membaca File', 'Berkas Excel tidak dapat dibaca dari perangkat.', 'error');
+    };
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+        const buffer = evt.target?.result;
+        if (!buffer) {
+          showToast('File Kosong', 'Berkas Excel tidak berisi data.', 'error');
+          return;
+        }
+        const wb = XLSX.read(new Uint8Array(buffer as ArrayBuffer), { type: 'array' });
         const wsName = wb.SheetNames[0];
+        if (!wsName) {
+          showToast('File Kosong', 'Lembar kerja Excel tidak ditemukan.', 'error');
+          return;
+        }
         const ws = wb.Sheets[wsName];
-        const data = XLSX.utils.sheet_to_json<any>(ws, { header: 1 });
+        const data = XLSX.utils.sheet_to_json<any>(ws, { header: 1, defval: '' });
 
         if (!data || data.length < 2) {
           showToast('File Kosong', 'Format file Excel tidak dapat terbaca.', 'error');
@@ -1880,15 +1897,35 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
         let updatedCount = 0;
         const updatedRecords = sheet.studentRecords.map((record) => {
+          const targetNameNorm = normalizeKey(record.studentName);
+          const targetNisn = String(record.nisn || '').replace(/\D/g, '');
           const row = data.find((r: any[]) =>
-            r && Array.isArray(r) && r.some((c) => String(c).toLowerCase().trim() === record.studentName.toLowerCase().trim())
+            Array.isArray(r) &&
+            r.some((c) => {
+              const cellStr = String(c || '').trim();
+              if (!cellStr) return false;
+              const cellNorm = normalizeKey(cellStr);
+              if (targetNameNorm && cellNorm === targetNameNorm) return true;
+              if (targetNisn && cellStr.replace(/\D/g, '') === targetNisn && targetNisn.length >= 4) return true;
+              return false;
+            })
           );
 
           if (row && Array.isArray(row)) {
-            const nums = row.map((val) => {
-              const n = Number(val);
-              return !isNaN(n) && n >= 0 && n <= 100 ? n : null;
-            }).filter((n): n is number => n !== null);
+            const nums = row
+              .map((val, colIdx) => {
+                // Skip leading No / NISN integer columns if they look like 1..40 sequence at col 0 or >100
+                if (colIdx === 0 && typeof val === 'number' && val >= 1 && val <= sheet.studentRecords.length + 5) {
+                  // Only keep if there is no text name before it
+                  const hasTextInRow = row.some((c, ci) => ci > 0 && typeof c === 'string' && /[a-zA-Z]{3,}/.test(c));
+                  if (hasTextInRow) return null;
+                }
+                const str = String(val ?? '').trim().replace(',', '.');
+                if (!str) return null;
+                const n = Number(str);
+                return !isNaN(n) && n >= 0 && n <= 100 ? n : null;
+              })
+              .filter((n): n is number => n !== null);
 
             if (nums.length >= 1) {
               updatedCount++;
@@ -1917,15 +1954,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           return record;
         });
 
+        if (updatedCount === 0) {
+          showToast(
+            'Nama Siswa Tidak Cocok',
+            'File Excel terbaca, tetapi tidak ditemukan baris nama/NISN siswa yang cocok dengan kelas ini.',
+            'warning'
+          );
+          return;
+        }
+
         const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
         setSheet(updatedSheet);
         saveGradeRecapSheet(updatedSheet);
         showToast('Import Excel Berhasil', `Berhasil mengimpor nilai untuk ${updatedCount} siswa dari file Excel.`, 'success');
       } catch (err) {
+        console.error('Excel import error:', err);
         showToast('Gagal Impor Excel', 'Terjadi kesalahan saat membaca file Excel.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
   };
 
   // Export Active Tab to Excel
@@ -2888,7 +2935,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 <label className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                   <span>Impor File Excel</span>
-                  <input type="file" accept=".xlsx, .xls" onChange={handleExcelImport} className="hidden" disabled={isLockedOrFinal} />
+                  <input type="file" accept=".xlsx, .xls, .csv" onChange={handleExcelImport} className="hidden" disabled={isLockedOrFinal} />
                 </label>
 
                 <button

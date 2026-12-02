@@ -240,14 +240,19 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
     setUploadedFileName(file.name);
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      setIsParsing(false);
+      showToast('Gagal Membaca File', 'Berkas Excel tidak dapat dibaca dari perangkat.', 'error');
+    };
 
     reader.onload = (evt) => {
       try {
-        const data = evt.target?.result;
-        if (!data) throw new Error('Data file kosong');
+        const buffer = evt.target?.result;
+        if (!buffer) throw new Error('Data file kosong');
 
-        const workbook = XLSX.read(data, { type: 'binary' });
+        const workbook = XLSX.read(new Uint8Array(buffer as ArrayBuffer), { type: 'array' });
         const firstSheetName = workbook.SheetNames[0];
+        if (!firstSheetName) throw new Error('Lembar kerja Excel tidak ditemukan.');
         const worksheet = workbook.Sheets[firstSheetName];
 
         // Convert sheet to json array of arrays
@@ -388,7 +393,7 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
       }
     };
 
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
     if (e.target) e.target.value = '';
   };
 
@@ -502,7 +507,7 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
       };
 
       // Save into AppContext & Persistent Cloud/LocalStorage
-      saveAssessment(finalAssessment);
+      await saveAssessment(finalAssessment);
 
       // Trigger Confetti Celebration
       try {

@@ -257,10 +257,15 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (!file) return;
                   const reader = new FileReader();
+                  reader.onerror = () => {
+                    showToast?.('Gagal Membaca Gambar', 'Berkas gambar gagal dibaca dari perangkat.', 'error');
+                  };
                   reader.onload = (evt) => {
                     const res = evt.target?.result as string;
+                    if (!res) return;
                     updateQuestion({
                       gambarSoalUrl: res,
                       soal: question.soal.includes('Perhatikan gambar')

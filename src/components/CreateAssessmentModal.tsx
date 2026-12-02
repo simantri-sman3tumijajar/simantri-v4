@@ -34,7 +34,6 @@ import {
   Sliders,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import * as XLSX from 'xlsx';
 import { AIProgressBar, ProgressStep } from './AIProgressBar';
 import { getSubjectDimensions } from '../utils/dimensionMapper';
 import { safeSetItem, safeGetItem, safeRemoveItem } from '../utils/safeStorage';
@@ -56,6 +55,7 @@ import {
 import { generateOlimpiade30Questions } from '../utils/olimpiadeHelper';
 import { OlimpiadeAssistantModal } from './OlimpiadeAssistantModal';
 import { DSMART_LAMPUNG_SYSTEM_PROMPT, DSMART_STUDENT_SYNC_PAYLOAD, DSMART_BLUEPRINT_STRUCTURE } from '../data/dsmartPrompt';
+import { parseExamFileClient } from '../utils/examDocumentParser';
 
 interface CreateAssessmentModalProps {
   isOpen?: boolean;
@@ -705,6 +705,148 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     );
   };
 
+  // Shared helper: applies extracted PG + Essay + Passages + Metadata from any parser/AI result without dropping either type
+  const applyExtractedExamData = (
+    r: any,
+    options?: { mergeKeysOnly?: boolean; successTitle?: string }
+  ): { mcqAdded: number; essayAdded: number } => {
+    if (!r) return { mcqAdded: 0, essayAdded: 0 };
+
+    if (r.mataPelajaran && !mataPelajaran) {
+      setMataPelajaran(String(r.mataPelajaran));
+    }
+    if (r.petunjukUmum && !petunjukUmum) {
+      setPetunjukUmum(String(r.petunjukUmum));
+    }
+
+    const incomingPassages: ReadingPassage[] = Array.isArray(r.readingPassages) ? r.readingPassages : [];
+    if (incomingPassages.length > 0) {
+      setReadingPassages(incomingPassages);
+    }
+
+    const rawMcq: MCQQuestionItem[] = Array.isArray(r.mcqQuestions) ? r.mcqQuestions : [];
+    const normalizedMcq: MCQQuestionItem[] = rawMcq.map((q: any, i: number) => ({
+      nomor: Number(q.nomor) || i + 1,
+      soal: String(q.soal || `Soal Nomor ${Number(q.nomor) || i + 1}`),
+      modelSoal: q.modelSoal || (Array.isArray(q.kunciMulti) && q.kunciMulti.length > 1 ? 'PG_KOMPLEKS' : 'PG'),
+      pilihan: {
+        A: q.pilihan?.A ?? '',
+        B: q.pilihan?.B ?? '',
+        C: q.pilihan?.C ?? '',
+        D: q.pilihan?.D ?? '',
+        E: q.pilihan?.E ?? '',
+      },
+      kunci: String(q.kunci || ''),
+      kunciMulti: Array.isArray(q.kunciMulti) ? q.kunciMulti : undefined,
+      skor: Number(q.skor) || 2,
+      penjelasan: q.penjelasan || undefined,
+      hint: q.hint || undefined,
+      wacanaId: q.wacanaId || undefined,
+    }));
+
+    const rawEssay: EssayRubricItem[] = Array.isArray(r.essayRubrik) ? r.essayRubrik : [];
+    const normalizedEssay: EssayRubricItem[] = enrichEssayItemsWithNotes(
+      rawEssay.map((e: any, i: number) => ({
+        nomor: Number(e.nomor) || i + 1,
+        soal: String(e.soal || `Soal Uraian Nomor ${Number(e.nomor) || i + 1}`),
+        kunciJawaban: String(e.kunciJawaban || ''),
+        skorMaks: Number(e.skorMaks) || 10,
+        essayType: e.essayType,
+        catatanKhususGuru: e.catatanKhususGuru || e.catatanJawaban || '',
+        toleransiJawaban: e.toleransiJawaban || '',
+        dimensiPembelajaran: e.dimensiPembelajaran || 'Penalaran Kritis, Berkesadaran',
+      }))
+    );
+
+    if (options?.mergeKeysOnly) {
+      if (normalizedMcq.length > 0) {
+        if (mcqQuestions.length > 0) {
+          const updated = [...mcqQuestions];
+          normalizedMcq.forEach((inc) => {
+            const idx = updated.findIndex((q) => q.nomor === inc.nomor);
+            if (idx >= 0) {
+              if (inc.kunci) updated[idx].kunci = inc.kunci;
+              if (inc.kunciMulti?.length) updated[idx].kunciMulti = inc.kunciMulti;
+              if (inc.penjelasan && !updated[idx].penjelasan) updated[idx].penjelasan = inc.penjelasan;
+              if (!updated[idx].soal || /^Soal Nomor \d+$/i.test(updated[idx].soal)) {
+                if (inc.soal && !/^Soal Nomor \d+$/i.test(inc.soal)) updated[idx].soal = inc.soal;
+              }
+            } else {
+              updated.push(inc);
+            }
+          });
+          updated.sort((a, b) => a.nomor - b.nomor);
+          setMcqQuestions(updated);
+          setMcqCount(updated.length);
+        } else {
+          setMcqQuestions(normalizedMcq);
+          setMcqCount(normalizedMcq.length);
+        }
+      }
+
+      if (normalizedEssay.length > 0) {
+        if (essayRubrik.length > 0) {
+          const updatedEssay = [...essayRubrik];
+          normalizedEssay.forEach((inc) => {
+            const idx = updatedEssay.findIndex((e) => e.nomor === inc.nomor);
+            if (idx >= 0) {
+              if (inc.kunciJawaban) updatedEssay[idx].kunciJawaban = inc.kunciJawaban;
+              if (inc.catatanKhususGuru && !updatedEssay[idx].catatanKhususGuru) {
+                updatedEssay[idx].catatanKhususGuru = inc.catatanKhususGuru;
+              }
+              if (!updatedEssay[idx].soal || /^Soal Uraian Nomor \d+$/i.test(updatedEssay[idx].soal)) {
+                if (inc.soal && !/^Soal Uraian Nomor \d+$/i.test(inc.soal)) updatedEssay[idx].soal = inc.soal;
+              }
+            } else {
+              updatedEssay.push(inc);
+            }
+          });
+          updatedEssay.sort((a, b) => a.nomor - b.nomor);
+          setEssayRubrik(enrichEssayItemsWithNotes(updatedEssay));
+          setEssayCount(updatedEssay.length);
+        } else {
+          setEssayRubrik(normalizedEssay);
+          setEssayCount(normalizedEssay.length);
+        }
+      }
+    } else {
+      if (normalizedMcq.length > 0) {
+        setMcqQuestions(normalizedMcq);
+        setMcqCount(normalizedMcq.length);
+        const masterSeq = normalizedMcq
+          .map((q) => (['A', 'B', 'C', 'D', 'E'].includes((q.kunci || '').toUpperCase()) ? q.kunci.toUpperCase() : ''))
+          .join('');
+        if (masterSeq) {
+          setKunciJawabanMaster(masterSeq);
+        }
+      }
+      if (normalizedEssay.length > 0) {
+        setEssayRubrik(normalizedEssay);
+        setEssayCount(normalizedEssay.length);
+      }
+    }
+
+    const total = normalizedMcq.length + normalizedEssay.length;
+    if (total > 0) {
+      const partsDesc: string[] = [];
+      if (normalizedMcq.length > 0) {
+        const pgKeyCount = normalizedMcq.filter((q) => Boolean(q.kunci?.trim()) || (q.kunciMulti?.length ?? 0) > 0).length;
+        partsDesc.push(`${normalizedMcq.length} Soal PG (${pgKeyCount} berkunci)`);
+      }
+      if (normalizedEssay.length > 0) {
+        const essayKeyCount = normalizedEssay.filter((e) => Boolean(e.kunciJawaban?.trim())).length;
+        partsDesc.push(`${normalizedEssay.length} Soal Essay (${essayKeyCount} berkunci)`);
+      }
+      showToast(
+        options?.successTitle || 'Dokumen Soal & Kunci Terbaca!',
+        `Berhasil mengekstrak ${partsDesc.join(' + ')}.`,
+        'success'
+      );
+    }
+
+    return { mcqAdded: normalizedMcq.length, essayAdded: normalizedEssay.length };
+  };
+
   // Auto-generate using Gemini AI based on Deep Learning prompt
   const handleAIGenerate = async () => {
     setIsGeneratingAI(true);
@@ -715,7 +857,6 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       const dsmart50 = generateDSMart50Questions();
       setMcqQuestions(dsmart50);
       setMcqCount(50);
-      // Auto select all classes
       setClassSelectionMode('multi');
       handleSelectAllClasses();
     }
@@ -744,17 +885,17 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       });
 
       const json = await res.json();
-      if (json.success && json.result) {
-        const r = json.result;
-        if (jenis === 'ASTS' && r.essayRubrik?.length > 0) {
-          const enriched = enrichEssayItemsWithNotes(r.essayRubrik);
-          setEssayRubrik(enriched);
-          setEssayCount(enriched.length);
-        } else if ((jenis === 'ASAS' || jenis === 'DSMART') && r.mcqQuestions?.length > 0) {
-          setMcqQuestions(r.mcqQuestions);
-          setMcqCount(r.mcqQuestions.length);
+      if (res.ok && json.success && json.result) {
+        const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
+          successTitle: 'Soal Berhasil Dibuat!',
+        });
+        if (mcqAdded + essayAdded === 0) {
+          if (jenis === 'DSMART') {
+            showToast('50 Soal DSMART Terpasang', "50 Soal Simulasi D'SMART Lampung telah terpasang presisi.", 'success');
+          } else {
+            showToast('Belum Ada Soal Dihasilkan', 'Server AI tidak mengembalikan butir soal. Pastikan layanan AI aktif atau unggah file Word/Excel.', 'warning');
+          }
         }
-        showToast('Soal Berhasil Dibuat!', `AI telah menyusun 50 butir soal ${jenis} lengkap untuk 4 instrumen.`, 'success');
       } else {
         if (jenis === 'DSMART') {
           showToast('50 Soal DSMART Terpasang', "50 Soal Simulasi D'SMART Lampung (Literasi, Numerasi, Pra Kampus, Karakter) telah terpasang presisi.", 'success');
@@ -774,7 +915,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     }
   };
 
-  // Multi-File Material Upload Handler (Word, PDF, PowerPoint, Images, Text, etc.)
+  // Multi-File Material Upload Handler (Word, PDF, PowerPoint, Images, Text, Excel)
   const handleMultiMaterialUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -792,55 +933,57 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     }> = [];
 
     for (const file of files) {
-      await new Promise<void>((resolve) => {
-        const reader = new FileReader();
-        if (
-          file.type.startsWith('text/') ||
-          file.name.endsWith('.txt') ||
-          file.name.endsWith('.md') ||
-          file.name.endsWith('.csv')
-        ) {
-          reader.onload = (evt) => {
-            const textContent = evt.target?.result as string;
-            newEntries.push({
-              id: `mat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-              name: file.name,
-              size: file.size,
-              type: 'text',
-              mimeType: file.type || 'text/plain',
-              textContent,
-            });
-            resolve();
-          };
-          reader.readAsText(file);
-        } else {
-          reader.onloadend = () => {
-            const base64 = reader.result as string;
-            newEntries.push({
-              id: `mat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-              name: file.name,
-              size: file.size,
-              type: file.type.includes('pdf')
-                ? 'pdf'
-                : file.name.endsWith('.doc') || file.name.endsWith('.docx')
-                ? 'word'
-                : file.name.endsWith('.ppt') || file.name.endsWith('.pptx')
-                ? 'ppt'
-                : file.type.startsWith('image/')
-                ? 'image'
-                : 'file',
-              mimeType: file.type || 'application/octet-stream',
-              contentBase64: base64,
-            });
-            resolve();
-          };
-          reader.readAsDataURL(file);
+      try {
+        const clientDoc = await parseExamFileClient(file);
+        if (!clientDoc.needsVisionAiOnly && clientDoc.extractedText) {
+          const lower = file.name.toLowerCase();
+          newEntries.push({
+            id: `mat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            name: file.name,
+            size: file.size,
+            type: lower.endsWith('.doc') || lower.endsWith('.docx') ? 'word' : lower.endsWith('.xls') || lower.endsWith('.xlsx') || lower.endsWith('.csv') ? 'excel' : 'text',
+            mimeType: file.type || 'text/plain',
+            textContent: clientDoc.extractedText,
+          });
+          continue;
         }
-      });
+
+        const base64 = file.type.startsWith('image/')
+          ? await optimizeDocumentForAI(file)
+          : await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve((reader.result as string) || '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(file);
+            });
+
+        if (base64) {
+          newEntries.push({
+            id: `mat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            name: file.name,
+            size: file.size,
+            type: file.type.includes('pdf')
+              ? 'pdf'
+              : file.name.endsWith('.ppt') || file.name.endsWith('.pptx')
+              ? 'ppt'
+              : file.type.startsWith('image/')
+              ? 'image'
+              : 'file',
+            mimeType: file.type || 'application/octet-stream',
+            contentBase64: base64,
+          });
+        }
+      } catch (readErr) {
+        console.warn('Gagal membaca berkas materi:', file.name, readErr);
+      }
     }
 
-    setMaterialFiles((prev) => [...prev, ...newEntries]);
-    showToast('Berkas Ditambahkan', `Berhasil menambahkan ${newEntries.length} berkas sumber materi.`, 'success');
+    if (newEntries.length > 0) {
+      setMaterialFiles((prev) => [...prev, ...newEntries]);
+      showToast('Berkas Ditambahkan', `Berhasil menambahkan ${newEntries.length} berkas sumber materi.`, 'success');
+    } else {
+      showToast('Gagal Membaca Berkas', 'Tidak ada berkas materi yang dapat dibaca. Pastikan file tidak rusak.', 'error');
+    }
     e.target.value = '';
   };
 
@@ -872,21 +1015,13 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       });
 
       const json = await res.json();
-      if (json.success && json.result) {
-        const r = json.result;
-        if (jenis === 'ASTS' && r.essayRubrik?.length > 0) {
-          const enriched = enrichEssayItemsWithNotes(r.essayRubrik);
-          setEssayRubrik(enriched);
-          setEssayCount(enriched.length);
-        } else if (jenis === 'ASAS' && r.mcqQuestions?.length > 0) {
-          setMcqQuestions(r.mcqQuestions);
-          setMcqCount(r.mcqQuestions.length);
+      if (res.ok && json.success && json.result) {
+        const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
+          successTitle: 'Soal Berhasil Dirancang!',
+        });
+        if (mcqAdded + essayAdded === 0) {
+          showToast('Soal Belum Terbentuk', 'Server AI tidak mengembalikan daftar soal dari materi tersebut.', 'warning');
         }
-        showToast(
-          'Soal Berhasil Dirancang!',
-          `AI telah merancang soal ${jenis} sesuai seluruh berkas materi sumber yang diunggah.`,
-          'success'
-        );
       } else {
         showToast('Gagal Merancang Soal', json.message || 'Respons AI tidak lengkap.', 'error');
       }
@@ -897,69 +1032,164 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     }
   };
 
-  // Upload Word/PDF/Photo of questions
+  // Upload Word/Excel/PDF/Photo/Text of questions (Mixed PG + Essay + Keys supported automatically!)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsGeneratingAI(true);
-    setAiProgressPercent(20);
+    setAiProgressPercent(25);
 
-    // Dynamic, realistic progress simulation during extraction
     const progressTimer = setInterval(() => {
-      setAiProgressPercent((prev) => {
-        if (prev < 88) return prev + 8;
-        return prev;
-      });
+      setAiProgressPercent((prev) => (prev < 88 ? prev + 8 : prev));
     }, 300);
 
     try {
+      // 1. Always attempt instant client-side parsing first for Word (.docx/.doc), Excel (.xlsx/.xls/.csv), RTF, TXT
+      const clientParsed = await parseExamFileClient(file);
+
+      if (!clientParsed.needsVisionAiOnly && clientParsed.parsed) {
+        const det = clientParsed.parsed;
+        const detMcqCount = det.mcqQuestions.length;
+        const detEssayCount = det.essayRubrik.length;
+        const missingKeys =
+          det.mcqQuestions.some((q) => !q.kunci?.trim() && !(q.kunciMulti?.length)) ||
+          det.essayRubrik.some((er) => !er.kunciJawaban?.trim());
+
+        // If deterministic parser already found questions with complete keys, apply immediately!
+        if (detMcqCount + detEssayCount > 0 && !missingKeys) {
+          clearInterval(progressTimer);
+          setAiProgressPercent(100);
+          applyExtractedExamData(det);
+          await new Promise((r) => setTimeout(r, 200));
+          return;
+        }
+
+        // If deterministic found items with partial keys (or found 0 items), optionally try server AI using clean extractedText
+        setAiProgressPercent(65);
+        let mergedResult: any = detMcqCount + detEssayCount > 0 ? det : null;
+
+        if (clientParsed.extractedText.trim().length > 15) {
+          try {
+            const res = await fetch('/api/gemini/parse-exam', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                rawText: clientParsed.extractedText,
+                fileName: file.name,
+                mimeType: file.type || 'text/plain',
+                examType: jenis,
+                targetQuestionCount: jenis === 'ASTS' ? essayCount : mcqCount,
+              }),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              if (json.success && json.result && ((json.result.mcqQuestions?.length ?? 0) > 0 || (json.result.essayRubrik?.length ?? 0) > 0)) {
+                // Keep deterministic result if it extracted MORE items, and only backfill missing keys/items from AI
+                const aiRes = json.result;
+                if (!mergedResult) {
+                  mergedResult = aiRes;
+                } else {
+                  const aiMcq = Array.isArray(aiRes.mcqQuestions) ? aiRes.mcqQuestions : [];
+                  const aiEssay = Array.isArray(aiRes.essayRubrik) ? aiRes.essayRubrik : [];
+                  if (aiMcq.length > mergedResult.mcqQuestions.length) {
+                    mergedResult.mcqQuestions = aiMcq;
+                  } else {
+                    mergedResult.mcqQuestions.forEach((q: any) => {
+                      if (!q.kunci) {
+                        const m = aiMcq.find((a: any) => a.nomor === q.nomor);
+                        if (m?.kunci) q.kunci = m.kunci;
+                      }
+                    });
+                  }
+                  if (aiEssay.length > mergedResult.essayRubrik.length) {
+                    mergedResult.essayRubrik = aiEssay;
+                  } else {
+                    mergedResult.essayRubrik.forEach((er: any) => {
+                      if (!er.kunciJawaban) {
+                        const m = aiEssay.find((a: any) => a.nomor === er.nomor);
+                        if (m?.kunciJawaban) er.kunciJawaban = m.kunciJawaban;
+                      }
+                    });
+                  }
+                }
+              }
+            }
+          } catch {
+            // Silently keep client-parsed results if offline / Cloudflare Edge
+          }
+        }
+
+        clearInterval(progressTimer);
+        setAiProgressPercent(100);
+
+        if (mergedResult && ((mergedResult.mcqQuestions?.length ?? 0) > 0 || (mergedResult.essayRubrik?.length ?? 0) > 0)) {
+          applyExtractedExamData(mergedResult);
+          await new Promise((r) => setTimeout(r, 200));
+        } else {
+          showToast(
+            'Soal Tidak Terdeteksi di Dokumen',
+            'File berhasil dibaca, tetapi tidak ditemukan pola penomoran soal (1., 2., ...) atau tabel soal. Periksa isi dokumen Anda.',
+            'warning'
+          );
+        }
+        return;
+      }
+
+      // 2. Image or PDF -> optimize / read base64 & invoke server AI Vision
       let base64 = '';
       if (file.type.startsWith('image/')) {
         base64 = await optimizeDocumentForAI(file);
       } else {
-        base64 = await new Promise<string>((resolve) => {
+        base64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onloadend = () => resolve((reader.result as string) || '');
+          reader.onerror = () => reject(new Error('Gagal membaca file dari perangkat.'));
           reader.readAsDataURL(file);
         });
       }
 
       setAiProgressPercent(75);
+      if (!base64) {
+        throw new Error('Berkas kosong atau gagal dibaca.');
+      }
 
-      if (base64) {
-        const res = await fetch('/api/gemini/parse-exam', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: base64,
-            mimeType: file.type || 'image/jpeg',
-            examType: jenis,
-            targetQuestionCount: jenis === 'ASTS' ? essayCount : mcqCount,
-          }),
-        });
+      const res = await fetch('/api/gemini/parse-exam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          fileName: file.name,
+          mimeType: file.type || 'image/jpeg',
+          examType: jenis,
+          targetQuestionCount: jenis === 'ASTS' ? essayCount : mcqCount,
+        }),
+      });
 
-        const json = await res.json();
-        clearInterval(progressTimer);
-        setAiProgressPercent(100);
+      const json = await res.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
+      clearInterval(progressTimer);
+      setAiProgressPercent(100);
 
-        if (json.success && json.result) {
-          const r = json.result;
-          if (jenis === 'ASTS' && r.essayRubrik?.length > 0) {
-            const enriched = enrichEssayItemsWithNotes(r.essayRubrik);
-            setEssayRubrik(enriched);
-            setEssayCount(enriched.length);
-          } else if (jenis === 'ASAS' && r.mcqQuestions?.length > 0) {
-            setMcqQuestions(r.mcqQuestions);
-            setMcqCount(r.mcqQuestions.length);
-          }
-          await new Promise((r) => setTimeout(r, 250));
-          showToast('Dokumen Terverifikasi', 'Butir soal dan kunci berhasil diekstrak dan dirapikan.', 'success');
+      if (res.ok && json.success && json.result) {
+        const { mcqAdded, essayAdded } = applyExtractedExamData(json.result);
+        if (mcqAdded + essayAdded === 0) {
+          showToast(
+            'Belum Ada Soal Terbaca',
+            'Dokumen PDF/Gambar tidak menghasilkan butir soal. Untuk hasil 100% akurat tanpa batas, unggah file Word (.docx) atau Excel (.xlsx).',
+            'warning'
+          );
         }
+        await new Promise((r) => setTimeout(r, 200));
+      } else {
+        showToast(
+          'Gagal Membaca PDF/Gambar',
+          json.message || 'Layanan OCR AI Vision sedang tidak tersedia. Coba unggah versi Word (.docx) atau Excel (.xlsx).',
+          'error'
+        );
       }
     } catch (err: any) {
       clearInterval(progressTimer);
-      showToast('Gagal Membaca Berkas', err.message, 'error');
+      showToast('Gagal Membaca Berkas', err?.message || 'Terjadi kesalahan saat memproses file.', 'error');
     } finally {
       clearInterval(progressTimer);
       setIsGeneratingAI(false);
@@ -973,10 +1203,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     setAiProgressPercent(25);
 
     const progressTimer = setInterval(() => {
-      setAiProgressPercent((prev) => {
-        if (prev < 88) return prev + 10;
-        return prev;
-      });
+      setAiProgressPercent((prev) => (prev < 88 ? prev + 10 : prev));
     }, 300);
 
     try {
@@ -992,22 +1219,20 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({ success: false }));
       clearInterval(progressTimer);
       setAiProgressPercent(100);
 
-      if (json.success && json.result) {
-        const r = json.result;
-        if (jenis === 'ASTS' && r.essayRubrik?.length > 0) {
-          const enriched = enrichEssayItemsWithNotes(r.essayRubrik);
-          setEssayRubrik(enriched);
-          setEssayCount(enriched.length);
-        } else if (jenis === 'ASAS' && r.mcqQuestions?.length > 0) {
-          setMcqQuestions(r.mcqQuestions);
-          setMcqCount(r.mcqQuestions.length);
+      if (res.ok && json.success && json.result) {
+        const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
+          successTitle: 'Dokumen HP Terverifikasi!',
+        });
+        if (mcqAdded + essayAdded === 0) {
+          showToast('Tidak Ada Soal Terbaca', 'Foto dari HP belum terbaca jelas sebagai soal. Coba foto ulang di tempat terang.', 'warning');
         }
-        await new Promise((r) => setTimeout(r, 250));
-        showToast('Dokumen Terverifikasi', 'Butir soal dan kunci berhasil diterima dan diekstrak.', 'success');
+        await new Promise((r) => setTimeout(r, 200));
+      } else {
+        showToast('Gagal Membaca Berkas HP', json.message || 'Layanan AI Vision tidak mengembalikan hasil soal.', 'error');
       }
     } catch (err: any) {
       clearInterval(progressTimer);
@@ -1019,64 +1244,33 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     }
   };
 
-  // Upload MCQ Excel Key and parse client-side
-  const handleUploadMCQExcelKey = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload MCQ / Mixed Excel Key and parse client-side reliably with ArrayBuffer
+  const handleUploadMCQExcelKey = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        const data: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
-
-        const parsedKeys: Record<number, string> = {};
-        data.forEach((row) => {
-          if (!row || row.length === 0) return;
-          const num = Number(row[0]) || Number(row[1]);
-          const rawKey = String(row[1] || row[2] || '').trim().toUpperCase();
-          const validKeys = ['A', 'B', 'C', 'D', 'E'];
-          if (num && validKeys.includes(rawKey)) {
-            parsedKeys[num] = rawKey;
-          }
+    try {
+      const clientParsed = await parseExamFileClient(file);
+      if (clientParsed.parsed && ((clientParsed.parsed.mcqQuestions?.length ?? 0) > 0 || (clientParsed.parsed.essayRubrik?.length ?? 0) > 0)) {
+        applyExtractedExamData(clientParsed.parsed, {
+          mergeKeysOnly: true,
+          successTitle: 'Kunci & Soal Excel Diimpor!',
         });
-
-        if (Object.keys(parsedKeys).length > 0) {
-          const updated = [...mcqQuestions];
-          Object.entries(parsedKeys).forEach(([numStr, key]) => {
-            const num = Number(numStr);
-            const idx = updated.findIndex((q) => q.nomor === num);
-            if (idx >= 0) {
-              updated[idx].kunci = key;
-            } else {
-              updated.push({
-                nomor: num,
-                soal: `Soal Nomor ${num}`,
-                pilihan: { A: 'Opsi A', B: 'Opsi B', C: 'Opsi C', D: 'Opsi D', E: 'Opsi E' },
-                kunci: key,
-                skor: 2,
-              });
-            }
-          });
-          updated.sort((a, b) => a.nomor - b.nomor);
-          setMcqQuestions(updated);
-          setMcqCount(updated.length);
-          showToast('Kunci Jawaban Diimpor', `Berhasil memuat ${Object.keys(parsedKeys).length} kunci jawaban dari file Excel.`, 'success');
-        } else {
-          showToast('Format Tidak Cocok', 'Pastikan kolom pertama berisi nomor soal (1, 2, 3...) dan kolom kedua berisi kunci jawaban (A, B, C, D, E).', 'warning');
-        }
-      } catch (err: any) {
-        showToast('Gagal Membaca Excel', err.message, 'error');
+      } else {
+        showToast(
+          'Format Tidak Cocok',
+          'Tidak ditemukan pasangan nomor soal & kunci jawaban (A-E atau uraian) di file Excel.',
+          'warning'
+        );
       }
-    };
-    reader.readAsBinaryString(file);
-    e.target.value = '';
+    } catch (err: any) {
+      showToast('Gagal Membaca Excel', err?.message || 'File Excel tidak dapat diproses.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
-  // Upload Teacher Answer Key Photo / Document (OCR STEM Math/Physics/Chemistry)
+  // Upload Teacher Answer Key Photo / Word / Excel / PDF Document (OCR STEM + Deterministic Word/Excel)
   const handleUploadTeacherAnswerKey = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -1085,55 +1279,77 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     setAiProgressPercent(25);
 
     const progressTimer = setInterval(() => {
-      setAiProgressPercent((prev) => {
-        if (prev < 88) return prev + 10;
-        return prev;
-      });
+      setAiProgressPercent((prev) => (prev < 88 ? prev + 10 : prev));
     }, 300);
 
     try {
-      const base64List = await Promise.all(
-        files.map((file) => optimizeDocumentForAI(file))
-      );
-      const validImages = base64List.filter(Boolean);
+      const textDocTexts: string[] = [];
+      const visionPayloadImages: string[] = [];
+      let totalAppliedMcq = 0;
+      let totalAppliedEssay = 0;
 
-      if (validImages.length > 0) {
+      for (const file of files) {
+        const clientParsed = await parseExamFileClient(file);
+        if (!clientParsed.needsVisionAiOnly && clientParsed.parsed) {
+          const { mcqAdded, essayAdded } = applyExtractedExamData(clientParsed.parsed, {
+            mergeKeysOnly: true,
+            successTitle: 'Kunci Jawaban Dokumen Terbaca!',
+          });
+          totalAppliedMcq += mcqAdded;
+          totalAppliedEssay += essayAdded;
+          if (clientParsed.extractedText) {
+            textDocTexts.push(clientParsed.extractedText);
+          }
+        } else {
+          const base64 = file.type.startsWith('image/')
+            ? await optimizeDocumentForAI(file)
+            : await new Promise<string>((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve((reader.result as string) || '');
+                reader.onerror = () => resolve('');
+                reader.readAsDataURL(file);
+              });
+          if (base64) visionPayloadImages.push(base64);
+        }
+      }
+
+      // Invoke AI Vision ONLY for image/PDF files or when document files yielded 0 deterministic keys
+      if (visionPayloadImages.length > 0 || (totalAppliedMcq + totalAppliedEssay === 0 && textDocTexts.length > 0)) {
+        setAiProgressPercent(70);
         const res = await fetch('/api/gemini/parse-answer-key', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            imagesBase64: validImages,
+            imagesBase64: visionPayloadImages,
+            rawText: textDocTexts.join('\n\n'),
+            fileName: files[0]?.name || '',
             examType: jenis,
             subjectName: mataPelajaran,
           }),
         });
 
-        const json = await res.json();
+        const json = await res.json().catch(() => ({ success: false }));
         clearInterval(progressTimer);
         setAiProgressPercent(100);
 
-        if (json.success && json.result) {
-          const r = json.result;
-          if (jenis === 'ASTS' && r.essayRubrik?.length > 0) {
-            setEssayRubrik(r.essayRubrik);
-            setEssayCount(r.essayRubrik.length);
-          } else if (jenis === 'ASAS' && r.mcqQuestions?.length > 0) {
-            setMcqQuestions(r.mcqQuestions);
-            setMcqCount(r.mcqQuestions.length);
-          }
-          await new Promise((r) => setTimeout(r, 250));
-          showToast(
-            'Kunci Jawaban Terbaca!',
-            'Foto kunci jawaban & rumus-rumus STEM berhasil terbaca seketika dan dimasukkan ke butir soal.',
-            'success'
-          );
-        } else {
+        if (res.ok && json.success && json.result) {
+          const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
+            mergeKeysOnly: true,
+            successTitle: 'Kunci Jawaban Terbaca!',
+          });
+          totalAppliedMcq += mcqAdded;
+          totalAppliedEssay += essayAdded;
+        } else if (totalAppliedMcq + totalAppliedEssay === 0) {
           showToast('Gagal Membaca Kunci', json.message || 'Respons AI tidak lengkap.', 'error');
         }
       }
+
+      if (totalAppliedMcq + totalAppliedEssay === 0) {
+        showToast('Kunci Jawaban Kosong', 'Tidak ada kunci jawaban PG atau Essay yang terdeteksi dari berkas tersebut.', 'warning');
+      }
     } catch (err: any) {
       clearInterval(progressTimer);
-      showToast('Gagal Membaca Foto Kunci', err.message, 'error');
+      showToast('Gagal Membaca Kunci Jawaban', err.message, 'error');
     } finally {
       clearInterval(progressTimer);
       setIsGeneratingAI(false);
@@ -1243,7 +1459,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         .filter((s) => selectedStudentIds.length === 0 || selectedStudentIds.includes(s.id))
         .map((s) => s.id);
 
-      const totalQuestionsInputted = mcqQuestions.length > 0 ? mcqQuestions.length : (essayRubrik.length > 0 ? essayRubrik.length : 0);
+      const totalQuestionsInputted = mcqQuestions.length + essayRubrik.length;
 
       const effectiveAsgnId = assignmentId || initialData?.assignmentId;
 
@@ -1848,7 +2064,9 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                   </button>
                 </div>
                 <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 font-black rounded-lg text-[10.5px] border border-emerald-300">
-                  {jenis === 'ASAS' ? mcqQuestions.length : essayRubrik.length} Soal Terinput
+                  {mcqQuestions.length > 0 && essayRubrik.length > 0
+                    ? `${mcqQuestions.length} PG + ${essayRubrik.length} Essay Terinput`
+                    : `${mcqQuestions.length + essayRubrik.length} Soal Terinput`}
                 </span>
               </div>
             </div>
@@ -1862,12 +2080,10 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
               </div>
               <div>
                 <span className="font-extrabold text-slate-900 text-xs sm:text-sm block">
-                  Ekstraksi Otomatis Soal &amp; Kunci Jawaban (Gemini AI Vision)
+                  Ekstraksi Otomatis Soal &amp; Kunci Jawaban (Word / Excel / PDF / Foto)
                 </span>
                 <span className="text-[11px] text-slate-600 font-medium">
-                  {jenis === 'ASTS'
-                    ? 'Unggah naskah soal essay dan rubrik kunci jawaban lengkap (Word, PDF, Foto, atau Excel).'
-                    : 'Unggah naskah soal pilihan ganda beserta kunci jawaban lengkap (Word, PDF, Foto, atau Excel).'}
+                  Deteksi otomatis PG, Essay/Uraian, atau gabungan PG + Essay beserta kunci jawabannya dari 1 file Word (.docx/.doc), Excel, PDF, atau Foto.
                 </span>
               </div>
             </div>
@@ -1877,7 +2093,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
               <span>Unggah Soal &amp; Kunci Jawaban</span>
               <input
                 type="file"
-                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
                 disabled={isGeneratingAI}
                 onChange={handleFileUpload}
                 className="hidden"
@@ -2511,13 +2727,13 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
               )}
             </div>
 
-            {jenis === 'ASTS' ? (
-              // ASTS Essay Items
+            {(jenis === 'ASTS' || essayRubrik.length > 0) && (
+              // Essay / Uraian Items (Displayed in ASTS or whenever Essay items exist/uploaded in any exam type)
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
                     <FileText className="w-4 h-4 text-indigo-600" />
-                    Daftar Butir Soal Uraian Essay ({essayRubrik.length} Soal)
+                    Daftar Butir Soal Uraian / Essay ({essayRubrik.length} Soal)
                   </h4>
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* Tombol Unggah Soal & Kunci Jawaban ASTS */}
@@ -2526,7 +2742,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                       <span>Unggah Soal &amp; Kunci Jawaban</span>
                       <input
                         type="file"
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
                         disabled={isGeneratingAI}
                         onChange={handleFileUpload}
                         className="hidden"
@@ -2652,7 +2868,11 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                                     }
                                     setEssayRubrik(updated);
                                   };
+                                  reader.onerror = () => {
+                                    showToast('Gagal Membaca Gambar', 'Gambar gagal dimuat dari perangkat.', 'error');
+                                  };
                                   reader.readAsDataURL(file);
+                                  e.target.value = '';
                                 }}
                               />
                             </label>
@@ -2715,7 +2935,11 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                                   updated[idx].isGambarDrawing = true;
                                   setEssayRubrik(updated);
                                 };
+                                reader.onerror = () => {
+                                  showToast('Gagal Membaca Gambar', 'Kunci gambar gagal dimuat dari perangkat.', 'error');
+                                };
                                 reader.readAsDataURL(file);
+                                e.target.value = '';
                               }}
                             />
                           </label>
@@ -2845,7 +3069,9 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                   ))}
                 </div>
               </div>
-            ) : (
+            )}
+
+            {(jenis !== 'ASTS' || mcqQuestions.length > 0) && (
               <div className="space-y-4">
                 {/* Metode Ujian & Kunci Jawaban Master Panel */}
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
@@ -2926,7 +3152,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4.5 h-4.5 text-sky-600 shrink-0" />
-                      <span>Daftar Butir Soal Objektif ({mcqQuestions.length} Soal)</span>
+                      <span>Daftar Butir Soal Objektif / Pilihan Ganda ({mcqQuestions.length} Soal)</span>
                     </h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       Mendukung 3 Model Soal: Pilihan Ganda, Benar/Salah, dan Pilihan Ganda Kompleks (Menceklis Beberapa Jawaban).
@@ -2940,7 +3166,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                       <span>Unggah Soal &amp; Kunci Jawaban</span>
                       <input
                         type="file"
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
                         disabled={isGeneratingAI}
                         onChange={handleFileUpload}
                         className="hidden"
@@ -2966,8 +3192,28 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                       className="px-3 py-2 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white rounded-xl font-bold text-xs flex items-center gap-1 shadow-sm transition-all cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>+ Tambah Butir Soal</span>
+                      <span>+ Tambah Butir Soal PG</span>
                     </button>
+
+                    {essayRubrik.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEssayRubrik([
+                            {
+                              nomor: 1,
+                              soal: '',
+                              kunciJawaban: '',
+                              skorMaks: 10,
+                              dimensiPembelajaran: 'Penalaran Kritis, Berkesadaran',
+                            },
+                          ]);
+                        }}
+                        className="px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl font-bold text-xs border border-indigo-200 cursor-pointer"
+                      >
+                        + Tambah Soal Essay
+                      </button>
+                    )}
                   </div>
                 </div>
 

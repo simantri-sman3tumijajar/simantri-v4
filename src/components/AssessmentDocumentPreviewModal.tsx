@@ -36,6 +36,8 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
   if (!isOpen) return null;
 
   const isASTS = assessment.jenis === 'ASTS';
+  const hasMcq = (assessment.mcqQuestions?.length || 0) > 0;
+  const hasEssay = (assessment.essayRubrik?.length || 0) > 0;
 
   const cleanSubTitle = (assessment.judul || '')
     .replace(/^(LEMBAR\s+SOAL\s+DAN\s+LEMBAR\s+JAWABAN|LEMBAR\s+SOAL)\s*/i, '')
@@ -47,7 +49,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
   const handleDownloadPDF = async () => {
     setDownloadingPdf(true);
     try {
-      if (isASTS) {
+      if (isASTS && !hasMcq) {
         await exportASTSSoalPDF(assessment, schoolInfo);
       } else {
         await exportASASSoalPDF(assessment, schoolInfo);
@@ -60,7 +62,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
   const handleDownloadWord = async () => {
     setDownloadingWord(true);
     try {
-      if (isASTS) {
+      if (isASTS && !hasMcq) {
         await exportASTSSoalWord(assessment, schoolInfo);
       } else {
         await exportASASSoalWord(assessment, schoolInfo);
@@ -123,7 +125,15 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
               }`}
             >
               <FileText className="w-4 h-4 text-indigo-600" />
-              <span>Naskah Lembar Soal ({isASTS ? 'Essay' : 'Pilihan Ganda'})</span>
+              <span>
+                Naskah Lembar Soal (
+                {hasMcq && hasEssay
+                  ? 'Pilihan Ganda & Essay'
+                  : hasEssay || isASTS
+                  ? 'Essay'
+                  : 'Pilihan Ganda'}
+                )
+              </span>
             </button>
 
             <button
@@ -135,7 +145,13 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
               }`}
             >
               <FileCheck2 className="w-4 h-4 text-emerald-600" />
-              <span>{isASTS ? 'Rubrik & Kunci Jawaban Essay' : 'Kunci Jawaban PG (A-E)'}</span>
+              <span>
+                {hasMcq && hasEssay
+                  ? 'Kunci PG & Rubrik Essay'
+                  : hasEssay || isASTS
+                  ? 'Rubrik & Kunci Jawaban Essay'
+                  : 'Kunci Jawaban PG (A-E)'}
+              </span>
             </button>
           </div>
 
@@ -214,127 +230,133 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
               </div>
 
               {/* Question Items Content */}
-              <div className="pt-2 border-t border-slate-300">
-                <strong className="block font-bold text-xs uppercase mb-3 text-center underline">
-                  SOAL UTAMA ({isASTS ? 'ESSAY TERSTRUKTUR' : 'PILIHAN GANDA A, B, C, D, E'})
-                </strong>
+              <div className="pt-2 border-t border-slate-300 space-y-6">
+                {(hasMcq || (!isASTS && !hasEssay)) && (
+                  <div>
+                    <strong className="block font-bold text-xs uppercase mb-3 text-center underline">
+                      {hasEssay ? 'BAGIAN I. SOAL PILIHAN GANDA' : 'SOAL UTAMA (PILIHAN GANDA A, B, C, D, E)'}
+                    </strong>
 
-                {isASTS ? (
-                  /* ASTS Essay List */
-                  <div className="space-y-4 text-xs leading-relaxed">
-                    {assessment.essayRubrik && assessment.essayRubrik.length > 0 ? (
-                      assessment.essayRubrik.map((q) => {
-                        // Find if there is a reading passage for this question number
-                        const passage = assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor);
-                        return (
-                          <React.Fragment key={q.nomor}>
-                            {passage && (
-                              <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1 font-sans text-xs">
-                                <div className="font-bold text-amber-900 flex items-center gap-1.5">
-                                  <BookOpen className="w-4 h-4 text-amber-700" />
-                                  <span>
-                                    Bacalah {passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor {passage.nomorAwal} s.d. {passage.nomorAkhir}:
-                                  </span>
+                    <div className="space-y-4 text-xs leading-relaxed">
+                      {assessment.mcqQuestions && assessment.mcqQuestions.length > 0 ? (
+                        assessment.mcqQuestions.map((q) => {
+                          const passage = assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor);
+                          return (
+                            <React.Fragment key={q.nomor}>
+                              {passage && (
+                                <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1 font-sans text-xs">
+                                  <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                                    <BookOpen className="w-4 h-4 text-amber-700" />
+                                    <span>
+                                      Bacalah {passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor {passage.nomorAwal} s.d. {passage.nomorAkhir}:
+                                    </span>
+                                  </div>
+                                  <p className="text-slate-800 leading-relaxed italic whitespace-pre-wrap pl-2 border-l-2 border-amber-400">
+                                    {passage.teks}
+                                  </p>
                                 </div>
-                                <p className="text-slate-800 leading-relaxed italic whitespace-pre-wrap pl-2 border-l-2 border-amber-400">
-                                  {passage.teks}
-                                </p>
-                              </div>
-                            )}
-                            <div className="space-y-1">
-                              <div className="flex items-start gap-2">
-                                <span className="font-bold">{q.nomor}.</span>
-                                <div className="flex-1">
-                                  <FormattedQuestionText text={q.soal} />
-                                  {q.gambarSoalUrl && (
-                                    <div className="my-2">
-                                      <img
-                                        src={q.gambarSoalUrl}
-                                        alt={`Gambar Soal ${q.nomor}`}
-                                        className="max-h-48 max-w-full rounded border border-slate-300 object-contain mx-auto"
-                                      />
-                                    </div>
-                                  )}
+                              )}
+                              <div className="space-y-1">
+                                <div className="flex items-start gap-2">
+                                  <span className="font-bold">{q.nomor}.</span>
+                                  <div className="flex-1">
+                                    <FormattedQuestionText text={q.soal} />
+                                    {q.gambarSoalUrl && (
+                                      <div className="my-2">
+                                        <img
+                                          src={q.gambarSoalUrl}
+                                          alt={`Gambar Soal PG ${q.nomor}`}
+                                          className="max-h-48 max-w-full rounded border border-slate-300 object-contain mx-auto"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
-                                <span className="text-[10px] italic text-slate-500 font-sans">
-                                  (Skor Maks: {q.skorMaks})
-                                </span>
+                                <div className="pl-5 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] mt-1">
+                                  {['A', 'B', 'C', 'D', 'E'].map((optKey) => {
+                                    const val = (q.pilihan as any)?.[optKey];
+                                    if (!val) return null;
+                                    return (
+                                      <div key={optKey} className="flex items-start gap-1.5">
+                                        <span className="font-bold">{optKey}.</span>
+                                        <span className="flex-1">{renderInlineFormattedText(String(val), `opt-doc-${optKey}`)}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </div>
-                              {/* Blank Answer Space Box */}
-                              <div className="mt-1 border border-dashed border-slate-400 rounded p-2 min-h-[60px] text-[10px] text-slate-400 font-sans italic">
-                                Lembar Jawaban Siswa No. {q.nomor}...
-                              </div>
-                            </div>
-                          </React.Fragment>
-                        );
-                      })
-                    ) : (
-                      <p className="text-slate-500 text-center py-4">Belum ada butir soal essay yang diinputkan.</p>
-                    )}
+                            </React.Fragment>
+                          );
+                        })
+                      ) : (
+                        <p className="text-slate-500 text-center py-4">Belum ada butir soal pilihan ganda yang diinputkan.</p>
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  /* ASAS MCQ List */
-                  <div className="space-y-4 text-xs leading-relaxed">
-                    {assessment.mcqQuestions && assessment.mcqQuestions.length > 0 ? (
-                      assessment.mcqQuestions.map((q) => {
-                        const passage = assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor);
-                        return (
-                          <React.Fragment key={q.nomor}>
-                            {passage && (
-                              <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1 font-sans text-xs">
-                                <div className="font-bold text-amber-900 flex items-center gap-1.5">
-                                  <BookOpen className="w-4 h-4 text-amber-700" />
-                                  <span>
-                                    Bacalah {passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor {passage.nomorAwal} s.d. {passage.nomorAkhir}:
+                )}
+
+                {(hasEssay || isASTS) && (
+                  <div>
+                    <strong className="block font-bold text-xs uppercase mb-3 text-center underline">
+                      {hasMcq ? 'BAGIAN II. SOAL URAIAN / ESSAY' : 'SOAL UTAMA (ESSAY TERSTRUKTUR)'}
+                    </strong>
+
+                    <div className="space-y-4 text-xs leading-relaxed">
+                      {assessment.essayRubrik && assessment.essayRubrik.length > 0 ? (
+                        assessment.essayRubrik.map((q) => {
+                          const passage = !hasMcq ? assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor) : undefined;
+                          return (
+                            <React.Fragment key={`essay-${q.nomor}`}>
+                              {passage && (
+                                <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1 font-sans text-xs">
+                                  <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                                    <BookOpen className="w-4 h-4 text-amber-700" />
+                                    <span>
+                                      Bacalah {passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor {passage.nomorAwal} s.d. {passage.nomorAkhir}:
+                                    </span>
+                                  </div>
+                                  <p className="text-slate-800 leading-relaxed italic whitespace-pre-wrap pl-2 border-l-2 border-amber-400">
+                                    {passage.teks}
+                                  </p>
+                                </div>
+                              )}
+                              <div className="space-y-1">
+                                <div className="flex items-start gap-2">
+                                  <span className="font-bold">{q.nomor}.</span>
+                                  <div className="flex-1">
+                                    <FormattedQuestionText text={q.soal} />
+                                    {q.gambarSoalUrl && (
+                                      <div className="my-2">
+                                        <img
+                                          src={q.gambarSoalUrl}
+                                          alt={`Gambar Soal ${q.nomor}`}
+                                          className="max-h-48 max-w-full rounded border border-slate-300 object-contain mx-auto"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] italic text-slate-500 font-sans">
+                                    (Skor Maks: {q.skorMaks})
                                   </span>
                                 </div>
-                                <p className="text-slate-800 leading-relaxed italic whitespace-pre-wrap pl-2 border-l-2 border-amber-400">
-                                  {passage.teks}
-                                </p>
-                              </div>
-                            )}
-                            <div className="space-y-1">
-                              <div className="flex items-start gap-2">
-                                <span className="font-bold">{q.nomor}.</span>
-                                <div className="flex-1">
-                                  <FormattedQuestionText text={q.soal} />
-                                  {q.gambarSoalUrl && (
-                                    <div className="my-2">
-                                      <img
-                                        src={q.gambarSoalUrl}
-                                        alt={`Gambar Soal PG ${q.nomor}`}
-                                        className="max-h-48 max-w-full rounded border border-slate-300 object-contain mx-auto"
-                                      />
-                                    </div>
-                                  )}
+                                <div className="mt-1 border border-dashed border-slate-400 rounded p-2 min-h-[60px] text-[10px] text-slate-400 font-sans italic">
+                                  Lembar Jawaban Siswa No. {q.nomor}...
                                 </div>
                               </div>
-                              <div className="pl-5 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] mt-1">
-                                {['A', 'B', 'C', 'D', 'E'].map((optKey) => {
-                                  const val = (q.pilihan as any)?.[optKey];
-                                  if (!val) return null;
-                                  return (
-                                    <div key={optKey} className="flex items-start gap-1.5">
-                                      <span className="font-bold">{optKey}.</span>
-                                      <span className="flex-1">{renderInlineFormattedText(String(val), `opt-doc-${optKey}`)}</span>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </React.Fragment>
-                        );
-                      })
-                    ) : (
-                      <p className="text-slate-500 text-center py-4">Belum ada butir soal pilihan ganda yang diinputkan.</p>
-                    )}
+                            </React.Fragment>
+                          );
+                        })
+                      ) : (
+                        <p className="text-slate-500 text-center py-4">Belum ada butir soal essay yang diinputkan.</p>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
             </div>
           ) : (
             /* Answer Keys & Rubric Tab */
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md max-w-3xl mx-auto space-y-4 text-xs">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md max-w-3xl mx-auto space-y-6 text-xs">
               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-2">
                   <FileCheck2 className="w-5 h-5 text-emerald-600" />
@@ -347,9 +369,33 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                 </span>
               </div>
 
-              {isASTS ? (
-                /* ASTS Rubric Details */
+              {(hasMcq || (!isASTS && !hasEssay)) && (
                 <div className="space-y-3">
+                  <p className="text-slate-700 font-bold text-xs">
+                    Kunci Jawaban Pilihan Ganda ({assessment.mcqQuestions?.length || 0} Butir Soal):
+                  </p>
+
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 font-mono">
+                    {assessment.mcqQuestions?.map((q) => (
+                      <div
+                        key={q.nomor}
+                        className="p-2 bg-slate-50 rounded-xl border border-slate-200 text-center flex flex-col items-center justify-center"
+                      >
+                        <span className="text-[10px] text-slate-400 font-sans font-semibold">No.{q.nomor}</span>
+                        <span className="text-sm font-black text-indigo-700 mt-0.5">{q.kunci || '-'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(hasEssay || isASTS) && (
+                <div className="space-y-3">
+                  {hasMcq && (
+                    <p className="text-slate-700 font-bold text-xs pt-2 border-t border-slate-200">
+                      Kunci Jawaban &amp; Rubrik Uraian / Essay ({assessment.essayRubrik?.length || 0} Butir Soal):
+                    </p>
+                  )}
                   {assessment.essayRubrik?.map((item) => (
                     <div key={item.nomor} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                       <div className="flex justify-between items-center font-bold text-slate-800 flex-wrap gap-1">
@@ -372,7 +418,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                       <p className="text-slate-700 font-medium italic">"{item.soal}"</p>
                       <div className="pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600">
                         <strong className="text-slate-800">Rubrik / Indikator Jawaban Utama:</strong>
-                        <p className="mt-0.5 font-sans">{item.kunciJawaban || 'Tanggapan sesuai konsep utama Pembelajaran Mendalam.'}</p>
+                        <p className="mt-0.5 font-sans whitespace-pre-wrap">{item.kunciJawaban || 'Tanggapan sesuai konsep utama Pembelajaran Mendalam.'}</p>
                       </div>
 
                       {(item.catatanKhususGuru || item.catatanJawaban) && (
@@ -395,25 +441,6 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                       )}
                     </div>
                   ))}
-                </div>
-              ) : (
-                /* ASAS Answer Keys Grid */
-                <div className="space-y-3">
-                  <p className="text-slate-600 text-[11px]">
-                    Kunci jawaban resmi untuk {assessment.mcqQuestions?.length || 50} butir soal pilihan ganda:
-                  </p>
-
-                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 font-mono">
-                    {assessment.mcqQuestions?.map((q) => (
-                      <div
-                        key={q.nomor}
-                        className="p-2 bg-slate-50 rounded-xl border border-slate-200 text-center flex flex-col items-center justify-center"
-                      >
-                        <span className="text-[10px] text-slate-400 font-sans font-semibold">No.{q.nomor}</span>
-                        <span className="text-sm font-black text-indigo-700 mt-0.5">{q.kunci || 'A'}</span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
               )}
             </div>

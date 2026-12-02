@@ -68,18 +68,25 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     setSelectedFile(file);
     setIsProcessing(true);
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      setIsProcessing(false);
+      showToast('Gagal Membaca File', 'Berkas Excel tidak dapat dibaca dari perangkat.', 'error');
+    };
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+        const buffer = evt.target?.result;
+        if (!buffer) throw new Error('Berkas Excel kosong atau rusak.');
+        const wb = XLSX.read(new Uint8Array(buffer as ArrayBuffer), { type: 'array' });
         const wsName = wb.SheetNames[0];
+        if (!wsName) throw new Error('Lembar kerja Excel tidak ditemukan.');
         const ws = wb.Sheets[wsName];
-        const rawData: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1 });
+        const rawData: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
         if (!rawData || rawData.length < 3) {
           throw new Error('File Excel tidak memiliki data yang cukup.');
@@ -255,7 +262,7 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
       }
     };
 
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
   };
 
   // Metrics

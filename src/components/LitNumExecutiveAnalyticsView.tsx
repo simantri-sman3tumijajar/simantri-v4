@@ -250,8 +250,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
   // Chart 1: Donut Chart Data for 4 Kemendikbudristek Spectrum
   const pieSpectrumData = useMemo(() => {
     return [
-      { name: 'Mahir (90-100)', value: activeStats.categoryDistribution.mahirCount, color: '#4f46e5' }, // Indigo-600
-      { name: 'Cakap (70-89)', value: activeStats.categoryDistribution.cakapCount, color: '#0ea5e9' }, // Sky-500
+      { name: 'Mahir (85-100)', value: activeStats.categoryDistribution.mahirCount, color: '#4f46e5' }, // Indigo-600
+      { name: 'Cakap (70-84)', value: activeStats.categoryDistribution.cakapCount, color: '#0ea5e9' }, // Sky-500
       { name: 'Dasar (40-69)', value: activeStats.categoryDistribution.dasarCount, color: '#f59e0b' }, // Amber-500
       { name: 'Perlu Intervensi (<40)', value: activeStats.categoryDistribution.intervensiCount, color: '#ef4444' }, // Rose-500
     ].filter((item) => item.value > 0);
@@ -661,7 +661,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             <div className="flex items-center gap-2 p-2 rounded-xl bg-indigo-50/70 border border-indigo-100">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
               <div>
-                <span className="font-bold text-indigo-950 block text-[11px]">Mahir (90-100)</span>
+                <span className="font-bold text-indigo-950 block text-[11px]">Mahir (85-100)</span>
                 <span className="text-[10.5px] font-mono font-bold text-indigo-700">{activeStats.categoryDistribution.mahirCount} ({activeStats.categoryDistribution.mahirPercent}%)</span>
               </div>
             </div>
@@ -669,7 +669,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             <div className="flex items-center gap-2 p-2 rounded-xl bg-sky-50/70 border border-sky-100">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0" />
               <div>
-                <span className="font-bold text-sky-950 block text-[11px]">Cakap (70-89)</span>
+                <span className="font-bold text-sky-950 block text-[11px]">Cakap (70-84)</span>
                 <span className="text-[10.5px] font-mono font-bold text-sky-700">{activeStats.categoryDistribution.cakapCount} ({activeStats.categoryDistribution.cakapPercent}%)</span>
               </div>
             </div>

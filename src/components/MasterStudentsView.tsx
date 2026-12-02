@@ -380,43 +380,96 @@ export const MasterStudentsView: React.FC = () => {
     showToast('Agama Diterapkan', `Seluruh ${updated.length} calon siswa diset ke agama ${previewBulkAgama}.`, 'info');
   };
 
-  // 1. Handle Excel File Import (.xlsx)
+  // 1. Handle Excel/CSV File Import (.xlsx, .xls, .csv)
   const handleExcelUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('Gagal Membaca File', 'File Excel/CSV gagal dibaca dari perangkat. Silakan coba lagi.', 'error');
+    };
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+        const buffer = evt.target?.result;
+        if (!buffer) {
+          showToast('File Kosong', 'Berkas Excel yang dipilih tidak berisi data.', 'error');
+          return;
+        }
+        const wb = XLSX.read(new Uint8Array(buffer as ArrayBuffer), { type: 'array' });
         const wsname = wb.SheetNames[0];
+        if (!wsname) {
+          showToast('File Kosong', 'Lembar kerja Excel tidak ditemukan.', 'error');
+          return;
+        }
         const ws = wb.Sheets[wsname];
-        const data: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
+        const data: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        // Skip header row if contains strings
+        if (!data || data.length === 0) {
+          showToast('File Kosong', 'Tidak ada baris data pada file Excel yang dipilih.', 'error');
+          return;
+        }
+
+        // Smart header row detection across first 15 rows
+        let headerRowIdx = -1;
+        let colNo = 0;
+        let colNisn = 1;
+        let colNama = 2;
+        let colJk = 3;
+        let colKelas = 4;
+        let colAgama = 5;
+
+        for (let r = 0; r < Math.min(15, data.length); r++) {
+          const row = data[r];
+          if (!Array.isArray(row)) continue;
+          const headers = row.map((c) => String(c || '').toLowerCase().trim());
+          const foundNama = headers.findIndex((h) => h.includes('nama') || h.includes('peserta didik') || h === 'siswa');
+          if (foundNama >= 0) {
+            headerRowIdx = r;
+            colNama = foundNama;
+            const fNo = headers.findIndex((h) => h === 'no' || h === 'no.' || h === 'nomor');
+            const fNisn = headers.findIndex((h) => h.includes('nisn') || h === 'nis' || h.includes('induk'));
+            const fJk = headers.findIndex((h) => h === 'jk' || h === 'l/p' || h.includes('kelamin') || h.includes('gender'));
+            const fKelas = headers.findIndex((h) => h.includes('kelas') || h.includes('rombel'));
+            const fAgama = headers.findIndex((h) => h.includes('agama') || h.includes('religi'));
+            if (fNo >= 0) colNo = fNo;
+            if (fNisn >= 0) colNisn = fNisn;
+            if (fJk >= 0) colJk = fJk;
+            if (fKelas >= 0) colKelas = fKelas;
+            if (fAgama >= 0) colAgama = fAgama;
+            break;
+          }
+        }
+
         const parsedList: Student[] = [];
-        const startRow = data.length > 0 && typeof data[0][0] === 'string' && data[0][0].toLowerCase().includes('no') ? 1 : 0;
+        const startRow = headerRowIdx >= 0 ? headerRowIdx + 1 : (typeof data[0]?.[0] === 'string' && String(data[0][0]).toLowerCase().includes('no') ? 1 : 0);
         const defaultTargetClass = selectedClass !== 'ALL' ? selectedClass : (state.classes[0]?.nama || 'X.1');
 
         for (let i = startRow; i < data.length; i++) {
           const row = data[i];
-          if (!row || (!row[2] && !row[1])) continue;
+          if (!Array.isArray(row)) continue;
+          const rawName = String(row[colNama] || '').trim();
+          const rawNisn = String(row[colNisn] || '').trim();
+          if (!rawName && !rawNisn) continue;
+          if (rawName.toLowerCase() === 'nama' || rawName.toLowerCase() === 'nama siswa') continue;
 
-          const rawKelas = String(row[4] || defaultTargetClass).trim();
+          const rawKelas = String(row[colKelas] || defaultTargetClass).trim();
           const officialKelas = findOfficialClassName(rawKelas, state.classes);
-          
-          const rawAgama = String(row[5] || '-').trim();
+
+          const rawAgama = String(row[colAgama] || '-').trim();
           const cleanAgama = (['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Khonghucu'].find(
             (a) => a.toLowerCase() === rawAgama.toLowerCase()
           ) || '-') as any;
 
+          const jkRaw = String(row[colJk] || 'L').toUpperCase().trim();
+          const jenisKelamin: 'L' | 'P' = jkRaw.startsWith('P') || jkRaw === 'PEREMPUAN' || jkRaw === 'WANITA' ? 'P' : 'L';
+
           parsedList.push({
             id: `std-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 4)}`,
-            noUrut: Number(row[0]) || i + 1,
-            nisn: String(row[1] || '-').trim(),
-            nama: String(row[2] || row[1] || '').toUpperCase().trim(),
-            jenisKelamin: (String(row[3] || 'L').toUpperCase().startsWith('P') ? 'P' : 'L') as 'L' | 'P',
+            noUrut: Number(row[colNo]) || parsedList.length + 1,
+            nisn: rawNisn || '-',
+            nama: (rawName || rawNisn).toUpperCase().trim(),
+            jenisKelamin,
             kelas: officialKelas,
             agama: cleanAgama,
           });
@@ -431,10 +484,10 @@ export const MasterStudentsView: React.FC = () => {
         }
       } catch (err) {
         console.error('Excel parse error:', err);
-        showToast('Gagal Membaca Excel', 'Pastikan file berekstensi .xlsx atau .xls standar.', 'error');
+        showToast('Gagal Membaca Excel', 'Pastikan file berekstensi .xlsx, .xls, atau .csv standar.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = '';
   };
 
@@ -608,7 +661,7 @@ export const MasterStudentsView: React.FC = () => {
               <label className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors">
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>Impor Excel (.xlsx)</span>
-                <input type="file" accept=".xlsx, .xls" onChange={handleExcelUpload} className="hidden" />
+                <input type="file" accept=".xlsx, .xls, .csv" onChange={handleExcelUpload} className="hidden" />
               </label>
 
               <motion.button

@@ -96,17 +96,21 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const base64 = await compressImageBase64(file, 300, 0.85);
       if (base64) {
         setLogoPreview(base64);
         setFormData((prev) => ({ ...prev, logoSekolahUrl: base64 }));
+      } else {
+        showToast('Gagal Membaca Logo', 'File gambar logo tidak dapat diproses.', 'error');
       }
     }
   };
 
   const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const base64 = await compressImageBase64(file, 450, 0.9);
       if (base64) {
@@ -115,6 +119,8 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
         setSignaturePreview(cleanPng);
         setFormData((prev) => ({ ...prev, tandaTanganKepsekUrl: cleanPng }));
         showToast('Tanda Tangan & Stempel Terunggah', 'Gambar tanda tangan & stempel Kepala Sekolah diproses transparan dan siap digunakan pada cetak kartu.', 'success');
+      } else {
+        showToast('Gagal Membaca Tanda Tangan', 'File gambar tanda tangan tidak dapat diproses.', 'error');
       }
     }
   };
@@ -127,12 +133,15 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
 
   const handleQRCodeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const base64 = await compressImageBase64(file, 400, 0.92);
       if (base64) {
         setQrPreview(base64);
         setFormData((prev) => ({ ...prev, qrCodeKartuUrl: base64 }));
         showToast('QR Code Terunggah', 'Gambar QR Code resmi kartu ujian berhasil diperbarui.', 'success');
+      } else {
+        showToast('Gagal Membaca QR Code', 'File gambar QR Code tidak dapat diproses.', 'error');
       }
     }
   };
@@ -1541,12 +1550,21 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (file) {
                       const reader = new FileReader();
+                      reader.onerror = () => {
+                        showToast('Gagal Membaca Backup', 'File backup JSON tidak dapat dibaca dari perangkat.', 'error');
+                      };
                       reader.onload = async (evt) => {
                         const content = evt.target?.result as string;
                         if (content) {
-                          await importBackupJSON(content);
+                          const ok = await importBackupJSON(content);
+                          if (ok) {
+                            showToast('Restorasi Berhasil', 'Data sistem berhasil dipulihkan dari file backup JSON.', 'success');
+                          } else {
+                            showToast('Gagal Restorasi', 'Format file backup JSON tidak valid atau rusak.', 'error');
+                          }
                         }
                       };
                       reader.readAsText(file);

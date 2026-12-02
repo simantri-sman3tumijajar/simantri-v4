@@ -61,7 +61,7 @@ export function getScoreDiagnosis(score: number, type: 'literasi' | 'numerasi'):
     };
   }
 
-  if (normScore < 90) {
+  if (normScore < 85) {
     return {
       score: normScore,
       label: 'Cakap',

@@ -816,10 +816,13 @@ export const MasterTeachersView: React.FC = () => {
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file && editingTeacher) {
       const compressed = await compressProfilePhotoBase64(file, 400, 0.8);
       if (compressed) {
         setEditingTeacher({ ...editingTeacher, fotoUrl: compressed, fotoUpdatedAt: Date.now() });
+      } else {
+        showToast('Gagal Membaca Foto', 'Foto gagal diproses. Pastikan format gambar valid.', 'error');
       }
     }
   };
@@ -846,37 +849,84 @@ export const MasterTeachersView: React.FC = () => {
     }
   };
 
-  // Excel Upload Handler for Teacher Accounts
+  // Excel/CSV Upload Handler for Teacher Accounts
   const handleTeacherExcelUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('Gagal Membaca File', 'Berkas Excel/CSV guru gagal dibaca dari perangkat.', 'error');
+    };
     reader.onload = async (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+        const buffer = evt.target?.result;
+        if (!buffer) {
+          showToast('Berkas Kosong', 'File Excel yang dipilih tidak berisi data.', 'error');
+          return;
+        }
+        const wb = XLSX.read(new Uint8Array(buffer as ArrayBuffer), { type: 'array' });
         const wsName = wb.SheetNames[0];
+        if (!wsName) {
+          showToast('Berkas Kosong', 'Lembar kerja Excel tidak ditemukan.', 'error');
+          return;
+        }
         const ws = wb.Sheets[wsName];
-        const rawRows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1 });
+        const rawRows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        if (!rawRows || rawRows.length <= 1) {
+        if (!rawRows || rawRows.length < 2) {
           showToast('Berkas Kosong', 'Tidak ada baris data guru yang valid dalam file Excel.', 'error');
           return;
         }
 
-        const parsedList: Teacher[] = [];
-        // Skip header row (index 0)
-        for (let i = 1; i < rawRows.length; i++) {
-          const row = rawRows[i];
-          if (!row || (!row[2] && !row[3] && !row[1])) continue;
+        // Smart header row detection across first 15 rows
+        let headerRowIdx = -1;
+        let colNip = 1;
+        let colNama = 2;
+        let colUsername = 3;
+        let colPassword = 4;
+        let colMapel = 5;
+        let colRole = 6;
 
-          const nip = String(row[1] || '').trim();
-          const nama = String(row[2] || row[1] || '').toUpperCase().trim();
-          const username = String(row[3] || nama.toLowerCase().replace(/[^a-z0-9]/g, '_')).trim();
-          const password = String(row[4] || '123456').trim();
-          const mapelRaw = String(row[5] || '').trim();
-          const roleRaw = String(row[6] || 'guru').toLowerCase().trim();
+        for (let r = 0; r < Math.min(15, rawRows.length); r++) {
+          const row = rawRows[r];
+          if (!Array.isArray(row)) continue;
+          const headers = row.map((c) => String(c || '').toLowerCase().trim());
+          const fNama = headers.findIndex((h) => h.includes('nama') || h.includes('guru') || h.includes('pendidik'));
+          if (fNama >= 0) {
+            headerRowIdx = r;
+            colNama = fNama;
+            const fNip = headers.findIndex((h) => h.includes('nip') || h.includes('nuptk'));
+            const fUser = headers.findIndex((h) => h.includes('username') || h === 'user');
+            const fPass = headers.findIndex((h) => h.includes('password') || h.includes('sandi') || h === 'pass');
+            const fMapel = headers.findIndex((h) => h.includes('mapel') || h.includes('pelajaran') || h.includes('bidang'));
+            const fRole = headers.findIndex((h) => h.includes('role') || h.includes('jabatan') || h.includes('akses'));
+            if (fNip >= 0) colNip = fNip;
+            if (fUser >= 0) colUsername = fUser;
+            if (fPass >= 0) colPassword = fPass;
+            if (fMapel >= 0) colMapel = fMapel;
+            if (fRole >= 0) colRole = fRole;
+            break;
+          }
+        }
+
+        const startRow = headerRowIdx >= 0 ? headerRowIdx + 1 : 1;
+        const parsedList: Teacher[] = [];
+        for (let i = startRow; i < rawRows.length; i++) {
+          const row = rawRows[i];
+          if (!Array.isArray(row)) continue;
+          const rawNama = String(row[colNama] || '').trim();
+          const rawNip = String(row[colNip] || '').trim();
+          const rawUser = String(row[colUsername] || '').trim();
+          if (!rawNama && !rawUser && !rawNip) continue;
+          if (rawNama.toLowerCase() === 'nama' || rawNama.toLowerCase() === 'nama guru') continue;
+
+          const nama = (rawNama || rawNip).toUpperCase().trim();
+          const username = rawUser || nama.toLowerCase().replace(/[^a-z0-9]/g, '_');
+          const password = String(row[colPassword] || '123456').trim() || '123456';
+          const mapelRaw = String(row[colMapel] || '').trim();
+          const roleRaw = String(row[colRole] || 'guru').toLowerCase().trim();
 
           const rawList = mapelRaw
             .split(',')
@@ -896,14 +946,14 @@ export const MasterTeachersView: React.FC = () => {
           const existingTeacher = state.teachers.find(
             (t) => t.nama.toUpperCase().trim() === nama ||
                    t.username.toLowerCase().trim() === username.toLowerCase() ||
-                   (nip && t.nip && t.nip.trim() === nip)
+                   (rawNip && t.nip && t.nip.trim() === rawNip)
           );
 
           if (nama) {
             parsedList.push({
               id: existingTeacher ? existingTeacher.id : `tch-imp-${Date.now()}-${i}`,
               nama,
-              nip,
+              nip: rawNip,
               username,
               password,
               mataPelajaran: mataPelajaran,
@@ -922,11 +972,10 @@ export const MasterTeachersView: React.FC = () => {
         }
       } catch (err: any) {
         console.error('Teacher Excel Import Error:', err);
-        showToast('Gagal Membaca Excel', 'Pastikan file berformat .xlsx atau .xls standar.', 'error');
+        showToast('Gagal Membaca Excel', 'Pastikan file berformat .xlsx, .xls, atau .csv standar.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
-    e.target.value = '';
+    reader.readAsArrayBuffer(file);
   };
 
   const handleConfirmSaveTeacherBatch = async () => {
@@ -1017,7 +1066,7 @@ export const MasterTeachersView: React.FC = () => {
                   <input
                     id="excel-teacher-file"
                     type="file"
-                    accept=".xlsx, .xls"
+                    accept=".xlsx, .xls, .csv"
                     onChange={handleTeacherExcelUpload}
                     className="hidden"
                   />

@@ -511,11 +511,40 @@ export async function exportASASSoalPDF(assessment: Assessment, schoolInfo: Scho
     currentY += 2.5; // Spacing before next question
   });
 
+  // 5b. Render Bagian Essay/Uraian jika naskah mengandung soal campuran (PG + Essay)
+  if (Array.isArray(assessment.essayRubrik) && assessment.essayRubrik.length > 0) {
+    doc.addPage();
+    let essayY = MARGIN_TOP_MM + 4;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(11);
+    doc.text('BAGIAN II. SOAL URAIAN / ESSAY', MARGIN_LEFT_MM, essayY);
+    essayY += 7;
+    doc.setFont('times', 'normal');
+    doc.setFontSize(10.5);
+
+    assessment.essayRubrik.forEach((item) => {
+      const qPrefix = `${item.nomor}. `;
+      const prefixWidth = doc.getTextWidth(qPrefix);
+      const qText = cleanPdfText(item.soal);
+      const splitText = doc.splitTextToSize(qText, PRINT_WIDTH_MM - prefixWidth - 1);
+      const requiredHeight = splitText.length * 5.0 + 4;
+
+      if (essayY + requiredHeight > BOTTOM_LIMIT_Y) {
+        doc.addPage();
+        essayY = MARGIN_TOP_MM + 4;
+      }
+
+      doc.text(qPrefix, MARGIN_LEFT_MM, essayY);
+      doc.text(splitText, MARGIN_LEFT_MM + prefixWidth, essayY);
+      essayY += requiredHeight;
+    });
+  }
+
   // 6. Appendix: Kunci Jawaban Resmi di Halaman Terpisah
   doc.addPage();
   doc.setFont('times', 'bold');
   doc.setFontSize(13);
-  doc.text('KUNCI JAWABAN RESMI ASAS', CENTER_X_MM, MARGIN_TOP_MM + 5, { align: 'center', maxWidth: PRINT_WIDTH_MM });
+  doc.text(`KUNCI JAWABAN RESMI ${assessment.jenis}`, CENTER_X_MM, MARGIN_TOP_MM + 5, { align: 'center', maxWidth: PRINT_WIDTH_MM });
   doc.setFontSize(10.5);
   doc.setFont('times', 'normal');
   doc.text(`${assessment.mataPelajaran} — Kelas ${assessment.kelas} (${assessment.fase}) — T.P ${assessment.tahunAjaran}`, CENTER_X_MM, MARGIN_TOP_MM + 11, { align: 'center', maxWidth: PRINT_WIDTH_MM });
@@ -563,6 +592,38 @@ export async function exportASASSoalPDF(assessment: Assessment, schoolInfo: Scho
     },
     margin: { left: MARGIN_LEFT_MM + 30, right: MARGIN_RIGHT_MM + 30 },
   });
+
+  if (Array.isArray(assessment.essayRubrik) && assessment.essayRubrik.length > 0) {
+    const afterTableY = ((doc as any).lastAutoTable?.finalY || MARGIN_TOP_MM + 40) + 10;
+    (doc as any).autoTable({
+      startY: afterTableY,
+      head: [['No', 'Kunci Jawaban Uraian / Essay', 'Skor']],
+      body: assessment.essayRubrik.map((e) => [
+        e.nomor,
+        cleanPdfText(e.kunciJawaban || '-'),
+        e.skorMaks || 10,
+      ]),
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: 255,
+        font: 'times',
+        fontStyle: 'bold',
+        fontSize: 9.5,
+      },
+      styles: {
+        font: 'times',
+        fontSize: 9,
+        cellPadding: 2,
+      },
+      columnStyles: {
+        0: { cellWidth: 14, halign: 'center' },
+        1: { cellWidth: 'auto' },
+        2: { cellWidth: 18, halign: 'center' },
+      },
+      margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    });
+  }
 
   if (returnBlob) {
     return new Uint8Array(doc.output('arraybuffer'));
