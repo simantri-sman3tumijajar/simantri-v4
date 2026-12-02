@@ -1469,7 +1469,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isProfileModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1616,7 +1616,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isEmotionModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1769,7 +1769,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isReferralModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1930,7 +1930,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isCounselingModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -2106,7 +2106,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isHabitModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -2242,7 +2242,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {deleteConfirmation && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -2286,7 +2286,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isResetConfirmOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}

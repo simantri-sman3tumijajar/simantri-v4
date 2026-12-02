@@ -1256,14 +1256,14 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
         {selectedStudentForAction && (
           <div
             onClick={() => setSelectedStudentForAction(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-slate-800 cursor-default space-y-4"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 sm:p-6 text-slate-800 cursor-default space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain"
             >
               <div className="text-center space-y-1.5">
                 <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center mx-auto">
@@ -1332,16 +1332,16 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
         {isBapModalOpen && (
           <div
             onClick={() => setIsBapModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-slate-800 cursor-default space-y-4"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 sm:p-6 text-slate-800 cursor-default my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <h3 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-indigo-600" />
                   <span>Berita Acara {currentRoom?.roomName}</span>
@@ -1355,6 +1355,7 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                 </button>
               </div>
 
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 py-3.5 pr-0.5">
               {/* Tally Breakdown */}
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                 <div className="flex justify-between">
@@ -1391,7 +1392,9 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsBapModalOpen(false)}

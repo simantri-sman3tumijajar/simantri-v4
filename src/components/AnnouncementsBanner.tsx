@@ -259,24 +259,24 @@ export const AnnouncementsBanner: React.FC<AnnouncementsBannerProps> = ({
       {/* Modal Detail Pengumuman */}
       <AnimatePresence>
         {modalAnnouncement && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-xl rounded-3xl bg-slate-900 border border-slate-800 text-white p-6 sm:p-8 shadow-2xl overflow-hidden"
+              className="relative w-full max-w-xl rounded-3xl bg-slate-900 border border-slate-800 text-white shadow-2xl my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Header */}
-              <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-800">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-2xl bg-indigo-600/30 border border-indigo-500/40 text-indigo-400">
+              <div className="px-5 sm:px-7 pt-5 sm:pt-6 pb-4 flex items-start justify-between gap-3 border-b border-slate-800 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-2.5 rounded-2xl bg-indigo-600/30 border border-indigo-500/40 text-indigo-400 shrink-0">
                     <Megaphone className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider">
                       {modalAnnouncement.kategori}
                     </span>
-                    <h3 className="text-lg font-extrabold text-white leading-snug">
+                    <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug">
                       {modalAnnouncement.judul}
                     </h3>
                   </div>
@@ -284,31 +284,34 @@ export const AnnouncementsBanner: React.FC<AnnouncementsBannerProps> = ({
 
                 <button
                   onClick={() => setModalAnnouncement(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              {/* Meta Info */}
-              <div className="my-4 flex flex-wrap items-center gap-3 text-xs text-slate-400 bg-slate-950/50 p-3 rounded-2xl border border-slate-800">
-                <div className="flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Diterbitkan: {formatIndonesianDate(modalAnnouncement.createdAt)}</span>
+              {/* Scrollable Body */}
+              <div className="p-5 sm:p-7 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                {/* Meta Info */}
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 bg-slate-950/50 p-3 rounded-2xl border border-slate-800">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span>Diterbitkan: {formatIndonesianDate(modalAnnouncement.createdAt)}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 sm:ml-auto">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>{modalAnnouncement.penulis || 'Administrator SMAN 3 Tumijajar'}</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{modalAnnouncement.penulis || 'Administrator SMAN 3 Tumijajar'}</span>
-                </div>
-              </div>
 
-              {/* Full Content */}
-              <div className="max-h-72 overflow-y-auto pr-2 text-sm text-slate-200 leading-relaxed whitespace-pre-line space-y-3">
-                {modalAnnouncement.isi}
+                {/* Full Content */}
+                <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-line space-y-3">
+                  {modalAnnouncement.isi}
+                </div>
               </div>
 
               {/* Close Button */}
-              <div className="mt-6 pt-4 border-t border-slate-800 flex justify-end">
+              <div className="px-5 sm:px-7 py-4 border-t border-slate-800 flex justify-end shrink-0">
                 <button
                   onClick={() => setModalAnnouncement(null)}
                   className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"

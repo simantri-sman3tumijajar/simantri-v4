@@ -4513,25 +4513,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isSyncModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 text-slate-800 space-y-5"
+              className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Zap className="w-5 h-5 text-indigo-600" />
-                  <h3 className="font-black text-slate-900 text-base">Sinkronisasi Nilai Asesmen SiMantri</h3>
+              <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Zap className="w-5 h-5 text-indigo-600 shrink-0" />
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Sinkronisasi Nilai Asesmen SiMantri</h3>
                 </div>
-                <button onClick={() => setIsSyncModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <button onClick={() => setIsSyncModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* Mode Selector Tabs */}
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+              <div className="px-5 sm:px-6 py-2.5 flex flex-wrap items-center gap-2 border-b border-slate-100 shrink-0 bg-slate-50/60">
                 <button
                   type="button"
                   onClick={() => setSyncModeTab('auto_all')}
@@ -4559,6 +4559,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </button>
               </div>
 
+              <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">
               {/* TAB CONTENT A: TARIK OTOMATIS SELURUH ASESMEN */}
               {syncModeTab === 'auto_all' && (
                 <div className="space-y-4 text-xs">
@@ -4579,8 +4580,8 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         const targetLabel = isAsts ? 'PTS' : isAsas ? 'PAS' : `TP ${Math.min(activeTPCount, i + 1)}`;
 
                         return (
-                          <div key={a.id} className="p-2.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-3 shadow-2xs">
-                            <div className="space-y-0.5">
+                          <div key={a.id} className="p-2.5 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                            <div className="space-y-0.5 min-w-0">
                               <span className="font-bold text-slate-900 block">[{a.jenis}] {a.judul}</span>
                               <span className="text-[11px] text-slate-500">
                                 {a.submissions?.length || 0} Siswa Selesai · T.P {a.tahunAjaran} ({a.semester})
@@ -4598,12 +4599,12 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                  <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <span className="text-[11px] text-slate-500 font-medium">
                       *Nilai siswa dicocokkan otomatis berdasarkan ID, NISN, atau Nama Siswa.
                     </span>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-end gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => setIsSyncModalOpen(false)}
@@ -4681,6 +4682,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   </div>
                 </div>
               )}
+              </div>
             </motion.div>
           </div>
         )}
@@ -4691,36 +4693,36 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isManualBatchModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 text-slate-800 space-y-5"
+              className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Edit3 className="w-5 h-5 text-purple-600" />
-                  <h3 className="font-black text-slate-900 text-base">Alat Bantu Penginputan Nilai Manual</h3>
+              <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Edit3 className="w-5 h-5 text-purple-600 shrink-0" />
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Alat Bantu Penginputan Nilai Manual</h3>
                 </div>
-                <button onClick={() => setIsManualBatchModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <button onClick={() => setIsManualBatchModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="space-y-4 text-xs">
+              <div className="p-5 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <p className="text-slate-600 leading-relaxed font-medium">
                   Fasilitas pengisian nilai cepat untuk memudahkan guru yang ingin melakukan input nilai massal, menempel data nilai dari Excel/Sheets, atau mengosongkan kolom.
                 </p>
 
                 {/* Section A: Tempel (Paste) dari Spreadsheet Excel */}
                 <div className="p-4 bg-purple-50/70 border border-purple-200 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-purple-950 block text-xs uppercase flex items-center gap-1.5">
-                      <ClipboardPaste className="w-4 h-4 text-purple-600" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-purple-950 text-xs uppercase flex items-center gap-1.5">
+                      <ClipboardPaste className="w-4 h-4 text-purple-600 shrink-0" />
                       <span>1. Tempel Kolom Nilai dari Excel / Google Sheets</span>
                     </span>
-                    <span className="text-[10px] bg-purple-200 text-purple-900 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] bg-purple-200 text-purple-900 px-2 py-0.5 rounded-full font-bold shrink-0">
                       {studentsInClass.length} Siswa Berurutan
                     </span>
                   </div>
@@ -4760,9 +4762,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <button
                     type="button"
                     onClick={handleApplyPasteFromExcel}
-                    className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full py-2 px-3 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <ClipboardPaste className="w-4 h-4" />
+                    <ClipboardPaste className="w-4 h-4 shrink-0" />
                     <span>Terapkan Nilai Clipboard ke Kolom {pasteTargetCol}</span>
                   </button>
                 </div>
@@ -4772,7 +4774,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <span className="font-black text-slate-900 block text-xs uppercase">
                     2. Isi Nilai Seragam (Batch Uniform Fill)
                   </span>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-bold text-slate-700 block">Target Kolom:</label>
                       <select
@@ -4804,7 +4806,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <button
                     type="button"
                     onClick={handleApplyBatchScore}
-                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+                    className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
                   >
                     Terapkan Nilai {batchScoreVal} ke Seluruh Siswa di {batchTargetCol}
                   </button>
@@ -4847,7 +4849,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsManualBatchModalOpen(false)}
@@ -4866,24 +4868,24 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isWeightModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-slate-800 space-y-5"
+              className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Sliders className="w-5 h-5 text-amber-600" />
-                  <h3 className="font-black text-slate-900 text-base">Pengaturan Bobot &amp; KKTP</h3>
+              <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sliders className="w-5 h-5 text-amber-600 shrink-0" />
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Pengaturan Bobot &amp; KKTP</h3>
                 </div>
-                <button onClick={() => setIsWeightModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <button onClick={() => setIsWeightModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="space-y-4 text-xs">
+              <div className="p-5 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <div className="space-y-2">
                   <label className="font-bold text-slate-800 block">Bobot Kalkulasi Nilai Akhir (NA):</label>
                   <div className="grid grid-cols-2 gap-3">
@@ -4943,7 +4945,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -4966,64 +4968,68 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       {/* ========================================================================= */}
       <AnimatePresence>
         {isERaporModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 text-slate-800 space-y-5 max-h-[92vh] overflow-y-auto"
+              className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
-              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white shadow-md">
+              <div className="px-5 sm:px-6 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white shadow-md shrink-0">
                     <FileSpreadsheet className="w-5 h-5 text-white" />
                   </div>
-                  <div>
-                    <h3 className="font-black text-slate-900 text-base">
+                  <div className="min-w-0">
+                    <h3 className="font-black text-slate-900 text-sm sm:text-base leading-snug">
                       Format Resmi Excel e-Rapor SMA (Kemendikdasmen)
                     </h3>
-                    <p className="text-xs text-slate-500 font-medium">
+                    <p className="text-[11px] sm:text-xs text-slate-500 font-medium">
                       SMAN 3 Tumijajar • 100% Presisi Struktur, Hidden Rows, Formula Validasi &amp; Ceklis TP
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => setIsERaporModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer p-1 rounded-lg hover:bg-slate-100 transition-colors"
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer p-1 rounded-lg hover:bg-slate-100 transition-colors shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* Navigation Tabs */}
-              <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-2xl text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setERaporModalTab('export')}
-                  className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    eRaporModalTab === 'export'
-                      ? 'bg-white text-blue-900 shadow-xs font-black'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileDown className="w-4 h-4 text-blue-600" />
-                  <span>1. Unduh File Excel e-Rapor</span>
-                </button>
+              <div className="px-5 sm:px-6 py-2.5 border-b border-slate-100 bg-slate-50/70 shrink-0">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 p-1 bg-slate-100 rounded-2xl text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setERaporModalTab('export')}
+                    className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      eRaporModalTab === 'export'
+                        ? 'bg-white text-blue-900 shadow-xs font-black'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <FileDown className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>1. Unduh File Excel e-Rapor</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setERaporModalTab('import')}
-                  className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    eRaporModalTab === 'import'
-                      ? 'bg-white text-indigo-900 shadow-xs font-black'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Upload className="w-4 h-4 text-indigo-600" />
-                  <span>2. Sinkron Template Asli e-Rapor</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setERaporModalTab('import')}
+                    className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      eRaporModalTab === 'import'
+                        ? 'bg-white text-indigo-900 shadow-xs font-black'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Upload className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>2. Sinkron Template Asli e-Rapor</span>
+                  </button>
+                </div>
               </div>
+
+              <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4">
 
               {/* TAB 1: EXPORT EXCEL E-RAPOR */}
               {eRaporModalTab === 'export' && (
@@ -5327,6 +5333,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   </div>
                 </div>
               )}
+              </div>
             </motion.div>
           </div>
         )}

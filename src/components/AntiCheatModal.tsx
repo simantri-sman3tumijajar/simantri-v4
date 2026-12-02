@@ -140,17 +140,17 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
   // =========================================================================
   if (showBlockModal) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-md overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/95 backdrop-blur-md overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{ duration: 0.25 }}
-          className="bg-gradient-to-b from-rose-950 via-slate-900 to-slate-950 border-2 border-rose-600 rounded-3xl max-w-xl w-full p-6 sm:p-8 text-white shadow-2xl shadow-rose-950/60 relative overflow-hidden"
+          className="bg-gradient-to-b from-rose-950 via-slate-900 to-slate-950 border-2 border-rose-600 rounded-3xl max-w-xl w-full p-5 sm:p-8 text-white shadow-2xl shadow-rose-950/60 relative overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         >
           {/* Pulsing red badge */}
           <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-rose-600/15 rounded-full blur-3xl pointer-events-none" />
 
-          <div className="flex flex-col items-center text-center space-y-4">
+          <div className="flex flex-col items-center text-center space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             <div className="w-20 h-20 rounded-3xl bg-rose-600/25 border-2 border-rose-500 flex items-center justify-center shadow-lg shadow-rose-600/30 animate-bounce">
               <ShieldX className="w-10 h-10 text-rose-300" />
             </div>
@@ -217,15 +217,15 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
   // =========================================================================
   if (showLockModal) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/90 backdrop-blur-md overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="bg-white border-2 border-amber-400 rounded-3xl max-w-lg w-full overflow-hidden text-slate-900 shadow-2xl shadow-amber-950/50"
+          className="bg-white border-2 border-amber-400 rounded-3xl max-w-lg w-full overflow-hidden text-slate-900 shadow-2xl shadow-amber-950/50 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-rose-600 p-5 sm:p-6 text-white relative">
+          <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-rose-600 p-4 sm:p-6 text-white relative shrink-0">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center text-white shrink-0 shadow-lg animate-pulse">
@@ -252,7 +252,7 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="p-5 sm:p-6 space-y-4">
+          <div className="p-4 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {!isEnteringPin ? (
               // Initial State: Notification + Button to turn off siren & open PIN form
               <div className="space-y-4 text-center">
@@ -371,18 +371,18 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
     const remainingInCycle = isCycle2 ? 3 - warningData.cycleStrike : 3 - warningData.cycleStrike;
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className={`bg-white border-2 rounded-3xl max-w-md w-full overflow-hidden text-slate-900 shadow-2xl ${
+          className={`bg-white border-2 rounded-3xl max-w-md w-full overflow-hidden text-slate-900 shadow-2xl my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col ${
             isCycle2 ? 'border-rose-400 shadow-rose-950/40' : 'border-amber-300 shadow-amber-950/30'
           }`}
         >
           {/* Header Banner */}
           <div
-            className={`p-5 text-white ${
+            className={`p-4 sm:p-5 text-white shrink-0 ${
               isCycle2
                 ? 'bg-gradient-to-r from-rose-600 via-red-600 to-orange-600'
                 : 'bg-gradient-to-r from-amber-600 to-orange-600'
@@ -406,7 +406,7 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="p-5 space-y-3.5 text-xs">
+          <div className="p-4 sm:p-5 space-y-3.5 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
             <div
               className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
                 isCycle2

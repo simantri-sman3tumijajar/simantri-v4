@@ -1,5 +1,5 @@
 // Cloudflare Pages Functions: Edge & D1 Mobile Scanner Sync API (/api/mobile-sync/*)
-// Supports 12-hour reload-proof sessions over 4G/Hotspot/Wi-Fi with strict anti-cache headers.
+// Supports 12-hour reload-proof sessions over 4G/Hotspot/Wi-Fi with cross-isolate D1 signaling & atomic image queue.
 
 interface Env {
   DB?: any;
@@ -21,6 +21,7 @@ interface MobileSessionRecord {
 }
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const SIGNAL_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
 const API_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
@@ -29,11 +30,12 @@ const API_HEADERS: Record<string, string> = {
   'Expires': '0',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept, Cache-Control, Pragma, X-Requested-With',
 };
 
-// In-memory fallback map per Worker isolate when D1 is absent
+// In-memory fallback maps per Worker isolate when D1 is absent
 const memorySessions = new Map<string, MobileSessionRecord>();
+const memoryImages = new Map<string, Array<{ id: number; data: string }>>();
 const memorySignals = new Map<
   string,
   {
@@ -41,7 +43,8 @@ const memorySignals = new Map<
     items: Array<{ id: number; from: 'laptop' | 'mobile'; type: string; payload: any; createdAt: number }>;
   }
 >();
-let tableInitialized = false;
+let memoryImageSeq = 0;
+let tablesInitialized = false;
 
 function jsonResponse(payload: unknown, status: number = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -50,8 +53,9 @@ function jsonResponse(payload: unknown, status: number = 200): Response {
   });
 }
 
-async function ensureTable(db: any): Promise<void> {
-  if (!db || tableInitialized) return;
+async function ensureTables(db: any): Promise<boolean> {
+  if (!db) return false;
+  if (tablesInitialized) return true;
   try {
     await db
       .prepare(
@@ -71,43 +75,100 @@ async function ensureTable(db: any): Promise<void> {
         )`
       )
       .run();
-    tableInitialized = true;
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS mobile_scanner_signals (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          room_id TEXT NOT NULL,
+          sender TEXT NOT NULL,
+          type TEXT NOT NULL,
+          payload TEXT,
+          created_at INTEGER NOT NULL
+        )`
+      )
+      .run();
+
+    await db
+      .prepare('CREATE INDEX IF NOT EXISTS idx_mobile_signals_room_id ON mobile_scanner_signals (room_id, id)')
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS mobile_scanner_images (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          room_id TEXT NOT NULL,
+          image_data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`
+      )
+      .run();
+
+    await db
+      .prepare('CREATE INDEX IF NOT EXISTS idx_mobile_images_room_id ON mobile_scanner_images (room_id, id)')
+      .run();
+
+    tablesInitialized = true;
+    return true;
   } catch {
-    // Graceful fallback to memorySessions if D1 unavailable
+    return false;
   }
+}
+
+function createDefaultSession(roomId: string, now: number, guruId = '', examId = ''): MobileSessionRecord {
+  return {
+    room_id: roomId,
+    guru_id: guruId,
+    exam_id: examId,
+    status: 'waiting',
+    device_info: '',
+    disconnect_message: '',
+    pending_images: [],
+    total_images_received: 0,
+    created_at: now,
+    last_ping_laptop: now,
+    last_ping_mobile: 0,
+    expires_at: now + SESSION_TTL_MS,
+  };
+}
+
+function rowToSession(row: any, now: number): MobileSessionRecord {
+  let pending: string[] = [];
+  try {
+    const parsed = JSON.parse(row.pending_images || '[]');
+    if (Array.isArray(parsed)) pending = parsed;
+  } catch {
+    pending = [];
+  }
+  return {
+    room_id: String(row.room_id),
+    guru_id: String(row.guru_id || ''),
+    exam_id: String(row.exam_id || ''),
+    status: String(row.status || 'waiting'),
+    device_info: String(row.device_info || ''),
+    disconnect_message: String(row.disconnect_message || ''),
+    pending_images: pending,
+    total_images_received: Number(row.total_images_received) || 0,
+    created_at: Number(row.created_at) || now,
+    last_ping_laptop: Number(row.last_ping_laptop) || now,
+    last_ping_mobile: Number(row.last_ping_mobile) || 0,
+    expires_at: Number(row.expires_at) || now + SESSION_TTL_MS,
+  };
 }
 
 async function getSession(db: any, roomId: string): Promise<MobileSessionRecord | null> {
   const now = Date.now();
   if (db) {
     try {
-      await ensureTable(db);
+      await ensureTables(db);
       const row = await db
         .prepare('SELECT * FROM mobile_scanner_sessions WHERE room_id = ?')
         .bind(roomId)
         .first();
       if (row) {
-        let pending: string[] = [];
-        try {
-          const parsed = JSON.parse(row.pending_images || '[]');
-          if (Array.isArray(parsed)) pending = parsed;
-        } catch {
-          pending = [];
-        }
-        return {
-          room_id: String(row.room_id),
-          guru_id: String(row.guru_id || ''),
-          exam_id: String(row.exam_id || ''),
-          status: String(row.status || 'waiting'),
-          device_info: String(row.device_info || ''),
-          disconnect_message: String(row.disconnect_message || ''),
-          pending_images: pending,
-          total_images_received: Number(row.total_images_received) || 0,
-          created_at: Number(row.created_at) || now,
-          last_ping_laptop: Number(row.last_ping_laptop) || now,
-          last_ping_mobile: Number(row.last_ping_mobile) || 0,
-          expires_at: Number(row.expires_at) || now + SESSION_TTL_MS,
-        };
+        const rec = rowToSession(row, now);
+        memorySessions.set(roomId, rec);
+        return rec;
       }
     } catch {
       // Fallback to memorySessions below
@@ -116,28 +177,18 @@ async function getSession(db: any, roomId: string): Promise<MobileSessionRecord 
   return memorySessions.get(roomId) || null;
 }
 
-async function saveSession(db: any, record: MobileSessionRecord): Promise<void> {
+async function upsertInitialSession(db: any, record: MobileSessionRecord): Promise<void> {
   memorySessions.set(record.room_id, record);
   if (!db) return;
   try {
-    await ensureTable(db);
+    await ensureTables(db);
     await db
       .prepare(
         `INSERT INTO mobile_scanner_sessions (
           room_id, guru_id, exam_id, status, device_info, disconnect_message,
           pending_images, total_images_received, created_at, last_ping_laptop, last_ping_mobile, expires_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(room_id) DO UPDATE SET
-          guru_id = excluded.guru_id,
-          exam_id = excluded.exam_id,
-          status = excluded.status,
-          device_info = excluded.device_info,
-          disconnect_message = excluded.disconnect_message,
-          pending_images = excluded.pending_images,
-          total_images_received = excluded.total_images_received,
-          last_ping_laptop = excluded.last_ping_laptop,
-          last_ping_mobile = excluded.last_ping_mobile,
-          expires_at = excluded.expires_at`
+        ON CONFLICT(room_id) DO NOTHING`
       )
       .bind(
         record.room_id,
@@ -159,26 +210,43 @@ async function saveSession(db: any, record: MobileSessionRecord): Promise<void> 
   }
 }
 
-function createDefaultSession(roomId: string, now: number, guruId = '', examId = ''): MobileSessionRecord {
-  return {
-    room_id: roomId,
-    guru_id: guruId,
-    exam_id: examId,
-    status: 'waiting',
-    device_info: '',
-    disconnect_message: '',
-    pending_images: [],
-    total_images_received: 0,
-    created_at: now,
-    last_ping_laptop: now,
-    last_ping_mobile: 0,
-    expires_at: now + SESSION_TTL_MS,
-  };
+async function countPendingImages(db: any, roomId: string, legacyPendingCount: number): Promise<number> {
+  const memCount = (memoryImages.get(roomId) || []).length;
+  let d1Count = 0;
+  if (db) {
+    try {
+      await ensureTables(db);
+      const row = await db
+        .prepare('SELECT COUNT(*) AS cnt FROM mobile_scanner_images WHERE room_id = ?')
+        .bind(roomId)
+        .first();
+      d1Count = Number(row?.cnt) || 0;
+    } catch {
+      d1Count = 0;
+    }
+  }
+  return d1Count + memCount + legacyPendingCount;
+}
+
+function resolvePathSegments(request: Request, params: { path?: string[] | string }): string[] {
+  if (Array.isArray(params?.path) && params.path.length > 0) {
+    return params.path.filter(Boolean);
+  }
+  if (typeof params?.path === 'string' && params.path.trim().length > 0) {
+    return params.path.split('/').filter(Boolean);
+  }
+  try {
+    const pathname = new URL(request.url).pathname;
+    const stripped = pathname.replace(/^\/api\/mobile-sync\/?/, '');
+    return stripped ? stripped.split('/').filter(Boolean) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function onRequest(context: {
   request: Request;
-  params: { path?: string[] };
+  params: { path?: string[] | string };
   env: Env;
 }) {
   const { request, params, env } = context;
@@ -187,7 +255,7 @@ export async function onRequest(context: {
     return new Response(null, { status: 204, headers: API_HEADERS });
   }
 
-  const segments = params.path || [];
+  const segments = resolvePathSegments(request, params);
   const joined = segments.join('/');
   const now = Date.now();
   const db = env?.DB;
@@ -195,10 +263,20 @@ export async function onRequest(context: {
   let body: any = {};
   if (request.method === 'POST' || request.method === 'PUT') {
     try {
-      body = await request.json();
+      const rawText = await request.text();
+      body = rawText ? JSON.parse(rawText) : {};
     } catch {
       body = {};
     }
+  }
+
+  // 0. GET /api/mobile-sync/session/list (used by network latency probe)
+  if (joined === 'session/list' && request.method === 'GET') {
+    return jsonResponse({
+      success: true,
+      activeSessions: memorySessions.size,
+      timestamp: now,
+    });
   }
 
   // 1. POST /api/mobile-sync/session/init
@@ -211,20 +289,37 @@ export async function onRequest(context: {
     let session = await getSession(db, cleanId);
     if (!session) {
       session = createDefaultSession(cleanId, now, String(body?.guruId || ''), String(body?.examId || ''));
+      await upsertInitialSession(db, session);
     } else {
-      session.last_ping_laptop = now;
-      session.expires_at = now + SESSION_TTL_MS;
-      if (
+      const shouldResetToWaiting =
         session.status === 'disconnected-by-laptop' ||
         session.status === 'closed' ||
-        session.status === 'invalid'
-      ) {
+        session.status === 'invalid';
+      if (shouldResetToWaiting) {
         session.status = 'waiting';
         session.disconnect_message = '';
       }
-    }
+      session.last_ping_laptop = now;
+      session.expires_at = now + SESSION_TTL_MS;
+      memorySessions.set(cleanId, session);
 
-    await saveSession(db, session);
+      if (db) {
+        try {
+          await ensureTables(db);
+          await db
+            .prepare(
+              `UPDATE mobile_scanner_sessions
+               SET last_ping_laptop = ?,
+                   expires_at = ?,
+                   status = CASE WHEN status IN ('disconnected-by-laptop', 'closed', 'invalid') THEN 'waiting' ELSE status END,
+                   disconnect_message = CASE WHEN status IN ('disconnected-by-laptop', 'closed', 'invalid') THEN '' ELSE disconnect_message END
+               WHERE room_id = ?`
+            )
+            .bind(now, session.expires_at, cleanId)
+            .run();
+        } catch {}
+      }
+    }
 
     return jsonResponse({
       success: true,
@@ -242,21 +337,42 @@ export async function onRequest(context: {
       return jsonResponse({ success: false, message: 'Room ID tidak valid.' }, 400);
     }
 
+    const deviceInfo = body?.deviceInfo ? String(body.deviceInfo).slice(0, 320) : '';
     let session = await getSession(db, cleanId);
     if (!session) {
-      // Auto-hydrate reload-proof session room if room ID is valid
       session = createDefaultSession(cleanId, now);
+      session.status = 'connected';
+      session.last_ping_mobile = now;
+      session.device_info = deviceInfo;
+      await upsertInitialSession(db, session);
     }
 
     session.status = 'connected';
     session.last_ping_mobile = now;
     session.expires_at = now + SESSION_TTL_MS;
     session.disconnect_message = '';
-    if (body?.deviceInfo) {
-      session.device_info = String(body.deviceInfo);
+    if (deviceInfo) {
+      session.device_info = deviceInfo;
     }
+    memorySessions.set(cleanId, session);
 
-    await saveSession(db, session);
+    if (db) {
+      try {
+        await ensureTables(db);
+        await db
+          .prepare(
+            `UPDATE mobile_scanner_sessions
+             SET status = 'connected',
+                 disconnect_message = '',
+                 last_ping_mobile = ?,
+                 expires_at = ?,
+                 device_info = CASE WHEN ? != '' THEN ? ELSE device_info END
+             WHERE room_id = ?`
+          )
+          .bind(now, session.expires_at, deviceInfo, deviceInfo, cleanId)
+          .run();
+      } catch {}
+    }
 
     return jsonResponse({
       success: true,
@@ -268,17 +384,25 @@ export async function onRequest(context: {
 
   // 3. Routes matching session/:roomId/:action
   if (segments[0] === 'session' && segments.length >= 3) {
-    const cleanId = decodeURIComponent(segments[1] || '').trim();
+    let cleanId = '';
+    try {
+      cleanId = decodeURIComponent(segments[1] || '').trim();
+    } catch {
+      cleanId = String(segments[1] || '').trim();
+    }
     const action = segments[2];
 
     if (!cleanId) {
       return jsonResponse({ success: false, message: 'Room ID tidak valid.' }, 400);
     }
 
-    // 3a. GET /api/mobile-sync/session/:roomId/status
+    // 3a. GET /api/mobile-sync/session/:roomId/status (also supports ?action=join fallback for restrictive proxies)
     if (action === 'status' && request.method === 'GET') {
       const url = new URL(request.url);
       const isMobile = url.searchParams.get('client') === 'mobile';
+      const isExplicitJoin = url.searchParams.get('action') === 'join';
+      const qDeviceInfo = (url.searchParams.get('deviceInfo') || '').slice(0, 320);
+
       let session = await getSession(db, cleanId);
 
       if (!session) {
@@ -286,21 +410,83 @@ export async function onRequest(context: {
         if (isMobile) {
           session.status = 'connected';
           session.last_ping_mobile = now;
+          session.device_info = qDeviceInfo;
         }
-        await saveSession(db, session);
-      } else {
-        if (isMobile) {
-          session.last_ping_mobile = now;
-          if (session.status === 'waiting' || session.status === 'closed' || session.status === 'invalid') {
-            session.status = 'connected';
-            session.disconnect_message = '';
-          }
-        } else {
-          session.last_ping_laptop = now;
+        await upsertInitialSession(db, session);
+      } else if (isMobile) {
+        const shouldReactivate =
+          isExplicitJoin ||
+          session.status === 'waiting' ||
+          session.status === 'closed' ||
+          session.status === 'invalid';
+
+        if (shouldReactivate) {
+          session.status = 'connected';
+          session.disconnect_message = '';
         }
+        if (qDeviceInfo) {
+          session.device_info = qDeviceInfo;
+        }
+        session.last_ping_mobile = now;
         session.expires_at = now + SESSION_TTL_MS;
-        await saveSession(db, session);
+        memorySessions.set(cleanId, session);
+
+        if (db) {
+          try {
+            await ensureTables(db);
+            if (isExplicitJoin) {
+              await db
+                .prepare(
+                  `UPDATE mobile_scanner_sessions
+                   SET status = 'connected',
+                       disconnect_message = '',
+                       last_ping_mobile = ?,
+                       expires_at = ?,
+                       device_info = CASE WHEN ? != '' THEN ? ELSE device_info END
+                   WHERE room_id = ?`
+                )
+                .bind(now, session.expires_at, qDeviceInfo, qDeviceInfo, cleanId)
+                .run();
+            } else {
+              await db
+                .prepare(
+                  `UPDATE mobile_scanner_sessions
+                   SET last_ping_mobile = ?,
+                       expires_at = ?,
+                       status = CASE WHEN status IN ('waiting', 'closed', 'invalid') THEN 'connected' ELSE status END,
+                       disconnect_message = CASE WHEN status IN ('waiting', 'closed', 'invalid') THEN '' ELSE disconnect_message END
+                   WHERE room_id = ?`
+                )
+                .bind(now, session.expires_at, cleanId)
+                .run();
+            }
+          } catch {}
+        }
+      } else {
+        session.last_ping_laptop = now;
+        session.expires_at = now + SESSION_TTL_MS;
+        memorySessions.set(cleanId, session);
+
+        if (db) {
+          try {
+            await ensureTables(db);
+            await db
+              .prepare(
+                `UPDATE mobile_scanner_sessions
+                 SET last_ping_laptop = ?, expires_at = ?
+                 WHERE room_id = ?`
+              )
+              .bind(now, session.expires_at, cleanId)
+              .run();
+          } catch {}
+        }
       }
+
+      const pendingImagesCount = await countPendingImages(
+        db,
+        cleanId,
+        Array.isArray(session.pending_images) ? session.pending_images.length : 0
+      );
 
       return jsonResponse({
         success: true,
@@ -309,7 +495,7 @@ export async function onRequest(context: {
         hpConnected: session.status === 'connected',
         deviceInfo: session.device_info || '',
         disconnectMessage: session.disconnect_message || '',
-        pendingImagesCount: session.pending_images.length,
+        pendingImagesCount,
         totalImagesReceived: session.total_images_received,
         expiresAt: session.expires_at,
       });
@@ -320,6 +506,9 @@ export async function onRequest(context: {
       let session = await getSession(db, cleanId);
       if (!session) {
         session = createDefaultSession(cleanId, now);
+        session.status = 'connected';
+        session.last_ping_mobile = now;
+        await upsertInitialSession(db, session);
       }
 
       if (session.status === 'disconnected-by-laptop') {
@@ -340,15 +529,53 @@ export async function onRequest(context: {
         ? [rawImages]
         : [];
 
+      let insertedToD1 = false;
+      if (db && imageList.length > 0) {
+        try {
+          await ensureTables(db);
+          for (const imgData of imageList) {
+            await db
+              .prepare('INSERT INTO mobile_scanner_images (room_id, image_data, created_at) VALUES (?, ?, ?)')
+              .bind(cleanId, imgData, now)
+              .run();
+          }
+          insertedToD1 = true;
+        } catch {
+          insertedToD1 = false;
+        }
+      }
+
+      if (!insertedToD1 && imageList.length > 0) {
+        const list = memoryImages.get(cleanId) || [];
+        for (const imgData of imageList) {
+          memoryImageSeq += 1;
+          list.push({ id: memoryImageSeq, data: imgData });
+        }
+        memoryImages.set(cleanId, list);
+      }
+
       session.status = 'connected';
       session.last_ping_mobile = now;
       session.expires_at = now + SESSION_TTL_MS;
-      if (imageList.length > 0) {
-        session.pending_images.push(...imageList);
-        session.total_images_received += imageList.length;
-      }
+      session.total_images_received += imageList.length;
+      memorySessions.set(cleanId, session);
 
-      await saveSession(db, session);
+      if (db) {
+        try {
+          await db
+            .prepare(
+              `UPDATE mobile_scanner_sessions
+               SET status = 'connected',
+                   disconnect_message = '',
+                   last_ping_mobile = ?,
+                   expires_at = ?,
+                   total_images_received = total_images_received + ?
+               WHERE room_id = ?`
+            )
+            .bind(now, session.expires_at, imageList.length, cleanId)
+            .run();
+        } catch {}
+      }
 
       return jsonResponse({
         success: true,
@@ -360,15 +587,66 @@ export async function onRequest(context: {
 
     // 3c. GET /api/mobile-sync/session/:roomId/poll-images
     if (action === 'poll-images' && request.method === 'GET') {
-      const session = await getSession(db, cleanId);
-      if (!session || session.pending_images.length === 0) {
-        return jsonResponse({ success: true, images: [] });
+      const retrieved: string[] = [];
+
+      // Drain D1 atomic image queue first
+      if (db) {
+        try {
+          await ensureTables(db);
+          const rowsResult = await db
+            .prepare('SELECT id, image_data FROM mobile_scanner_images WHERE room_id = ? ORDER BY id ASC LIMIT 30')
+            .bind(cleanId)
+            .all();
+          const rows = Array.isArray(rowsResult?.results) ? rowsResult.results : [];
+          if (rows.length > 0) {
+            let maxId = 0;
+            for (const row of rows) {
+              if (row.image_data) retrieved.push(String(row.image_data));
+              const rowId = Number(row.id) || 0;
+              if (rowId > maxId) maxId = rowId;
+            }
+            if (maxId > 0) {
+              await db
+                .prepare('DELETE FROM mobile_scanner_images WHERE room_id = ? AND id <= ?')
+                .bind(cleanId, maxId)
+                .run();
+            }
+          }
+        } catch {}
       }
 
-      const retrieved = [...session.pending_images];
-      session.pending_images = [];
-      session.last_ping_laptop = now;
-      await saveSession(db, session);
+      // Drain any isolate memory images fallback
+      const memList = memoryImages.get(cleanId);
+      if (memList && memList.length > 0) {
+        for (const item of memList) {
+          retrieved.push(item.data);
+        }
+        memoryImages.delete(cleanId);
+      }
+
+      // Also drain any legacy JSON pending_images column
+      const session = await getSession(db, cleanId);
+      if (session && Array.isArray(session.pending_images) && session.pending_images.length > 0) {
+        retrieved.push(...session.pending_images);
+        session.pending_images = [];
+        session.last_ping_laptop = now;
+        memorySessions.set(cleanId, session);
+        if (db) {
+          try {
+            await db
+              .prepare("UPDATE mobile_scanner_sessions SET pending_images = '[]', last_ping_laptop = ? WHERE room_id = ?")
+              .bind(now, cleanId)
+              .run();
+          } catch {}
+        }
+      } else if (db && retrieved.length > 0) {
+        try {
+          await db
+            .prepare('UPDATE mobile_scanner_sessions SET last_ping_laptop = ? WHERE room_id = ?')
+            .bind(now, cleanId)
+            .run();
+        } catch {}
+      }
 
       return jsonResponse({
         success: true,
@@ -378,20 +656,40 @@ export async function onRequest(context: {
 
     // 3d. POST /api/mobile-sync/session/:roomId/disconnect
     if (action === 'disconnect' && request.method === 'POST') {
-      let session = await getSession(db, cleanId);
-      if (!session) {
-        session = createDefaultSession(cleanId, now);
-      }
-
-      session.status = body?.by === 'mobile' ? 'disconnected-by-mobile' : 'disconnected-by-laptop';
-      session.disconnect_message =
+      const nextStatus = body?.by === 'mobile' ? 'disconnected-by-mobile' : 'disconnected-by-laptop';
+      const reasonMsg =
         body?.message ||
         (body?.by === 'mobile'
           ? 'Koneksi ke Laptop telah diputuskan langsung oleh pengguna HP.'
           : 'Koneksi ke perangkat HP Android / Tablet telah diputuskan oleh Guru dari Laptop/PC.');
+
+      let session = await getSession(db, cleanId);
+      if (!session) {
+        session = createDefaultSession(cleanId, now);
+        session.status = nextStatus;
+        session.disconnect_message = reasonMsg;
+        await upsertInitialSession(db, session);
+      }
+
+      session.status = nextStatus;
+      session.disconnect_message = reasonMsg;
       session.last_ping_mobile = now;
       session.last_ping_laptop = now;
-      await saveSession(db, session);
+      memorySessions.set(cleanId, session);
+
+      if (db) {
+        try {
+          await ensureTables(db);
+          await db
+            .prepare(
+              `UPDATE mobile_scanner_sessions
+               SET status = ?, disconnect_message = ?, last_ping_mobile = ?, last_ping_laptop = ?
+               WHERE room_id = ?`
+            )
+            .bind(nextStatus, reasonMsg, now, now, cleanId)
+            .run();
+        } catch {}
+      }
 
       return jsonResponse({
         success: true,
@@ -401,14 +699,27 @@ export async function onRequest(context: {
 
     // 3e. POST /api/mobile-sync/session/:roomId/close
     if (action === 'close' && request.method === 'POST') {
-      // Only close session if explicitly requested by the teacher (never on passive page reload)
       if (body?.explicit === true) {
+        const msg = body?.message || 'Sesi Koreksi Massal ditutup oleh Guru.';
         const session = await getSession(db, cleanId);
         if (session) {
           session.status = 'closed';
-          session.disconnect_message = body?.message || 'Sesi Koreksi Massal ditutup oleh Guru.';
+          session.disconnect_message = msg;
           session.last_ping_laptop = now;
-          await saveSession(db, session);
+          memorySessions.set(cleanId, session);
+        }
+        if (db) {
+          try {
+            await ensureTables(db);
+            await db
+              .prepare(
+                `UPDATE mobile_scanner_sessions
+                 SET status = 'closed', disconnect_message = ?, last_ping_laptop = ?
+                 WHERE room_id = ?`
+              )
+              .bind(msg, now, cleanId)
+              .run();
+          } catch {}
         }
       }
       return jsonResponse({
@@ -417,26 +728,60 @@ export async function onRequest(context: {
       });
     }
 
-    // 3f. POST /api/mobile-sync/session/:roomId/signal
+    // 3f. POST /api/mobile-sync/session/:roomId/signal (Cross-isolate persisted in D1)
     if (action === 'signal' && request.method === 'POST') {
       const from = body?.from;
-      const type = body?.type;
+      const type = String(body?.type || '');
       if ((from !== 'laptop' && from !== 'mobile') || !type) {
         return jsonResponse({ success: false, message: 'Parameter sinyal WebRTC tidak valid.' }, 400);
       }
+
+      const serializedPayload = JSON.stringify(body?.payload ?? null);
+
+      if (db) {
+        try {
+          const ok = await ensureTables(db);
+          if (ok) {
+            if (type === 'offer') {
+              await db
+                .prepare("DELETE FROM mobile_scanner_signals WHERE room_id = ? AND created_at < ?")
+                .bind(cleanId, now - 10_000)
+                .run();
+            } else {
+              await db
+                .prepare('DELETE FROM mobile_scanner_signals WHERE room_id = ? AND created_at < ?')
+                .bind(cleanId, now - SIGNAL_TTL_MS)
+                .run();
+            }
+
+            const insertRes = await db
+              .prepare(
+                'INSERT INTO mobile_scanner_signals (room_id, sender, type, payload, created_at) VALUES (?, ?, ?, ?, ?)'
+              )
+              .bind(cleanId, from, type, serializedPayload, now)
+              .run();
+
+            const insertedId = Number(insertRes?.meta?.last_row_id) || 0;
+            return jsonResponse({ success: true, id: insertedId });
+          }
+        } catch {
+          // Fall through to memorySignals
+        }
+      }
+
       let bucket = memorySignals.get(cleanId);
       if (!bucket) {
         bucket = { seq: 0, items: [] };
         memorySignals.set(cleanId, bucket);
       }
       if (type === 'offer') {
-        bucket.items = bucket.items.filter((s) => now - s.createdAt < 15000 && s.type !== 'offer' && s.type !== 'answer' && s.type !== 'ice');
+        bucket.items = bucket.items.filter((s) => now - s.createdAt < 10_000 && s.type !== 'offer' && s.type !== 'answer' && s.type !== 'ice');
       }
       bucket.seq += 1;
       bucket.items.push({
         id: bucket.seq,
         from,
-        type: String(type),
+        type,
         payload: body?.payload,
         createdAt: now,
       });
@@ -446,19 +791,64 @@ export async function onRequest(context: {
       return jsonResponse({ success: true, id: bucket.seq });
     }
 
-    // 3g. GET /api/mobile-sync/session/:roomId/signals
+    // 3g. GET /api/mobile-sync/session/:roomId/signals (Cross-isolate persisted in D1)
     if (action === 'signals' && request.method === 'GET') {
       const url = new URL(request.url);
       const target = url.searchParams.get('for') === 'mobile' ? 'mobile' : 'laptop';
       const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+
+      if (db) {
+        try {
+          const ok = await ensureTables(db);
+          if (ok) {
+            const maxRow = await db
+              .prepare('SELECT COALESCE(MAX(id), 0) AS max_id FROM mobile_scanner_signals WHERE room_id = ?')
+              .bind(cleanId)
+              .first();
+            const maxId = Number(maxRow?.max_id) || 0;
+            const effectiveSince = maxId > 0 && maxId < since ? 0 : since;
+
+            const rowsRes = await db
+              .prepare(
+                'SELECT id, sender, type, payload, created_at FROM mobile_scanner_signals WHERE room_id = ? AND sender != ? AND id > ? AND created_at >= ? ORDER BY id ASC LIMIT 80'
+              )
+              .bind(cleanId, target, effectiveSince, now - SIGNAL_TTL_MS)
+              .all();
+
+            const rows = Array.isArray(rowsRes?.results) ? rowsRes.results : [];
+            const matching = rows.map((r: any) => {
+              let parsedPayload: any = null;
+              try {
+                parsedPayload = r.payload ? JSON.parse(String(r.payload)) : null;
+              } catch {
+                parsedPayload = null;
+              }
+              return {
+                id: Number(r.id) || 0,
+                from: r.sender === 'mobile' ? 'mobile' : 'laptop',
+                type: String(r.type || ''),
+                payload: parsedPayload,
+                createdAt: Number(r.created_at) || now,
+              };
+            });
+            const lastId = matching.length > 0 ? matching[matching.length - 1].id : effectiveSince;
+            return jsonResponse({ success: true, signals: matching, lastId, maxId });
+          }
+        } catch {
+          // Fall through to memorySignals
+        }
+      }
+
       const bucket = memorySignals.get(cleanId);
       if (!bucket) {
-        return jsonResponse({ success: true, signals: [], lastId: since });
+        return jsonResponse({ success: true, signals: [], lastId: 0, maxId: 0 });
       }
-      bucket.items = bucket.items.filter((s) => now - s.createdAt < 120_000);
-      const matching = bucket.items.filter((s) => s.from !== target && s.id > since);
-      const lastId = matching.length > 0 ? matching[matching.length - 1].id : since;
-      return jsonResponse({ success: true, signals: matching, lastId });
+      bucket.items = bucket.items.filter((s) => now - s.createdAt < SIGNAL_TTL_MS);
+      const maxId = bucket.seq || 0;
+      const effectiveSince = maxId > 0 && maxId < since ? 0 : since;
+      const matching = bucket.items.filter((s) => s.from !== target && s.id > effectiveSince);
+      const lastId = matching.length > 0 ? matching[matching.length - 1].id : effectiveSince;
+      return jsonResponse({ success: true, signals: matching, lastId, maxId });
     }
   }
 

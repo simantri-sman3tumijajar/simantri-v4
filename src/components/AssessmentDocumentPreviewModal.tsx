@@ -73,7 +73,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
   return (
     <div 
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-8 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
+      className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 md:p-8 bg-slate-950/80 backdrop-blur-xs overflow-y-auto overscroll-contain cursor-pointer"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}

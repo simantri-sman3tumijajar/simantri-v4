@@ -150,7 +150,7 @@ export const CrossDeviceUploadModal: React.FC<CrossDeviceUploadModalProps> = ({
     if (mobileUploadUrl) return buildQrSvgDataUrl(mobileUploadUrl);
     if (peerId && typeof window !== 'undefined') {
       const modeParam = isLjkMode ? '&scanMode=ljk' : '';
-      const fallbackUrl = `${window.location.origin}${window.location.pathname}?mode=scanner&sessionId=${encodeURIComponent(peerId)}${modeParam}`;
+      const fallbackUrl = `${window.location.origin}/?mode=scanner&sessionId=${encodeURIComponent(peerId)}${modeParam}`;
       return buildQrSvgDataUrl(fallbackUrl);
     }
     return '';
@@ -183,7 +183,7 @@ export const CrossDeviceUploadModal: React.FC<CrossDeviceUploadModalProps> = ({
     const targetUrl =
       mobileUploadUrl ||
       (peerId && typeof window !== 'undefined'
-        ? `${window.location.origin}${window.location.pathname}?mode=scanner&sessionId=${encodeURIComponent(peerId)}${modeParam}`
+        ? `${window.location.origin}/?mode=scanner&sessionId=${encodeURIComponent(peerId)}${modeParam}`
         : '');
     if (!targetUrl) return;
     try {
@@ -237,7 +237,7 @@ export const CrossDeviceUploadModal: React.FC<CrossDeviceUploadModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+      className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain cursor-pointer"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}

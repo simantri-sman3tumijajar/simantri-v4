@@ -862,12 +862,12 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
   )}
       <AnimatePresence>
         {activeStudentDetail && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-[9999] flex justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-2rem)] flex flex-col"
+              className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col"
             >
               <div className="p-5 pb-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50">
                 <div className="flex items-center gap-3">
@@ -891,7 +891,7 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 </button>
               </div>
 
-              <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-xs">
+              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0 text-xs">
                 {/* Metric Summary */}
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-center">
@@ -943,7 +943,7 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 </div>
               </div>
 
-              <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5">
                   {activeStudentDetail.isLocked && (
                     <button
@@ -987,12 +987,12 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
       {/* MODAL KIRIM PERINGATAN KE LAYAR SISWA */}
       <AnimatePresence>
         {warningTarget && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-[9999] flex justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 p-6 space-y-4 my-auto"
+              className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 p-5 sm:p-6 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain"
             >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 flex items-center justify-center shrink-0">

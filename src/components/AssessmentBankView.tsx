@@ -651,7 +651,7 @@ export const AssessmentBankView: React.FC = () => {
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {deleteConfirmId && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}

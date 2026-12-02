@@ -1136,12 +1136,12 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
           ========================================================================= */}
       <AnimatePresence>
         {selectedStudentForAction && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto"
+              className="bg-slate-900 rounded-3xl max-w-md w-full p-5 sm:p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto overscroll-contain"
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
                 <div className="flex items-center gap-2.5">
@@ -1292,14 +1292,14 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
           ========================================================================= */}
       <AnimatePresence>
         {isBapModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-slate-900 rounded-3xl max-w-xl w-full p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto max-h-[90vh] overflow-y-auto"
+              className="bg-slate-900 rounded-3xl max-w-xl w-full p-5 sm:p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white">
                     <FileText className="w-5 h-5" />
@@ -1320,7 +1320,7 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                 </button>
               </div>
 
-              <form onSubmit={handleSaveBAP} className="space-y-4 text-xs">
+              <form onSubmit={handleSaveBAP} className="space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
                 <div className="grid grid-cols-2 gap-3 bg-slate-950 p-3 rounded-2xl border border-slate-800">
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase">Pengawas Ujian:</span>
@@ -1405,12 +1405,12 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
           ========================================================================= */}
       <AnimatePresence>
         {isAttendanceModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-slate-900 rounded-3xl max-w-2xl w-full p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto max-h-[90vh] overflow-y-auto flex flex-col"
+              className="bg-slate-900 rounded-3xl max-w-2xl w-full p-5 sm:p-6 border border-slate-700 shadow-2xl text-slate-100 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-hidden flex flex-col"
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 shrink-0">
                 <div className="flex items-center gap-2.5">
@@ -1433,7 +1433,7 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                 </button>
               </div>
 
-              <div className="space-y-2 flex-1 overflow-y-auto max-h-[50vh] pr-1">
+              <div className="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
                 {mappedParticipants.map(({ student, category }, idx) => {
                   const currentStatus = attendanceRecords[student.id] || (category === 'UNLOGGED' ? 'Tidak Hadir' : 'Hadir');
 

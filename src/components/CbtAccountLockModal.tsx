@@ -46,17 +46,17 @@ export const CbtAccountLockModal: React.FC<CbtAccountLockModalProps> = ({
     <AnimatePresence>
       <div 
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
+        className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           onClick={(e) => e.stopPropagation()}
-          className="bg-white rounded-3xl shadow-2xl border-2 border-amber-300 max-w-lg w-full overflow-hidden my-auto text-slate-800 cursor-default"
+          className="bg-white rounded-3xl shadow-2xl border-2 border-amber-300 max-w-lg w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto text-slate-800 cursor-default"
         >
           {/* Header Banner */}
-          <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-orange-600 p-5 text-white relative overflow-hidden">
+          <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-orange-600 p-4 sm:p-5 text-white relative overflow-hidden shrink-0">
             <div className="absolute right-0 top-0 w-48 h-48 bg-white/10 rounded-full blur-2xl pointer-events-none" />
             <div className="relative z-10 flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -85,7 +85,7 @@ export const CbtAccountLockModal: React.FC<CbtAccountLockModalProps> = ({
           </div>
 
           {/* Body Content */}
-          <div className="p-5 sm:p-6 space-y-4 text-xs">
+          <div className="p-5 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {/* Highlight Alert Box */}
             <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-2 shadow-xs">
               <div className="flex items-center gap-2 font-black text-amber-900 text-xs sm:text-sm">
@@ -156,7 +156,7 @@ export const CbtAccountLockModal: React.FC<CbtAccountLockModalProps> = ({
           </div>
 
           {/* Footer Actions */}
-          <div className="bg-slate-50 px-5 sm:px-6 py-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5">
+          <div className="bg-slate-50 px-5 sm:px-6 py-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}

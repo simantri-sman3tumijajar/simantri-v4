@@ -1753,12 +1753,12 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
       {/* MODAL PEMBERITAHUAN REKAP NILAI TERKUNCI */}
       <AnimatePresence>
         {isRekapNilaiLockedModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
+          <div className="fixed inset-0 z-[100] flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border-2 border-indigo-300 text-slate-800 space-y-4 my-auto max-h-[85vh] sm:max-h-[90vh] flex flex-col shrink-0 overflow-y-auto"
+              className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border-2 border-indigo-300 text-slate-800 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col shrink-0 overflow-y-auto overscroll-contain"
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-3">
@@ -1823,12 +1823,12 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
       {/* MODAL PEMBERITAHUAN FORMATIF TERKUNCI (UNTUK OPERATOR, GURU, KEPSEK) */}
       <AnimatePresence>
         {isFormatifLockedModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
+          <div className="fixed inset-0 z-[100] flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border-2 border-amber-300 text-slate-800 space-y-4 my-auto max-h-[85vh] sm:max-h-[90vh] flex flex-col shrink-0 overflow-y-auto"
+              className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border-2 border-amber-300 text-slate-800 space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col shrink-0 overflow-y-auto overscroll-contain"
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-3">

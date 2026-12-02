@@ -29,7 +29,7 @@ export const ChangeModuleConfirmModal: React.FC<ChangeModuleConfirmModalProps> =
     <AnimatePresence>
       <div 
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+        className="fixed inset-0 z-50 flex justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain cursor-pointer"
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}

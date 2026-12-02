@@ -630,13 +630,13 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
       {/* MODAL PEMBERITAHUAN TAHAP PENGEMBANGAN SISTEM PORTAL SISWA */}
       <AnimatePresence>
         {isDevModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
               transition={{ duration: 0.25 }}
-              className="bg-white rounded-3xl shadow-2xl border-2 border-amber-200/90 w-full max-w-3xl overflow-hidden relative my-auto max-h-[90vh] flex flex-col"
+              className="bg-white rounded-3xl shadow-2xl border-2 border-amber-200/90 w-full max-w-3xl overflow-hidden relative my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
             >
               {/* Top Accent Strip */}
               <div className="h-2.5 bg-gradient-to-r from-amber-400 via-orange-500 to-amber-600 shrink-0" />
@@ -674,7 +674,7 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
               </div>
 
               {/* Modal Scrollable Body */}
-              <div className="p-5 sm:p-6 overflow-y-auto space-y-5 text-slate-700 text-xs sm:text-sm leading-relaxed">
+              <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 text-slate-700 text-xs sm:text-sm leading-relaxed">
                 {/* Official Statement Banner */}
                 <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 space-y-3">
                   <div className="flex items-center gap-2 font-black text-amber-900 text-xs sm:text-sm">

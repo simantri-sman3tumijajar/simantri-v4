@@ -728,8 +728,8 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
 
       {/* Auto-Freeze Overlay when Face Missing > 3s */}
       {isExamFrozen && (
-        <div className="fixed inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-6">
-          <div className="max-w-sm w-full bg-slate-900 border-2 border-red-500 rounded-2xl p-5 text-center text-white space-y-3 shadow-2xl">
+        <div className="fixed inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex justify-center p-4 sm:p-6 overflow-y-auto">
+          <div className="max-w-sm w-full bg-slate-900 border-2 border-red-500 rounded-2xl p-5 text-center text-white space-y-3 shadow-2xl my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
             <div className="w-12 h-12 rounded-xl bg-red-500/20 text-red-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6 animate-pulse" />
             </div>
@@ -974,9 +974,9 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-6 select-none"
+            className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex justify-center p-4 sm:p-6 select-none overflow-y-auto"
           >
-            <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center space-y-5 text-white shadow-2xl">
+            <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 text-center space-y-5 text-white shadow-2xl my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
               <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-red-500/10 border border-red-500/30 text-red-400">
                 <Lock className="w-8 h-8 animate-pulse" />
               </div>
@@ -1038,9 +1038,9 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm flex justify-end"
+            className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm flex justify-end overflow-hidden"
           >
-            <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col p-4 space-y-4">
+            <div className="w-full max-w-md bg-white h-dvh max-h-dvh shadow-2xl flex flex-col p-4 space-y-4 overflow-hidden">
               <div className="flex items-center justify-between pb-3 border-b">
                 <div className="flex items-center gap-2">
                   <Activity className="w-4 h-4 text-indigo-600" />
@@ -1071,7 +1071,7 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
                 </p>
               </div>
 
-              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto space-y-2 pr-1">
                 {violationLogs.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-8">
                     Belum ada insiden pelanggaran tercatat.

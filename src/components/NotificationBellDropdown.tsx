@@ -232,10 +232,10 @@ export const NotificationBellDropdown: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="absolute right-0 mt-2.5 w-[360px] sm:w-[420px] max-w-[calc(100vw-1.5rem)] bg-white rounded-3xl shadow-2xl border border-slate-200/90 z-50 overflow-hidden flex flex-col max-h-[85vh]"
+            className="absolute right-0 mt-2.5 w-[360px] sm:w-[420px] max-w-[calc(100vw-1.5rem)] bg-white rounded-3xl shadow-2xl border border-slate-200/90 z-50 overflow-hidden flex flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[85dvh]"
           >
             {/* Header Dropdown */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40">
+            <div className="p-4 sm:p-5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40 shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
@@ -311,7 +311,7 @@ export const NotificationBellDropdown: React.FC = () => {
             </div>
 
             {/* List Notifikasi */}
-            <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
+            <div className="overflow-y-auto flex-1 min-h-0 overscroll-contain divide-y divide-slate-100">
               {displayedNotifications.length === 0 ? (
                 <div className="p-8 text-center flex flex-col items-center justify-center space-y-2">
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
@@ -405,7 +405,7 @@ export const NotificationBellDropdown: React.FC = () => {
             </div>
 
             {/* Footer Dropdown */}
-            <div className="p-3 bg-slate-50 border-t border-slate-100 text-center">
+            <div className="p-3 bg-slate-50 border-t border-slate-100 text-center shrink-0">
               <span className="text-[10.5px] text-slate-400 font-medium">
                 Sistem Notifikasi Resmi SMANTRI &bull; Selektif &amp; Anti-Spam
               </span>

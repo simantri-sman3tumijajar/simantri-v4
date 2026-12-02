@@ -96,9 +96,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Success Toast */}
       {isSuccessToast && (
-        <div className="fixed bottom-5 right-5 z-50 p-4 rounded-2xl bg-emerald-900 text-white shadow-2xl border border-emerald-500/40 flex items-center gap-3 animate-bounce">
+        <div className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 p-4 rounded-2xl bg-emerald-900 text-white shadow-2xl border border-emerald-500/40 flex items-center gap-3 animate-bounce">
           <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-          <div>
+          <div className="min-w-0">
             <h5 className="text-xs font-black">Aplikasi SiMantri Berhasil Terpasang!</h5>
             <p className="text-[11px] text-emerald-200">Aplikasi kini tersedia di Menu Start & Desktop PC Anda.</p>
           </div>
@@ -107,8 +107,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Chrome PC & Mobile Installation Guide Modal */}
       {showGuideModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl text-slate-100 overflow-hidden my-auto max-h-[85vh] sm:max-h-[90vh] flex flex-col shrink-0">
+        <div className="fixed inset-0 z-[100] flex justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fadeIn">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl text-slate-100 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col shrink-0">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
@@ -130,7 +130,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
             {/* Modal Content */}
-            <div className="p-5 sm:p-6 space-y-4 sm:space-y-5 text-xs text-slate-300 overflow-y-auto flex-1">
+            <div className="p-5 sm:p-6 space-y-4 sm:space-y-5 text-xs text-slate-300 overflow-y-auto flex-1 min-h-0 overscroll-contain">
               {/* Step 1: Chrome Desktop */}
               <div className="p-4 rounded-2xl bg-slate-800/80 border border-slate-700/80 space-y-2">
                 <div className="flex items-center gap-2 text-sky-300 font-black">

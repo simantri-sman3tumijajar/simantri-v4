@@ -34,6 +34,8 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
 ];
 
 interface PersistedScannerSession {
@@ -121,10 +123,19 @@ function writePersistedSession(session: PersistedScannerSession): void {
   }
 }
 
+function clearPersistedSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function fetchJsonSafe(
   url: string,
   options: RequestInit = {},
-  timeoutMs: number = 6000
+  timeoutMs: number = 9000
 ): Promise<{ ok: boolean; status: number; data: any }> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -133,8 +144,15 @@ async function fetchJsonSafe(
       ...options,
       signal: controller ? controller.signal : undefined,
     });
-    const ct = res.headers.get('content-type') || '';
-    const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    const rawText = await res.text().catch(() => '');
+    let data: any = null;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
     return { ok: res.ok, status: res.status, data };
   } catch {
     return { ok: false, status: 0, data: null };
@@ -276,9 +294,9 @@ class WebRtcSessionManager {
 
   private refreshQrSync(roomId: string): void {
     if (typeof window === 'undefined' || !roomId) return;
-    const basePath = `${window.location.origin}${window.location.pathname}`;
+    // Always anchor QR scanner URL at origin root (/) so QR matrix stays minimal & bypasses staff route paths
+    const basePath = `${window.location.origin}/`;
     const modeParam = this.scanMode === 'ljk' ? '&scanMode=ljk' : '';
-    // Keep URL short & clean so QR matrix stays low-density and scans instantly from any phone camera
     const url = `${basePath}?mode=scanner&sessionId=${encodeURIComponent(roomId)}${modeParam}`;
     this.mobileUploadUrl = url;
     this.qrCodeUrl = buildQrSvgDataUrl(url);
@@ -409,8 +427,10 @@ class WebRtcSessionManager {
     }
   }
 
-  private closeRtcPeer() {
-    this.pendingRemoteIce = [];
+  private closeRtcPeer(preservePendingIce: boolean = false) {
+    if (!preservePendingIce) {
+      this.pendingRemoteIce = [];
+    }
     this.chunkBuffers.clear();
     if (this.dc) {
       try {
@@ -642,7 +662,7 @@ class WebRtcSessionManager {
 
   private async handleRemoteOffer(roomId: string, sdpOffer: RTCSessionDescriptionInit) {
     if (typeof RTCPeerConnection === 'undefined') return;
-    this.closeRtcPeer();
+    this.closeRtcPeer(true);
 
     try {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -729,10 +749,14 @@ class WebRtcSessionManager {
     const res = await fetchJsonSafe(
       `/api/mobile-sync/session/${encodeURIComponent(roomId)}/signals?for=laptop&since=${this.lastSignalId}&_t=${Date.now()}`,
       { cache: 'no-store' },
-      5000
+      7000
     );
 
     if (!res.ok || !res.data?.success || !Array.isArray(res.data.signals)) return;
+    const maxId = Number(res.data.maxId);
+    if (!Number.isNaN(maxId) && maxId > 0 && maxId < this.lastSignalId) {
+      this.lastSignalId = 0;
+    }
     if (Number(res.data.lastId) > this.lastSignalId) {
       this.lastSignalId = Number(res.data.lastId);
     }
@@ -884,6 +908,15 @@ class WebRtcSessionManager {
    */
   public async initSession(forceNew: boolean = false): Promise<void> {
     if (!forceNew && this.peerId && this.qrCodeUrl) {
+      // Clear any previous disconnect lock when modal is opened/re-initialized
+      this.isExplicitlyDisconnectedByLaptop = false;
+      this.hasNotifiedMobileDisconnect = false;
+      this.refreshQrSync(this.peerId);
+      fetchJsonSafe('/api/mobile-sync/session/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: this.peerId }),
+      }).catch(() => {});
       if (!this.relayPollTimer) this.startRelayPolling(this.peerId);
       if (!this.signalPollTimer) this.startSignalPolling(this.peerId);
       if (!this.localBatchUnsub || !this.localSessionUnsub) this.attachLocalBusSync(this.peerId);
@@ -974,6 +1007,7 @@ class WebRtcSessionManager {
   }
 
   public disconnectMobile(): void {
+    const oldRoomId = this.peerId;
     this.isExplicitlyDisconnectedByLaptop = true;
     const reasonMsg = 'Koneksi ke perangkat HP Android / Tablet telah diputuskan oleh Guru dari Laptop/PC.';
 
@@ -990,9 +1024,10 @@ class WebRtcSessionManager {
     }, 150);
 
     this.resetTransportFlags();
+    clearPersistedSession();
 
-    if (this.peerId) {
-      fetch(`/api/mobile-sync/session/${encodeURIComponent(this.peerId)}/disconnect`, {
+    if (oldRoomId) {
+      fetch(`/api/mobile-sync/session/${encodeURIComponent(oldRoomId)}/disconnect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: reasonMsg }),
@@ -1000,7 +1035,7 @@ class WebRtcSessionManager {
 
       upsertStoreRecord(
         'mobile_scanner_sessions',
-        this.peerId,
+        oldRoomId,
         {
           status: 'disconnected-by-laptop',
           disconnectMessage: reasonMsg,
@@ -1017,6 +1052,13 @@ class WebRtcSessionManager {
         l.onMobileDisconnect('Diputuskan oleh Laptop');
       }
     });
+
+    // After flushing disconnect to the old phone, rotate to a crisp new roomId so next scan never hits stale state
+    setTimeout(() => {
+      if (this.peerId === oldRoomId) {
+        this.initSession(true);
+      }
+    }, 350);
   }
 
   public clearHistory(): void {

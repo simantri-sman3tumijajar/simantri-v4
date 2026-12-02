@@ -1881,7 +1881,7 @@ export const StudentGradesRosterView: React.FC = () => {
         {isPreviewOpen && (
           <div 
             onClick={() => setIsPreviewOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xs overflow-y-auto overscroll-contain cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -1915,7 +1915,7 @@ export const StudentGradesRosterView: React.FC = () => {
               </div>
 
               {/* Document Sheet Simulation (Landscape Sheet) */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 font-tnr">
+              <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-4 sm:p-8 bg-slate-100 font-tnr">
                 <div className="w-full bg-white p-6 sm:p-10 rounded-2xl shadow-xl border border-slate-300 space-y-4">
                   {/* Kop Surat Header Simulation across Full Landscape Width */}
                   <div className="w-full">
@@ -2095,7 +2095,7 @@ export const StudentGradesRosterView: React.FC = () => {
               setSelectedStudentForGrades(null);
               setEditingAssessmentId(null);
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -2131,7 +2131,7 @@ export const StudentGradesRosterView: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-5 space-y-4">
                 <div className="bg-indigo-50/50 border border-indigo-100/80 rounded-2xl p-3.5 text-xs text-indigo-950 flex items-start gap-2.5">
                   <Award className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <div>

@@ -2554,6 +2554,15 @@ setInterval(() => {
   }
 }, 15 * 60 * 1000);
 
+// Probe endpoint for latency measurement
+app.get('/api/mobile-sync/session/list', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    activeSessions: mobileSyncSessions.size,
+    timestamp: Date.now(),
+  });
+});
+
 // Initialize or renew Laptop session room
 app.post('/api/mobile-sync/session/init', (req: Request, res: Response) => {
   const { roomId } = req.body || {};
@@ -2647,10 +2656,12 @@ app.post('/api/mobile-sync/session/:roomId/close', (req: Request, res: Response)
   });
 });
 
-// Heartbeat & status polling for both Laptop and Mobile
+// Heartbeat & status polling for both Laptop and Mobile (supports ?action=join GET fallback)
 app.get('/api/mobile-sync/session/:roomId/status', (req: Request, res: Response) => {
   const { roomId } = req.params;
   const isMobile = req.query.client === 'mobile';
+  const isExplicitJoin = req.query.action === 'join';
+  const qDeviceInfo = typeof req.query.deviceInfo === 'string' ? req.query.deviceInfo.slice(0, 320) : '';
   const cleanId = (roomId || '').trim();
   const now = Date.now();
   let session = mobileSyncSessions.get(cleanId);
@@ -2662,6 +2673,7 @@ app.get('/api/mobile-sync/session/:roomId/status', (req: Request, res: Response)
       lastPingLaptop: now,
       lastPingMobile: isMobile ? now : 0,
       status: isMobile ? 'connected' : 'waiting',
+      deviceInfo: qDeviceInfo || undefined,
       pendingImages: [],
       totalImagesReceived: 0,
       signalSeq: 0,
@@ -2670,9 +2682,17 @@ app.get('/api/mobile-sync/session/:roomId/status', (req: Request, res: Response)
     mobileSyncSessions.set(cleanId, session);
   } else if (isMobile) {
     session.lastPingMobile = now;
-    if (session.status === 'waiting' || session.status === 'closed' || session.status === 'invalid') {
+    if (
+      isExplicitJoin ||
+      session.status === 'waiting' ||
+      session.status === 'closed' ||
+      session.status === 'invalid'
+    ) {
       session.status = 'connected';
       session.disconnectMessage = undefined;
+    }
+    if (qDeviceInfo) {
+      session.deviceInfo = qDeviceInfo;
     }
   } else {
     session.lastPingLaptop = now;
@@ -2759,16 +2779,33 @@ app.post('/api/mobile-sync/session/:roomId/disconnect', (req: Request, res: Resp
   const { roomId } = req.params;
   const { message, by } = req.body || {};
   const cleanId = (roomId || '').trim();
-  const session = mobileSyncSessions.get(cleanId);
-  if (session) {
-    session.status = by === 'mobile' ? 'disconnected-by-mobile' : 'disconnected-by-laptop';
-    session.disconnectMessage =
-      message ||
-      (by === 'mobile'
-        ? 'Koneksi ke Laptop telah diputuskan langsung oleh pengguna HP.'
-        : 'Koneksi ke perangkat HP Android / Tablet telah diputuskan oleh Guru dari Laptop/PC.');
-    session.lastPingMobile = Date.now();
-    session.lastPingLaptop = Date.now();
+  const now = Date.now();
+  let session = mobileSyncSessions.get(cleanId);
+  const nextStatus = by === 'mobile' ? 'disconnected-by-mobile' : 'disconnected-by-laptop';
+  const reasonMsg =
+    message ||
+    (by === 'mobile'
+      ? 'Koneksi ke Laptop telah diputuskan langsung oleh pengguna HP.'
+      : 'Koneksi ke perangkat HP Android / Tablet telah diputuskan oleh Guru dari Laptop/PC.');
+  if (!session) {
+    session = {
+      roomId: cleanId,
+      createdAt: now,
+      lastPingLaptop: now,
+      lastPingMobile: now,
+      status: nextStatus,
+      disconnectMessage: reasonMsg,
+      pendingImages: [],
+      totalImagesReceived: 0,
+      signalSeq: 0,
+      signals: [],
+    };
+    mobileSyncSessions.set(cleanId, session);
+  } else {
+    session.status = nextStatus;
+    session.disconnectMessage = reasonMsg;
+    session.lastPingMobile = now;
+    session.lastPingLaptop = now;
   }
   res.json({
     success: true,
@@ -2812,7 +2849,7 @@ app.post('/api/mobile-sync/session/:roomId/signal', (req: Request, res: Response
   }
   // Clear old handshake messages on new offer so reconnects stay crisp
   if (type === 'offer') {
-    session.signals = session.signals.filter((s) => now - s.createdAt < 15000 && s.type !== 'offer' && s.type !== 'answer' && s.type !== 'ice');
+    session.signals = session.signals.filter((s) => now - s.createdAt < 10_000 && s.type !== 'offer' && s.type !== 'answer' && s.type !== 'ice');
   }
   session.signalSeq += 1;
   const entry = {
@@ -2837,14 +2874,16 @@ app.get('/api/mobile-sync/session/:roomId/signals', (req: Request, res: Response
   const cleanId = (roomId || '').trim();
   const session = mobileSyncSessions.get(cleanId);
   if (!session || !Array.isArray(session.signals)) {
-    return res.json({ success: true, signals: [], lastId: since });
+    return res.json({ success: true, signals: [], lastId: 0, maxId: 0 });
   }
   const now = Date.now();
-  // Prune signals older than 2 minutes
-  session.signals = session.signals.filter((s) => now - s.createdAt < 120_000);
-  const matching = session.signals.filter((s) => s.from !== target && s.id > since);
-  const lastId = matching.length > 0 ? matching[matching.length - 1].id : since;
-  res.json({ success: true, signals: matching, lastId });
+  // Prune signals older than 3 minutes
+  session.signals = session.signals.filter((s) => now - s.createdAt < 180_000);
+  const maxId = session.signalSeq || 0;
+  const effectiveSince = maxId > 0 && maxId < since ? 0 : since;
+  const matching = session.signals.filter((s) => s.from !== target && s.id > effectiveSince);
+  const lastId = matching.length > 0 ? matching[matching.length - 1].id : effectiveSince;
+  res.json({ success: true, signals: matching, lastId, maxId });
 });
 
 // 5c. Permanent System Garbage & Error Residue Cleanup Endpoint

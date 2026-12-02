@@ -817,7 +817,7 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
 
       {/* MODAL TUGASKAN AKUN GURU CBT (DENGAN AUTO-DISABLE MAPEL UNTUK D'SMART LAMPUNG) */}
       {isAssignModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain">
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}

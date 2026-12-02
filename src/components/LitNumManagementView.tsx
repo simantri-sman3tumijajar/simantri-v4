@@ -3186,13 +3186,13 @@ export const LitNumManagementView: React.FC = () => {
             {manualMapModalRow && (
               <div
                 onClick={() => setManualMapModalRow(null)}
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-2xs cursor-pointer"
+                className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-2xs overflow-y-auto cursor-pointer"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200 cursor-default"
+                  className="bg-white rounded-3xl p-5 sm:p-6 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200 cursor-default my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
                     <div>
                       <h4 className="font-black text-sm text-slate-900">
                         Pasangkan Siswa ke Master Data Resmi
@@ -3210,7 +3210,7 @@ export const LitNumManagementView: React.FC = () => {
                     </button>
                   </div>
 
-                  <div className="relative">
+                  <div className="relative shrink-0">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
                       type="text"
@@ -3221,7 +3221,7 @@ export const LitNumManagementView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  <div className="flex-1 min-h-0 max-h-72 overflow-y-auto overscroll-contain divide-y divide-slate-100 border border-slate-200 rounded-xl">
                     {(state?.students || [])
                       .filter((st) => {
                         if (!manualMapStudentSearch.trim()) return true;
@@ -3252,7 +3252,7 @@ export const LitNumManagementView: React.FC = () => {
                       ))}
                   </div>
 
-                  <div className="flex justify-end pt-2">
+                  <div className="flex justify-end pt-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setManualMapModalRow(null)}

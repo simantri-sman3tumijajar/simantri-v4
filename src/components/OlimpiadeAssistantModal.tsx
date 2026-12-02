@@ -234,7 +234,7 @@ Berikut adalah standar operasional prosedur (SOP) dan pemetaan menu navigasi adm
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto overscroll-contain">
       <div className="bg-white rounded-3xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)]">
         {/* Header */}
         <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-indigo-800 p-5 sm:p-6 text-white flex items-center justify-between shrink-0">

@@ -3454,12 +3454,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedBA && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
                 <div className="flex items-center gap-2">
@@ -3479,7 +3479,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-4 my-3 pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 my-3 pr-1">
                 <div className="space-y-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
                   <div className="flex justify-between">
                     <span className="text-slate-500">Tanggal Ujian:</span>
@@ -3517,7 +3517,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 shrink-0">
                 <button
                   type="button"
                   disabled={isVerifying}
@@ -3557,12 +3557,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedBAPreview && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
                 <div className="flex items-center gap-2">
@@ -3577,7 +3577,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto my-4 space-y-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
                 {/* Dokumen Format Resmi */}
                 <div className="border border-slate-300 p-6 rounded-2xl bg-white space-y-4 shadow-2xs font-serif">
                   <div className="text-center border-b-2 border-slate-900 pb-3">
@@ -3634,7 +3634,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   onClick={() => setSelectedBAPreview(null)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -3652,12 +3652,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedTeacherForDetail && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] flex flex-col p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-3xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               {/* Header */}
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
@@ -3685,7 +3685,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               </div>
 
               {/* Content Body */}
-              <div className="flex-1 overflow-y-auto my-4 space-y-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
                 {/* Assessments by this teacher */}
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-2 flex items-center gap-2">
@@ -3802,7 +3802,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   onClick={() => setSelectedTeacherForDetail(null)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -3820,12 +3820,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedAssessmentForQuestions && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
                 <div>
@@ -3844,7 +3844,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto my-4 space-y-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
                 {/* Essay Questions */}
                 {selectedAssessmentForQuestions.essayRubrik && selectedAssessmentForQuestions.essayRubrik.length > 0 && (
                   <div>
@@ -3922,7 +3922,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   )}
               </div>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   onClick={() => setSelectedAssessmentForQuestions(null)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -3940,12 +3940,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedAssessmentForGrades && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
                 <div>
@@ -3964,7 +3964,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto my-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 pr-1 text-xs">
                 {(!selectedAssessmentForGrades.submissions || selectedAssessmentForGrades.submissions.length === 0) ? (
                   <div className="p-8 text-center text-slate-400 border border-dashed border-slate-200 rounded-2xl">
                     Belum ada nilai siswa yang dikoreksi pada paket ujian ini.
@@ -4020,7 +4020,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 )}
               </div>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   onClick={() => setSelectedAssessmentForGrades(null)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -4051,12 +4051,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       {/* ========================================================================= */}
       <AnimatePresence>
         {selectedBKProfileForDetail && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
+              className="bg-white rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col p-4 sm:p-6 shadow-2xl border border-slate-200 my-auto overflow-hidden text-slate-800"
             >
               {/* Header */}
               <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
@@ -4082,7 +4082,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="flex-1 overflow-y-auto my-4 space-y-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
                 {/* Karir & Pilihan Lanjutan */}
                 <div className="p-4 bg-purple-50/60 border border-purple-200 rounded-2xl space-y-2">
                   <h4 className="font-black text-purple-950 text-xs uppercase tracking-wider flex items-center gap-1.5">
@@ -4144,7 +4144,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               </div>
 
               {/* Footer */}
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   type="button"
                   onClick={() => setSelectedBKProfileForDetail(null)}

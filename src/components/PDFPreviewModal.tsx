@@ -81,14 +81,14 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-hidden">
+      <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ duration: 0.2 }}
-          className={`bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all duration-300 ${
-            isFullscreen ? 'w-full h-full rounded-none' : 'w-full max-w-5xl h-[92vh]'
+          className={`bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all duration-300 my-auto ${
+            isFullscreen ? 'w-full h-dvh rounded-none' : 'rounded-3xl w-full max-w-5xl h-[calc(100dvh-1rem)] sm:h-[calc(100dvh-2rem)]'
           }`}
         >
           {/* Header */}
@@ -161,7 +161,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
           </div>
 
           {/* PDF Viewer Body */}
-          <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-hidden flex flex-col">
+          <div className="flex-1 min-h-0 bg-slate-100 p-2 sm:p-4 overflow-hidden flex flex-col">
             {blobUrl ? (
               <iframe
                 src={blobUrl}

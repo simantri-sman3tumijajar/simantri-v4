@@ -329,15 +329,15 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-hidden">
+      <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-5xl w-full h-[92vh] flex flex-col overflow-hidden"
+          className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-5xl w-full h-[calc(100dvh-1rem)] sm:h-[calc(100dvh-2rem)] max-h-[calc(100dvh-1rem)] flex flex-col overflow-hidden my-auto"
         >
           {/* Header */}
-          <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
                 <FileSpreadsheet className="w-6 h-6 text-indigo-400" />
@@ -362,7 +362,7 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
           </div>
 
           {/* Body */}
-          <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-slate-50">
+          <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 bg-slate-50">
             {/* Step 1: Configuration Parameters */}
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-3">
               <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
@@ -594,7 +594,7 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
           </div>
 
           {/* Action Footer */}
-          <div className="px-6 py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-100 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <p className="text-xs text-slate-500 font-medium">
               Data yang diimpor akan tersimpan permanen di Riwayat Leger Sistem.
             </p>

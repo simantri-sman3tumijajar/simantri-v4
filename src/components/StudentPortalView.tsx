@@ -2765,10 +2765,10 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
             {/* Mandatory Fullscreen Gate: Soal TIDAK BOLEH dirender di DOM bila Fullscreen nonaktif */}
             {supportsFullscreenApi && (!isDeviceFullscreen || !proctor.isFullscreen) ? (
               <div
-                className="fixed inset-0 z-[9999] bg-slate-950/98 backdrop-blur-md flex items-center justify-center p-4 select-none"
+                className="fixed inset-0 z-[9999] bg-slate-950/98 backdrop-blur-md flex justify-center p-3 sm:p-5 overflow-y-auto select-none"
                 onContextMenu={(e) => e.preventDefault()}
               >
-                <div className="bg-slate-900 border-2 border-rose-500 p-6 sm:p-8 rounded-3xl max-w-lg w-full text-center space-y-6 shadow-2xl text-white animate-scale-in">
+                <div className="bg-slate-900 border-2 border-rose-500 p-5 sm:p-8 rounded-3xl max-w-lg w-full text-center space-y-5 sm:space-y-6 shadow-2xl text-white animate-scale-in my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto overscroll-contain">
                   <div className="w-20 h-20 rounded-3xl bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center justify-center mx-auto shadow-xl animate-pulse">
                     <Maximize2 className="w-10 h-10 stroke-[2.5]" />
                   </div>
@@ -3688,14 +3688,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
         {showSubmitModal && (
           <div
             onClick={() => setShowSubmitModal(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-slate-800 cursor-default space-y-5"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-6 text-slate-800 cursor-default space-y-5 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain"
             >
               <div className="text-center space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto border border-amber-300">
@@ -3730,7 +3730,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowSubmitModal(false)}

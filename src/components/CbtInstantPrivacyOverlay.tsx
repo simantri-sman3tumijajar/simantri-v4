@@ -26,14 +26,14 @@ export const CbtInstantPrivacyOverlay: React.FC<CbtInstantPrivacyOverlayProps> =
   return (
     <div
       id="security-blackout-curtain"
-      className="fixed inset-0 z-[999999] flex flex-col items-center justify-center bg-black text-white p-6 select-none transition-none cbt-blackout-curtain cbt-lockdown-surface"
+      className="fixed inset-0 z-[999999] flex justify-center p-4 sm:p-6 bg-black text-white select-none transition-none cbt-blackout-curtain cbt-lockdown-surface overflow-y-auto overscroll-contain"
       style={{
         backgroundColor: '#000000',
         willChange: 'opacity, transform',
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="max-w-md w-full text-center space-y-6">
+      <div className="max-w-md w-full text-center space-y-5 my-auto py-2">
         <div className="relative mx-auto w-20 h-20 flex items-center justify-center rounded-2xl bg-red-600/15 border-2 border-red-500/40 text-red-400">
           {isGyroAngleLock && !isActive ? (
             <Smartphone className="w-10 h-10 animate-pulse" />

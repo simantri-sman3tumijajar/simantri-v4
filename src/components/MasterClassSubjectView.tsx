@@ -1586,7 +1586,7 @@ export const MasterClassSubjectView: React.FC = () => {
       {/* Class Modal */}
       <AnimatePresence>
         {isClassModalOpen && editingClass && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1685,7 +1685,7 @@ export const MasterClassSubjectView: React.FC = () => {
       {/* Subject Modal */}
       <AnimatePresence>
         {isSubjectModalOpen && editingSubject && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -2206,7 +2206,7 @@ export const MasterClassSubjectView: React.FC = () => {
       {/* Bulk Subject Edit Modal ("Terapkan ke Semua") */}
       <AnimatePresence>
         {isBulkSubjectModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -2236,7 +2236,7 @@ export const MasterClassSubjectView: React.FC = () => {
 
               <div className="flex-1 flex flex-col overflow-hidden">
                 {/* Scrollable Body */}
-                <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+                <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1 min-h-0 overscroll-contain">
                   {/* KKTP Batch Config */}
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                     <div className="flex items-center justify-between">
@@ -2347,7 +2347,7 @@ export const MasterClassSubjectView: React.FC = () => {
       {/* MODAL: Pratinjau & Konfirmasi Impor Excel Mata Pelajaran */}
       <AnimatePresence>
         {isImportPreviewOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -2383,7 +2383,7 @@ export const MasterClassSubjectView: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(92vh-150px)]">
+              <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0 overscroll-contain">
                 {/* Mode Selector */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                   <div className="font-bold text-slate-800 text-xs uppercase tracking-wider">

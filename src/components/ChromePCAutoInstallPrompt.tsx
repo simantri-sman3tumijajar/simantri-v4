@@ -59,9 +59,9 @@ export const ChromePCAutoInstallPrompt: React.FC = () => {
 
   if (isSuccessToast) {
     return (
-      <div className="fixed bottom-6 right-6 z-[99] p-4 rounded-2xl bg-slate-900 text-white shadow-2xl border border-emerald-500/50 flex items-center gap-3 animate-bounce max-w-sm">
+      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 z-[99] p-4 rounded-2xl bg-slate-900 text-white shadow-2xl border border-emerald-500/50 flex items-center gap-3 animate-bounce sm:max-w-sm">
         <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-        <div>
+        <div className="min-w-0">
           <h5 className="text-xs font-black text-white">SiMantri Berhasil Terpasang di PC!</h5>
           <p className="text-[11px] text-emerald-300">Aplikasi kini dapat dibuka langsung dari Desktop PC Anda.</p>
         </div>
@@ -72,8 +72,8 @@ export const ChromePCAutoInstallPrompt: React.FC = () => {
   if (!isVisible) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-[90] w-full max-w-sm px-4 sm:px-0 animate-slide-up">
-      <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-indigo-500/40 text-slate-100 shadow-2xl shadow-indigo-950/50 relative overflow-hidden">
+    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 z-[90] sm:w-full sm:max-w-sm animate-slide-up">
+      <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-indigo-500/40 text-slate-100 shadow-2xl shadow-indigo-950/50 relative overflow-y-auto max-h-[calc(100dvh-2rem)]">
         {/* Accent Glow */}
         <div className="absolute -top-12 -right-12 w-32 h-32 rounded-full bg-indigo-500/20 blur-2xl pointer-events-none" />
 

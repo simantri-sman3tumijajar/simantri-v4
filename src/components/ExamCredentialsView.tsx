@@ -637,17 +637,17 @@ export const ExamCredentialsView: React.FC = () => {
         <AnimatePresence>
           <div
             onClick={() => setEditingStudent(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden my-auto text-slate-800 cursor-default"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col text-slate-800 cursor-default"
             >
               {/* Header */}
-              <div className="bg-slate-900 p-5 text-white flex items-center justify-between">
+              <div className="bg-slate-900 p-4 sm:p-5 text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-400/30">
                     <Edit3 className="w-5 h-5" />
@@ -667,7 +667,7 @@ export const ExamCredentialsView: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="p-5 space-y-4 text-xs">
+              <div className="p-4 sm:p-5 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {/* Student Info Box */}
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1">
                   <div className="flex justify-between">
@@ -732,7 +732,7 @@ export const ExamCredentialsView: React.FC = () => {
               </div>
 
               {/* Footer */}
-              <div className="bg-slate-50 px-5 py-4 border-t border-slate-200 flex justify-end gap-2">
+              <div className="bg-slate-50 px-4 sm:px-5 py-3.5 sm:py-4 border-t border-slate-200 flex flex-wrap justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingStudent(null)}

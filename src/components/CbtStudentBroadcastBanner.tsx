@@ -108,29 +108,29 @@ export const CbtStudentBroadcastBanner: React.FC<CbtStudentBroadcastBannerProps>
   if (isEmergency && !hasAcknowledgedEmergency) {
     return (
       <AnimatePresence>
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border-4 border-rose-500 overflow-hidden relative"
+            className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border-4 border-rose-500 overflow-hidden relative my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col"
           >
             {/* Header Merah Tegas Berkedip */}
-            <div className="bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 p-5 sm:p-6 text-white text-center space-y-2">
-              <div className="w-16 h-16 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center mx-auto shadow-inner animate-pulse">
-                <AlertOctagon className="w-9 h-9 stroke-[2.5]" />
+            <div className="bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 p-4 sm:p-6 text-white text-center space-y-2 shrink-0">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 border-2 border-white/30 text-white flex items-center justify-center mx-auto shadow-inner animate-pulse">
+                <AlertOctagon className="w-8 h-8 sm:w-9 sm:h-9 stroke-[2.5]" />
               </div>
               <span className="px-3.5 py-1 rounded-full text-[11px] font-black uppercase tracking-widest bg-white text-rose-950 inline-block shadow-sm">
                 PEMBERITAHUAN DARURAT CBT
               </span>
-              <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-tight">
+              <h2 className="text-lg sm:text-2xl font-black tracking-tight leading-tight">
                 {activeBroadcast.title}
               </h2>
             </div>
 
             {/* Konten Pesan Darurat */}
-            <div className="p-6 sm:p-7 space-y-5 text-slate-800">
+            <div className="p-5 sm:p-7 space-y-4 sm:space-y-5 text-slate-800 flex-1 min-h-0 overflow-y-auto overscroll-contain">
               <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
                 <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed">
                   {activeBroadcast.message}

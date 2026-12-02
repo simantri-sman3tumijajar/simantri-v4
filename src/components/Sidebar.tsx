@@ -1183,7 +1183,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* 4. Menu Utama Tree Structure Sesuai Modul Yang Dipilih */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-slate-700">
+      <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-slate-700">
         <div className="px-2 py-1 text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center justify-between">
           <span>MENU MODUL {moduleConfig.title.toUpperCase()}</span>
         </div>
@@ -1348,7 +1348,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {/* Desktop Persistent Sidebar */}
       {!sidebarHidden && (
-        <aside className="hidden lg:flex lg:flex-col w-72 shrink-0 border-r border-slate-800 shadow-xl z-30 fixed top-0 left-0 bottom-0 h-screen">
+        <aside className="hidden lg:flex lg:flex-col w-72 shrink-0 border-r border-slate-800 shadow-xl z-30 fixed top-0 left-0 bottom-0 h-dvh">
           {sidebarContent}
         </aside>
       )}
@@ -1369,7 +1369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-              className="relative w-80 max-w-[85vw] h-full shadow-2xl flex flex-col z-10"
+              className="relative w-80 max-w-[85vw] h-dvh max-h-dvh shadow-2xl flex flex-col z-10"
             >
               {sidebarContent}
             </motion.aside>

@@ -1,5 +1,5 @@
 // Service Worker for SiMantri PWA Offline & Network Resilience
-const CACHE_NAME = 'simantri-cache-v3';
+const CACHE_NAME = 'simantri-cache-v4';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/logo-simantri-192.png',
@@ -35,9 +35,11 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = event.request.url;
 
-  // Never intercept or cache API, Auth Bridge, internal control plane, or Google auth requests
+  // Never intercept or cache API, mobile QR scanner sessions, Auth Bridge, internal control plane, or Google auth requests
   if (
     url.includes('/api/') ||
+    url.includes('mode=scanner') ||
+    url.includes('mode=mobile-upload') ||
     url.includes('/__') ||
     url.includes('_aistudio') ||
     url.includes('aistudio.google.com') ||

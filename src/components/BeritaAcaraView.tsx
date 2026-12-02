@@ -842,7 +842,7 @@ export const BeritaAcaraView: React.FC = () => {
       {/* Modal Upload / Form Berita Acara */}
       <AnimatePresence>
         {isUploadModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1362,7 +1362,7 @@ export const BeritaAcaraView: React.FC = () => {
       {/* Modal Detail Inspection */}
       <AnimatePresence>
         {detailItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1546,7 +1546,7 @@ export const BeritaAcaraView: React.FC = () => {
       {/* Modal Preview Laporan Berita Acara Resmi */}
       <AnimatePresence>
         {previewItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 md:p-6 bg-slate-900/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1584,7 +1584,7 @@ export const BeritaAcaraView: React.FC = () => {
               </div>
 
               {/* Modal Content - Official Document Paper View */}
-              <div className="p-4 sm:p-8 overflow-y-auto flex-1 bg-slate-200/60 font-sans">
+              <div className="p-4 sm:p-8 overflow-y-auto flex-1 min-h-0 overscroll-contain bg-slate-200/60 font-sans">
                 <div className="bg-white rounded-xl shadow-lg border border-slate-300 p-6 sm:p-10 max-w-3xl mx-auto space-y-6 text-slate-900 text-sm leading-relaxed font-sans">
                   
                   {/* Kop Surat SMAN 3 Tumijajar */}
@@ -1864,7 +1864,7 @@ export const BeritaAcaraView: React.FC = () => {
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {deleteConfirmId && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-900/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}

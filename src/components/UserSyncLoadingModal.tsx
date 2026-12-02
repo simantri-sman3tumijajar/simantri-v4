@@ -53,12 +53,12 @@ export const UserSyncLoadingModal: React.FC<UserSyncLoadingModalProps> = ({
   }, [onComplete]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex justify-center p-3 sm:p-4 overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, scale: 0.9, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 15 }}
-        className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 max-w-md w-full p-6 text-center relative overflow-hidden"
+        className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 max-w-md w-full p-5 sm:p-6 text-center relative my-auto max-h-[calc(100dvh-1.5rem)] overflow-x-hidden overflow-y-auto overscroll-contain"
       >
         {/* Background decorative radiant glow */}
         <div className="absolute -top-24 -right-24 w-60 h-60 rounded-full bg-indigo-500/10 blur-2xl pointer-events-none" />

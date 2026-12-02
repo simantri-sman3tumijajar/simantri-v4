@@ -969,16 +969,16 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
         {isRoomModalOpen && (
           <div
             onClick={() => setIsRoomModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 text-slate-800 cursor-default space-y-5"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 text-slate-800 cursor-default space-y-4 sm:space-y-5 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold">
                     <DoorOpen className="w-5 h-5" />
@@ -999,8 +999,8 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                 </button>
               </div>
 
-              <form onSubmit={handleSaveRoom} className="space-y-4 text-xs">
-                <div className="grid grid-cols-2 gap-3">
+              <form onSubmit={handleSaveRoom} className="space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Kode Ruang (2 Digit):</label>
                     <input
@@ -1028,7 +1028,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Kelas Asal 1 (Primary):</label>
                     <select
@@ -1063,7 +1063,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Kapasitas Kursi:</label>
                     <input
@@ -1116,16 +1116,16 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
         {isAddStudentModalOpen && activeRoom && (
           <div
             onClick={() => setIsAddStudentModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 text-slate-800 cursor-default space-y-4"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full p-5 sm:p-6 text-slate-800 cursor-default space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <div>
                   <h3 className="font-black text-base text-slate-900">
                     Tambah Peserta ke {activeRoom.roomName}
@@ -1144,7 +1144,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
               </div>
 
               {/* Class Selector for Candidates */}
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex items-center gap-3 text-xs shrink-0">
                 <span className="font-bold text-slate-700 shrink-0">Pilih Kelas:</span>
                 <select
                   value={selectedClassToAdd}
@@ -1160,7 +1160,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
               </div>
 
               {/* Candidates List with Checklist */}
-              <div className="border border-slate-200 rounded-2xl max-h-64 overflow-y-auto divide-y divide-slate-100 text-xs">
+              <div className="border border-slate-200 rounded-2xl flex-1 min-h-0 max-h-64 overflow-y-auto overscroll-contain divide-y divide-slate-100 text-xs">
                 {candidatesToAdd.length === 0 ? (
                   <div className="p-6 text-center text-slate-400 font-bold">
                     Tidak ada siswa yang tersedia di kelas {selectedClassToAdd} (semua sudah masuk ruangan).
@@ -1203,7 +1203,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
               </div>
 
               {/* Action buttons */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs shrink-0">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1249,16 +1249,16 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
         {editingStudentAlloc && (
           <div
             onClick={() => setEditingStudentAlloc(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-slate-800 cursor-default space-y-4"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-6 text-slate-800 cursor-default space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold">
                     <Edit2 className="w-4 h-4" />
@@ -1279,7 +1279,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                 </button>
               </div>
 
-              <form onSubmit={handleSaveStudentManualAlloc} className="space-y-3 text-xs">
+              <form onSubmit={handleSaveStudentManualAlloc} className="space-y-3 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">
                     Nomor Peserta Ujian:
@@ -1297,7 +1297,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">
                       Nomor Kursi:

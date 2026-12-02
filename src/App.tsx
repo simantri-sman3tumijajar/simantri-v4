@@ -888,12 +888,26 @@ const MainAppLayout: React.FC = () => {
   );
 };
 
+function isMobileScannerModeActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  const rawSearch = (window.location.search || '').replace(/&amp;/gi, '&');
+  const searchMode = new URLSearchParams(rawSearch).get('mode');
+  if (searchMode === 'mobile-upload' || searchMode === 'scanner') return true;
+  if (window.location.hash) {
+    const hashRaw = window.location.hash.replace(/&amp;/gi, '&');
+    const hashQuery = hashRaw.includes('?')
+      ? hashRaw.slice(hashRaw.indexOf('?'))
+      : `?${hashRaw.replace(/^#/, '')}`;
+    const hashMode = new URLSearchParams(hashQuery).get('mode');
+    if (hashMode === 'mobile-upload' || hashMode === 'scanner') return true;
+  }
+  return false;
+}
+
 const AppContent: React.FC = () => {
   const location = useLocation();
   const { state, loading } = useApp();
-  const searchParams = new URLSearchParams(window.location.search);
-  const modeParam = searchParams.get('mode');
-  const isMobileUpload = modeParam === 'mobile-upload' || modeParam === 'scanner';
+  const isMobileUpload = isMobileScannerModeActive();
 
   // Automatically scroll smoothly to top on public route transitions
   useAutoScrollToTop([location.pathname], { smooth: true });
@@ -1164,15 +1178,12 @@ const AppContent: React.FC = () => {
 };
 
 export default function App() {
-  if (typeof window !== 'undefined') {
-    const modeParam = new URLSearchParams(window.location.search).get('mode');
-    if (modeParam === 'mobile-upload' || modeParam === 'scanner') {
-      return (
-        <Suspense fallback={<RouteChunkFallback />}>
-          <MobileUploadView />
-        </Suspense>
-      );
-    }
+  if (isMobileScannerModeActive()) {
+    return (
+      <Suspense fallback={<RouteChunkFallback />}>
+        <MobileUploadView />
+      </Suspense>
+    );
   }
 
   return (

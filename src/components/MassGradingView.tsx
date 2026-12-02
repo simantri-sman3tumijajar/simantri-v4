@@ -4759,7 +4759,7 @@ export const MassGradingView: React.FC = () => {
       {/* Batch Grading Progress & Interactive Control Modal */}
       <AnimatePresence>
         {isBatchModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -4903,7 +4903,7 @@ export const MassGradingView: React.FC = () => {
               </div>
 
               {/* Modal Footer Controls */}
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 {batchIsRunning ? (
                   <>
                     <button
@@ -4977,7 +4977,7 @@ export const MassGradingView: React.FC = () => {
       <AnimatePresence>
         {previewModalImage && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-sm select-none overflow-y-auto"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-sm select-none overflow-y-auto overscroll-contain"
             onClick={() => {
               setPreviewModalImage(null);
               setPreviewZoomLevel(100);
@@ -5064,7 +5064,7 @@ export const MassGradingView: React.FC = () => {
               </div>
 
               {/* Image Container with Dynamic Scale Transform */}
-              <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-black/50 min-h-[55vh]">
+              <div className="flex-1 min-h-0 overscroll-contain overflow-auto p-4 flex items-center justify-center bg-black/50">
                 <div
                   className="transition-transform duration-200 ease-out flex items-center justify-center"
                   style={{ transform: `scale(${previewZoomLevel / 100})`, transformOrigin: 'center center' }}
@@ -5072,7 +5072,7 @@ export const MassGradingView: React.FC = () => {
                   <img
                     src={previewModalImage}
                     alt="Enlarged Sheet"
-                    className="max-h-[75vh] w-auto max-w-full object-contain rounded-xl shadow-2xl"
+                    className="max-h-[75dvh] w-auto max-w-full object-contain rounded-xl shadow-2xl"
                   />
                 </div>
               </div>
@@ -5084,7 +5084,7 @@ export const MassGradingView: React.FC = () => {
       {/* ASAS Draft Questions & Answer Key Editor Modal */}
       <AnimatePresence>
         {showAsasDraftModal && activeAssessment && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}

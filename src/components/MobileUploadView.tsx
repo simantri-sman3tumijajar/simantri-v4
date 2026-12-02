@@ -33,6 +33,8 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
 ];
 
 interface MobileChannelStatus {
@@ -41,11 +43,28 @@ interface MobileChannelStatus {
   webrtc: boolean;
 }
 
+function getScannerQueryParams(): URLSearchParams {
+  if (typeof window === 'undefined') return new URLSearchParams();
+  const rawSearch = (window.location.search || '').replace(/&amp;/gi, '&');
+  const params = new URLSearchParams(rawSearch);
+  if (!params.get('sessionId') && !params.get('target') && window.location.hash) {
+    const hashRaw = window.location.hash.replace(/&amp;/gi, '&');
+    const hashQuery = hashRaw.includes('?')
+      ? hashRaw.slice(hashRaw.indexOf('?'))
+      : `?${hashRaw.replace(/^#/, '')}`;
+    const hashParams = new URLSearchParams(hashQuery);
+    hashParams.forEach((v, k) => {
+      if (!params.has(k)) params.set(k, v);
+    });
+  }
+  return params;
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   options: RequestInit = {},
-  timeoutMs = 6000
-): Promise<{ ok: boolean; status: number; data: any }> {
+  timeoutMs = 10000
+): Promise<{ ok: boolean; status: number; data: any; isHtml?: boolean }> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -53,9 +72,18 @@ async function fetchJsonWithTimeout(
       ...options,
       signal: controller ? controller.signal : undefined,
     });
-    const contentType = res.headers.get('content-type') || '';
-    const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
-    return { ok: res.ok, status: res.status, data };
+    const rawText = await res.text().catch(() => '');
+    let data: any = null;
+    let isHtml = false;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        isHtml = /^\s*</.test(rawText);
+        data = null;
+      }
+    }
+    return { ok: res.ok, status: res.status, data, isHtml };
   } catch {
     return { ok: false, status: 0, data: null };
   } finally {
@@ -81,7 +109,7 @@ export const MobileUploadView: React.FC = () => {
 
   const [isLjkMode, setIsLjkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
+    const params = getScannerQueryParams();
     if (params.get('scanMode') === 'ljk') return true;
     return localStorage.getItem(LJK_MODE_STORAGE_KEY) === 'true';
   });
@@ -90,7 +118,7 @@ export const MobileUploadView: React.FC = () => {
     if (typeof window === 'undefined') return false;
     const stored = localStorage.getItem(AUTO_SEND_STORAGE_KEY);
     if (stored !== null) return stored === 'true';
-    const params = new URLSearchParams(window.location.search);
+    const params = getScannerQueryParams();
     // In LJK OMR mode, default to instant auto-send so each snapped sheet beams straight to AI Vision
     return params.get('scanMode') === 'ljk';
   });
@@ -108,12 +136,15 @@ export const MobileUploadView: React.FC = () => {
   const signalPollTimerRef = useRef<any>(null);
   const isDisconnectedByLaptopRef = useRef<boolean>(false);
   const hasJoinedOnceRef = useRef<boolean>(false);
+  const statusRef = useRef<'connecting' | 'connected' | 'disconnected-by-laptop' | 'disconnected' | 'error'>('connecting');
   const heartbeatTimerRef = useRef<any>(null);
   const handshakeWatchdogRef = useRef<any>(null);
   const pendingAckResolversRef = useRef<Map<string, () => void>>(new Map());
   const channelsRef = useRef<MobileChannelStatus>({ localBus: false, api: false, webrtc: false });
 
-  const searchParams = new URLSearchParams(window.location.search);
+  statusRef.current = status;
+
+  const searchParams = getScannerQueryParams();
   const targetId = (searchParams.get('sessionId') || searchParams.get('target') || '').trim();
 
   const updateChannelFlag = useCallback((key: keyof MobileChannelStatus, value: boolean) => {
@@ -261,27 +292,49 @@ export const MobileUploadView: React.FC = () => {
       }
     };
 
+    let lastJoinFailureInfo: { status: number; isHtml?: boolean } = { status: 0 };
+
     const pingApiStatus = async (isInitialJoin: boolean): Promise<boolean> => {
       if (!targetId || isDisconnectedByLaptopRef.current) return false;
-      const result = isInitialJoin
-        ? await fetchJsonWithTimeout(
-            '/api/mobile-sync/session/join',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ roomId: targetId, deviceInfo }),
-            },
-            6000
-          )
-        : await fetchJsonWithTimeout(
-            `/api/mobile-sync/session/${encodeURIComponent(targetId)}/status?client=mobile&_t=${Date.now()}`,
+
+      let result: { ok: boolean; status: number; data: any; isHtml?: boolean };
+
+      if (isInitialJoin) {
+        result = await fetchJsonWithTimeout(
+          '/api/mobile-sync/session/join',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomId: targetId, deviceInfo }),
+          },
+          10000
+        );
+
+        // Fallback via GET ?action=join if POST was blocked/altered by proxy, redirect, or in-app browser
+        if (!result.ok || !result.data?.success) {
+          const getJoinRes = await fetchJsonWithTimeout(
+            `/api/mobile-sync/session/${encodeURIComponent(targetId)}/status?client=mobile&action=join&deviceInfo=${encodeURIComponent(deviceInfo.slice(0, 140))}&_t=${Date.now()}`,
             { cache: 'no-store' },
-            6000
+            10000
           );
+          if (getJoinRes.ok && getJoinRes.data?.success) {
+            result = getJoinRes;
+          }
+        }
+      } else {
+        const autoJoinFlag = !hasJoinedOnceRef.current ? '&action=join' : '';
+        result = await fetchJsonWithTimeout(
+          `/api/mobile-sync/session/${encodeURIComponent(targetId)}/status?client=mobile${autoJoinFlag}&_t=${Date.now()}`,
+          { cache: 'no-store' },
+          9000
+        );
+      }
+
+      lastJoinFailureInfo = { status: result.status, isHtml: result.isHtml };
 
       if (!result.ok || !result.data) return false;
       const data = result.data;
-      if (data?.status === 'disconnected-by-laptop' && !isInitialJoin) {
+      if (data?.status === 'disconnected-by-laptop' && !isInitialJoin && hasJoinedOnceRef.current) {
         if (isMounted) {
           isDisconnectedByLaptopRef.current = true;
           setStatus('disconnected-by-laptop');
@@ -302,16 +355,18 @@ export const MobileUploadView: React.FC = () => {
       return false;
     };
 
-    // Watchdog: stop spinning after 8s if neither Relay API nor WebRTC established connection
+    // Watchdog: allow generous 22s for cellular 4G retries + GET fallback before displaying timeout prompt
     handshakeWatchdogRef.current = setTimeout(() => {
       if (!isMounted || isDisconnectedByLaptopRef.current) return;
       if (!channelsRef.current.api && !channelsRef.current.webrtc) {
         setStatus('error');
         setErrorMsg(
-          'Koneksi ke server/laptop terlalu lama (timeout). Pastikan internet HP aktif atau scan ulang QR Code dari Laptop.'
+          lastJoinFailureInfo.isHtml || lastJoinFailureInfo.status === 401 || lastJoinFailureInfo.status === 403
+            ? 'Tautan dibuka pada halaman berautentikasi/terbatas. Buka langsung di Chrome/Safari pada domain publik SiMantri atau hubungkan ke jaringan yang sama.'
+            : 'Koneksi ke server/laptop terlalu lama (timeout). Pastikan internet HP aktif atau scan ulang QR Code dari Laptop.'
         );
       }
-    }, 8000);
+    }, 22000);
 
     // Native WebRTC RTCPeerConnection + RTCDataChannel signaled through /api/mobile-sync/session/:roomId/signal
     const postSignal = async (type: string, payload: any) => {
@@ -322,12 +377,15 @@ export const MobileUploadView: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ from: 'mobile', type, payload }),
         },
-        5000
+        7000
       );
     };
 
+    let webrtcStarted = false;
     const startNativeWebRtc = async () => {
+      if (webrtcStarted) return;
       if (typeof RTCPeerConnection === 'undefined' || !isMounted || isDisconnectedByLaptopRef.current) return;
+      webrtcStarted = true;
       closeRtcConnection();
 
       try {
@@ -418,10 +476,14 @@ export const MobileUploadView: React.FC = () => {
           const res = await fetchJsonWithTimeout(
             `/api/mobile-sync/session/${encodeURIComponent(targetId)}/signals?for=mobile&since=${lastSignalIdRef.current}&_t=${Date.now()}`,
             { cache: 'no-store' },
-            5000
+            7000
           );
 
           if (res.ok && res.data?.success && Array.isArray(res.data.signals)) {
+            const maxId = Number(res.data.maxId);
+            if (!Number.isNaN(maxId) && maxId > 0 && maxId < lastSignalIdRef.current) {
+              lastSignalIdRef.current = 0;
+            }
             if (Number(res.data.lastId) > lastSignalIdRef.current) {
               lastSignalIdRef.current = Number(res.data.lastId);
             }
@@ -449,15 +511,15 @@ export const MobileUploadView: React.FC = () => {
             }
           }
 
-          // Keep polling rapidly during initial 25s handshake; stop once DataChannel is open or after timeout
+          // Keep polling during handshake (1s for first 15 tries, then 2s up to 45 tries)
           if (
             isMounted &&
             !isDisconnectedByLaptopRef.current &&
             pcRef.current === pc &&
             dcRef.current?.readyState !== 'open' &&
-            pollAttempts < 25
+            pollAttempts < 45
           ) {
-            signalPollTimerRef.current = setTimeout(pollSignals, 1000);
+            signalPollTimerRef.current = setTimeout(pollSignals, pollAttempts < 15 ? 1000 : 2000);
           }
         };
 
@@ -467,32 +529,38 @@ export const MobileUploadView: React.FC = () => {
       }
     };
 
-    // 1. Join Relay API + Local bus first, then initiate native WebRTC DataChannel handshake
+    // 1. Join Relay API (POST + GET fallback with exponential retries) & initiate Native WebRTC DataChannel
     const joinChannels = async () => {
-      const [, apiOk] = await Promise.all([writeLocalBusAlive(), pingApiStatus(true)]);
-      if (!isMounted || isDisconnectedByLaptopRef.current) return;
+      const retryDelays = [0, 1000, 2200];
+      let connectedViaApi = false;
 
-      if (apiOk) {
-        startNativeWebRtc();
-        return;
+      await writeLocalBusAlive();
+
+      for (let i = 0; i < retryDelays.length; i++) {
+        if (!isMounted || isDisconnectedByLaptopRef.current) return;
+        if (retryDelays[i] > 0) {
+          await new Promise((r) => setTimeout(r, retryDelays[i]));
+          if (!isMounted || isDisconnectedByLaptopRef.current) return;
+        }
+        const ok = await pingApiStatus(true);
+        if (!isMounted || isDisconnectedByLaptopRef.current) return;
+        if (ok) {
+          connectedViaApi = true;
+          startNativeWebRtc();
+          break;
+        }
       }
 
-      // Retry Relay API once quickly in case of brief cellular jitter
-      await new Promise((r) => setTimeout(r, 1200));
-      if (!isMounted || isDisconnectedByLaptopRef.current) return;
-      const retryApiOk = await pingApiStatus(true);
-      if (!isMounted || isDisconnectedByLaptopRef.current) return;
-
-      if (retryApiOk) {
-        startNativeWebRtc();
-      } else if (!channelsRef.current.webrtc) {
+      if (!connectedViaApi && !channelsRef.current.webrtc && isMounted && !isDisconnectedByLaptopRef.current) {
         if (handshakeWatchdogRef.current) {
           clearTimeout(handshakeWatchdogRef.current);
           handshakeWatchdogRef.current = null;
         }
         setStatus('error');
         setErrorMsg(
-          'Gagal menghubungi server sinkronisasi. Pastikan koneksi internet HP aktif lalu tekan Coba Hubungkan Ulang.'
+          lastJoinFailureInfo.isHtml || lastJoinFailureInfo.status === 401 || lastJoinFailureInfo.status === 403
+            ? 'Tautan terbuka di halaman yang membutuhkan login/portal jaringan. Pastikan QR dibuka melalui Chrome/Safari pada domain resmi SiMantri.'
+            : 'Gagal menghubungi server sinkronisasi. Pastikan internet HP aktif — sistem tetap mencoba menyambung otomatis atau tekan Coba Hubungkan Ulang.'
         );
       }
     };
@@ -526,33 +594,60 @@ export const MobileUploadView: React.FC = () => {
       });
     } catch {}
 
-    // 3. Dual Heartbeat every 10s when active tab is visible
+    // 3. Dual Heartbeat + Auto-Recovery: every 4.5s while trying to recover from error, every 10s once connected
+    let heartbeatRunning = false;
     const runHeartbeat = async () => {
-      if (!isMounted || isDisconnectedByLaptopRef.current) return;
+      if (!isMounted || isDisconnectedByLaptopRef.current || heartbeatRunning) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      await Promise.all([pingApiStatus(false), writeLocalBusAlive()]);
+      heartbeatRunning = true;
+      try {
+        const [apiRecovered] = await Promise.all([
+          pingApiStatus(!hasJoinedOnceRef.current),
+          writeLocalBusAlive(),
+        ]);
+        if (apiRecovered && !webrtcStarted && isMounted && !isDisconnectedByLaptopRef.current) {
+          startNativeWebRtc();
+        }
+      } finally {
+        heartbeatRunning = false;
+      }
     };
 
-    heartbeatTimerRef.current = setInterval(runHeartbeat, 10000);
+    const scheduleHeartbeat = () => {
+      if (!isMounted) return;
+      const delay = statusRef.current === 'error' ? 4500 : 10000;
+      heartbeatTimerRef.current = setTimeout(async () => {
+        await runHeartbeat();
+        scheduleHeartbeat();
+      }, delay);
+    };
+    scheduleHeartbeat();
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible' && !isDisconnectedByLaptopRef.current) {
         runHeartbeat();
       }
     };
+    const handleOnline = () => {
+      if (!isDisconnectedByLaptopRef.current) {
+        runHeartbeat();
+      }
+    };
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleOnline);
 
     return () => {
       isMounted = false;
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleOnline);
       if (handshakeWatchdogRef.current) {
         clearTimeout(handshakeWatchdogRef.current);
         handshakeWatchdogRef.current = null;
       }
       if (heartbeatTimerRef.current) {
-        clearInterval(heartbeatTimerRef.current);
+        clearTimeout(heartbeatTimerRef.current);
         heartbeatTimerRef.current = null;
       }
       pendingAckResolversRef.current.clear();
@@ -610,7 +705,7 @@ export const MobileUploadView: React.FC = () => {
 
   const uploadViaEdgeRelayWithRetry = useCallback(
     async (images: string[]): Promise<boolean> => {
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
         const result = await fetchJsonWithTimeout(
           `/api/mobile-sync/session/${encodeURIComponent(targetId)}/upload`,
           {
@@ -618,14 +713,22 @@ export const MobileUploadView: React.FC = () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ images }),
           },
-          12000
+          20000
         );
+        if (result.status === 409 && result.data?.status === 'disconnected-by-laptop') {
+          isDisconnectedByLaptopRef.current = true;
+          setStatus('disconnected-by-laptop');
+          setDisconnectMessage(
+            result.data.message || 'Koneksi ke perangkat HP Android / Tablet telah diputuskan oleh Guru dari Laptop/PC.'
+          );
+          return false;
+        }
         if (result.ok && result.data?.success) {
           updateChannelFlag('api', true);
           return true;
         }
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 700));
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 800 * attempt));
         }
       }
       return false;
@@ -938,10 +1041,22 @@ export const MobileUploadView: React.FC = () => {
             </span>
           )}
           {status === 'disconnected' && (
-            <span className="flex items-center gap-1.5 px-3 py-1 bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-bold rounded-full">
-              <AlertCircle className="w-3.5 h-3.5" />
-              Koneksi Terputus
-            </span>
+            <div className="flex flex-col items-center gap-2">
+              <span className="flex items-center gap-1.5 px-3 py-1 bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-bold rounded-full">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Koneksi Terputus
+              </span>
+              {targetId && (
+                <button
+                  type="button"
+                  onClick={() => setReconnectTick((t) => t + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-extrabold cursor-pointer shadow-md"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Hubungkan Kembali</span>
+                </button>
+              )}
+            </div>
           )}
           {status === 'error' && (
             <div className="flex flex-col items-center gap-2">

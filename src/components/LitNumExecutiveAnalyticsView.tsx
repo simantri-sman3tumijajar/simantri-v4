@@ -1006,15 +1006,15 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       {/* 7. MODAL INSPECT DETAIL SISWA */}
       <AnimatePresence>
         {inspectStudent && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-lg rounded-3xl bg-white border border-slate-200 text-slate-900 p-6 sm:p-7 shadow-2xl space-y-4 my-auto overflow-hidden"
+              className="relative w-full max-w-lg rounded-3xl bg-white border border-slate-200 text-slate-900 p-5 sm:p-7 shadow-2xl my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Header */}
-              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-black">
                     <Award className="w-5 h-5" />
@@ -1034,6 +1034,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                 </button>
               </div>
 
+              {/* Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
               {/* Score Breakdown Boxes */}
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-1">
@@ -1098,8 +1100,9 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                     : 'Diperlukan intervensi remedial khusus dan bimbingan 1-on-1 bersama guru pengampu mata pelajaran.'}
                 </p>
               </div>
+              </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="pt-3 border-t border-slate-100 flex justify-end shrink-0">
                 <button
                   type="button"
                   onClick={() => setInspectStudent(null)}

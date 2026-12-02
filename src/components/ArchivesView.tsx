@@ -190,7 +190,7 @@ export const ArchivesView: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-[60dvh] overflow-y-auto pr-1">
                 {archivesList.map((arch) => {
                   const isSelected = selectedArchiveId === arch.id;
                   return (
@@ -538,12 +538,12 @@ export const ArchivesView: React.FC = () => {
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {deleteConfirmId && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
+          <div className="fixed inset-0 z-50 flex justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl border border-slate-200 p-6 max-w-sm w-full text-center space-y-4"
+              className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 max-w-sm w-full text-center space-y-4 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto overscroll-contain"
             >
               <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
                 <Trash2 className="w-6 h-6" />

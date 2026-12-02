@@ -1512,18 +1512,18 @@ export const AcademicCalendarView: React.FC = () => {
       {/* MODAL: Tambah / Edit Agenda (Mandiri Guru & Resmi Sekolah) */}
       <AnimatePresence>
         {isEventModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden"
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
-              <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <CalendarDays className="w-5 h-5 text-indigo-400" />
-                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight">
+              <div className="px-5 sm:px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CalendarDays className="w-5 h-5 text-indigo-400 shrink-0" />
+                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight truncate">
                     {editingEvent
                       ? `Edit Agenda: ${editingEvent.title}`
                       : isAdminOrOperator
@@ -1533,14 +1533,14 @@ export const AcademicCalendarView: React.FC = () => {
                 </div>
                 <button
                   onClick={() => setIsEventModalOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* Modal Form */}
-              <form onSubmit={handleSaveForm} className="p-6 space-y-4">
+              <form onSubmit={handleSaveForm} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {/* Tingkat Agenda (Only for Admin/Operator) */}
                 {isAdminOrOperator && (
                   <div>
@@ -1727,31 +1727,31 @@ export const AcademicCalendarView: React.FC = () => {
       {/* MODAL: KELOLA & EDIT KALENDER PENDIDIKAN (ADMIN & OPERATOR) */}
       <AnimatePresence>
         {isManageModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-900/65 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
-              <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-bold">
+              <div className="px-5 sm:px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-bold shrink-0">
                     <Settings className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 className="font-extrabold text-sm sm:text-base tracking-tight">
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-sm sm:text-base tracking-tight truncate">
                       Kelola &amp; Edit Kalender Pendidikan SMAN 3 Tumijajar
                     </h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-400 truncate">
                       Pengaturan Tahun Pelajaran, Semester, dan Pembaruan Jadwal Resmi Sekolah
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => setIsManageModalOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1759,14 +1759,14 @@ export const AcademicCalendarView: React.FC = () => {
 
               {/* Notification Banner */}
               {manageNotification && (
-                <div className="px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 shrink-0">
+                <div className="px-5 sm:px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 shrink-0">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{manageNotification}</span>
                 </div>
               )}
 
               {/* Subtabs inside Management Modal */}
-              <div className="px-6 pt-4 pb-2 border-b border-slate-200 flex items-center gap-2 shrink-0 bg-slate-50">
+              <div className="px-5 sm:px-6 pt-3 pb-2 border-b border-slate-200 flex flex-wrap items-center gap-2 shrink-0 bg-slate-50">
                 <button
                   onClick={() => setManageTab('settings')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -1790,7 +1790,7 @@ export const AcademicCalendarView: React.FC = () => {
               </div>
 
               {/* Modal Body */}
-              <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 min-h-0">
                 {manageTab === 'settings' && (
                   <div className="space-y-6">
                     {/* Panel 1: Konfigurasi Tahun Pelajaran Aktif */}

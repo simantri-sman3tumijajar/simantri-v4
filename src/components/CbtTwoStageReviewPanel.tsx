@@ -647,14 +647,14 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
         {reviewModalItem && (
           <div
             onClick={() => setReviewModalItem(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 text-slate-800 cursor-default space-y-5 my-auto max-h-[90vh] flex flex-col"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full p-4 sm:p-6 text-slate-800 cursor-default space-y-4 sm:space-y-5 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
               <div className="flex items-start justify-between border-b border-slate-100 pb-4 shrink-0">
@@ -689,7 +689,7 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
               </div>
 
               {/* Modal Scrollable Body */}
-              <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
                 {/* Score Summary Box */}
                 <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-900 text-white">
                   <div className="text-center border-r border-slate-800">
@@ -824,14 +824,14 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
         {criticalModalOpen && targetItemsToFinalize.length > 0 && (
           <div
             onClick={() => !isFinalizing && setCriticalModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border-2 border-amber-500 max-w-lg w-full p-6 sm:p-7 text-slate-800 cursor-default space-y-5 my-auto"
+              className="bg-white rounded-3xl shadow-2xl border-2 border-amber-500 max-w-lg w-full p-5 sm:p-7 text-slate-800 cursor-default space-y-4 sm:space-y-5 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain"
             >
               {/* Warning Indicator */}
               <div className="text-center space-y-2">

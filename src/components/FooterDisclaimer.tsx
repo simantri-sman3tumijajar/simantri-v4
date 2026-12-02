@@ -104,17 +104,17 @@ export const FooterDisclaimer: React.FC = () => {
         {showPrivacyModal && (
           <div
             onClick={() => setShowPrivacyModal(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden my-auto text-slate-800 cursor-default"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden my-auto text-slate-800 cursor-default"
             >
               {/* Header Modal */}
-              <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 p-6 text-white flex items-start justify-between border-b border-slate-800">
+              <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 p-4 sm:p-6 text-white flex items-start justify-between border-b border-slate-800 shrink-0">
                 <div className="flex items-center gap-3.5">
                   <div className="p-3 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 shadow-inner">
                     <Scale className="w-7 h-7" />
@@ -157,7 +157,7 @@ export const FooterDisclaimer: React.FC = () => {
               </div>
 
               {/* Navigation Tabs Modal */}
-              <div className="bg-slate-100 p-2 border-b border-slate-200 flex flex-wrap items-center gap-1 px-4 sm:px-6">
+              <div className="bg-slate-100 p-2 border-b border-slate-200 flex flex-wrap items-center gap-1 px-4 sm:px-6 shrink-0">
                 <button
                   type="button"
                   onClick={() => setActivePrivacyTab('hukum')}
@@ -238,7 +238,7 @@ export const FooterDisclaimer: React.FC = () => {
               </div>
 
               {/* Body Content Modal */}
-              <div className="p-6 max-h-[70vh] overflow-y-auto space-y-5 text-xs text-slate-700 leading-relaxed">
+              <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 text-xs text-slate-700 leading-relaxed">
                 {/* ============================================================== */}
                 {/* TAB 1: JAMINAN PASTI UU NO. 27 TAHUN 2022 */}
                 {/* ============================================================== */}
@@ -676,7 +676,7 @@ export const FooterDisclaimer: React.FC = () => {
               </div>
 
               {/* Footer Modal */}
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
@@ -703,17 +703,17 @@ export const FooterDisclaimer: React.FC = () => {
         {showHelpModal && (
           <div
             onClick={() => setShowHelpModal(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-xs cursor-pointer overflow-y-auto"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-xs cursor-pointer overflow-y-auto"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-3xl w-full p-6 text-slate-800 cursor-default my-auto max-h-[92vh] flex flex-col overflow-hidden"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-3xl w-full p-4 sm:p-6 text-slate-800 cursor-default my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               {/* Header Helpdesk */}
-              <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-200 shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700">
                     <HelpCircle className="w-6 h-6" />
@@ -736,7 +736,7 @@ export const FooterDisclaimer: React.FC = () => {
               </div>
 
               {/* Scrollable Content */}
-              <div className="space-y-4 text-xs text-slate-600 overflow-y-auto py-4 pr-1">
+              <div className="space-y-4 text-xs text-slate-600 flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 pr-1">
                 {/* Kontak Resmi Card */}
                 <div className="p-4 bg-gradient-to-br from-indigo-50/80 via-white to-slate-50 rounded-2xl border border-indigo-100 space-y-2.5 shadow-2xs">
                   <div className="text-xs font-black text-indigo-950 flex items-center gap-2">
@@ -897,7 +897,7 @@ export const FooterDisclaimer: React.FC = () => {
               </div>
 
               {/* Footer Helpdesk */}
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <div className="pt-3 border-t border-slate-200 flex justify-end shrink-0">
                 <button
                   onClick={() => setShowHelpModal(false)}
                   className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-md"

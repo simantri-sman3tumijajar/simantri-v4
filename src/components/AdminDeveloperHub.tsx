@@ -1212,27 +1212,27 @@ Halo Peserta Didik SMAN 3 Tumijajar!
       {/* Modal Tambah Prompt Baru */}
       <AnimatePresence>
         {isAddPromptModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5"
+              className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Bot className="w-5 h-5 text-indigo-600" />
-                  <h3 className="font-bold text-base text-slate-900">Tambah Prompt System Instruction Baru</h3>
+              <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bot className="w-5 h-5 text-indigo-600 shrink-0" />
+                  <h3 className="font-bold text-sm sm:text-base text-slate-900 truncate">Tambah Prompt System Instruction Baru</h3>
                 </div>
                 <button
                   onClick={() => setIsAddPromptModalOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleCreateNewPrompt} className="space-y-4">
+              <form onSubmit={handleCreateNewPrompt} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Nama Prompt / Modul

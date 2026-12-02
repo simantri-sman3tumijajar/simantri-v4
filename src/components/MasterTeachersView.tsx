@@ -2576,7 +2576,7 @@ export const MasterTeachersView: React.FC = () => {
       {/* Edit / Add Modal */}
       <AnimatePresence>
         {isModalOpen && editingTeacher && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -3253,7 +3253,7 @@ export const MasterTeachersView: React.FC = () => {
       {/* Delete confirmation modal */}
       <AnimatePresence>
         {deleteId && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -3289,7 +3289,7 @@ export const MasterTeachersView: React.FC = () => {
       {/* Teacher Excel Import Preview Modal */}
       <AnimatePresence>
         {isPreviewModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -3316,7 +3316,7 @@ export const MasterTeachersView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-5 overflow-y-auto space-y-3 flex-1">
+              <div className="p-5 overflow-y-auto space-y-3 flex-1 min-h-0 overscroll-contain">
                 <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Sistem berhasil mengekstrak {previewTeachers.length} calon akun guru dari file Excel.</span>
@@ -3425,7 +3425,7 @@ export const MasterTeachersView: React.FC = () => {
 
         {/* Modal Atur Penugasan CBT Khusus Guru Mapel */}
         {cbtAssignTargetTeacher && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}

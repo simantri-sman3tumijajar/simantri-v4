@@ -332,13 +332,13 @@ export const PublicExamScheduleModal: React.FC<PublicExamScheduleModalProps> = (
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto bg-slate-950/75 backdrop-blur-md select-none">
+      <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 md:p-6 overflow-y-auto bg-slate-950/75 backdrop-blur-md select-none">
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 15 }}
           transition={{ duration: 0.22, ease: 'easeOut' }}
-          className="relative w-full max-w-6xl max-h-[92vh] bg-white rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden text-slate-800"
+          className="relative w-full max-w-6xl my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-3rem)] bg-white rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden text-slate-800"
         >
           {/* Top Bar Header Resmi */}
           <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 sm:p-6 border-b border-indigo-900/40 shrink-0">
@@ -485,7 +485,7 @@ export const PublicExamScheduleModal: React.FC<PublicExamScheduleModalProps> = (
           </div>
 
           {/* Table Container (Scrollable) */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 divide-y divide-slate-100">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 divide-y divide-slate-100">
             {filteredSchedules.length === 0 ? (
               /* EMPTY STATE */
               <div className="py-16 text-center space-y-3">

@@ -446,7 +446,7 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
     <AnimatePresence>
       <div 
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-8 bg-slate-950/80 backdrop-blur-md overflow-y-auto cursor-pointer"
+        className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 md:p-8 bg-slate-950/80 backdrop-blur-md overflow-y-auto overscroll-contain cursor-pointer"
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}

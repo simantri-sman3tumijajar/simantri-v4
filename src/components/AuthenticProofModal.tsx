@@ -117,7 +117,7 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
       {/* Lightbox for Scanned Photos */}
       <AnimatePresence>
         {selectedLightboxImage && (
@@ -126,7 +126,7 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
               setSelectedLightboxImage(null);
               setLightboxZoom(100);
             }}
-            className="fixed inset-0 z-60 bg-black/90 flex flex-col items-center justify-center p-4 select-none"
+            className="fixed inset-0 z-60 bg-black/90 flex flex-col items-center justify-between p-3 sm:p-4 overflow-hidden select-none"
           >
             {/* Floating Top Toolbar */}
             <div
@@ -201,20 +201,20 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
             {/* Image Preview Area */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex-1 overflow-auto w-full flex items-center justify-center p-4 pt-16"
+              className="flex-1 min-h-0 overflow-auto w-full flex justify-center p-4 pt-16"
             >
               <div
-                className="transition-transform duration-200 ease-out flex items-center justify-center"
+                className="transition-transform duration-200 ease-out flex items-center justify-center my-auto"
                 style={{ transform: `scale(${lightboxZoom / 100})`, transformOrigin: 'center center' }}
               >
                 <img
                   src={selectedLightboxImage}
                   alt="Pratinjau Lembar Jawaban Siswa"
-                  className="max-h-[80vh] w-auto max-w-full object-contain rounded-xl shadow-2xl border border-white/20"
+                  className="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full object-contain rounded-xl shadow-2xl border border-white/20"
                 />
               </div>
             </div>
-            <p className="text-white/70 text-[11px] font-semibold mt-1">
+            <p className="text-white/70 text-[11px] font-semibold mt-1 text-center shrink-0">
               Gunakan tombol Zoom (+ / -) di atas atau putar roda tetikus untuk memperbesar/memperkecil gambar
             </p>
           </div>

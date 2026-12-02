@@ -43,13 +43,13 @@ export const AIProgressBar: React.FC<AIProgressBarProps> = ({
   const remainingEstimate = Math.max(1, Math.round(estimatedSeconds - elapsed));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 12 }}
         transition={{ duration: 0.22, ease: 'easeOut' }}
-        className="bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl max-w-md w-full p-6 text-white relative overflow-hidden my-auto flex flex-col"
+        className="bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 text-white relative overflow-x-hidden overflow-y-auto overscroll-contain my-auto max-h-[calc(100dvh-1.5rem)] flex flex-col"
       >
         {/* Glow ambient background circles */}
         <div className="absolute top-0 right-0 -mr-12 -mt-12 w-48 h-48 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />

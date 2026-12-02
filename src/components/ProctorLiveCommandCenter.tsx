@@ -724,7 +724,7 @@ export const ProctorLiveCommandCenter: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-3 pt-3 pr-1">
+          <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto space-y-3 pt-3 pr-1">
             {alertFeed.map((alert) => (
               <div
                 key={alert.id}
@@ -780,8 +780,8 @@ export const ProctorLiveCommandCenter: React.FC = () => {
 
       {/* Modal Kirim Pesan Layar (Direct Warning Push) */}
       {messageTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="max-w-md w-full bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-in my-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain">
             <div className="flex items-center gap-3 text-indigo-600 pb-2 border-b border-slate-100">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center font-bold">
                 <Send className="w-5 h-5" />
@@ -827,8 +827,8 @@ export const ProctorLiveCommandCenter: React.FC = () => {
 
       {/* Modal Diskualifikasi / Force Submit */}
       {disqualifyTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="max-w-md w-full bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-in my-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain">
             <div className="flex items-center gap-3 text-red-600 pb-2 border-b border-slate-100">
               <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center font-bold">
                 <FileX className="w-5 h-5" />

@@ -792,16 +792,16 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
         {selectedUnitDetail && (
           <div
             onClick={() => setSelectedUnitDetail(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
+            className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto cursor-pointer"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 text-slate-800 cursor-default space-y-5"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 text-slate-800 cursor-default my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
                     <Monitor className="w-5 h-5" />
@@ -827,6 +827,7 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
                 </button>
               </div>
 
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
               {/* Status details */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -906,7 +907,9 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
                 </div>
               )}
 
-              <div className="flex justify-end pt-2">
+              </div>
+
+              <div className="flex justify-end pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setSelectedUnitDetail(null)}

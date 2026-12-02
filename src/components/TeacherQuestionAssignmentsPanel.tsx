@@ -548,14 +548,14 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
       {/* Modal Admin: Beri Tugas Baru */}
       <AnimatePresence>
         {isAssignModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+              className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
             >
-              <div className="p-5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+              <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-indigo-500/20 flex items-center justify-center text-indigo-300">
                     <BookOpen className="w-5 h-5" />
@@ -574,7 +574,7 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </button>
               </div>
 
-              <form onSubmit={handleCreateAssignment} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCreateAssignment} className="p-4 sm:p-5 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {/* Pilih Guru Mapel */}
                 <div>
                   <label className="block font-bold text-slate-800 mb-1">
@@ -608,7 +608,7 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </div>
 
                 {/* Pilih Mata Pelajaran & Kategori */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
                       Mata Pelajaran <span className="text-rose-500">*</span>
@@ -651,7 +651,7 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </div>
 
                 {/* Target Jumlah Soal & Tenggat Waktu */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
                       Target Jumlah Soal <span className="text-rose-500">*</span>
@@ -721,14 +721,14 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
       {/* Modal Admin: Catatan Revisi */}
       <AnimatePresence>
         {revisionModalAssignment && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+              className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
             >
-              <div className="p-4 bg-amber-500 text-slate-950 flex items-center justify-between">
+              <div className="p-4 bg-amber-500 text-slate-950 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" />
                   <h3 className="font-extrabold text-sm">Kembalikan untuk Revisi</h3>
@@ -742,7 +742,7 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </button>
               </div>
 
-              <div className="p-5 space-y-4 text-xs">
+              <div className="p-4 sm:p-5 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <p className="text-slate-600">
                   Tuliskan poin-poin yang perlu diperbaiki oleh{' '}
                   <strong className="text-slate-900">{revisionModalAssignment.teacherName}</strong> pada paket soal{' '}
