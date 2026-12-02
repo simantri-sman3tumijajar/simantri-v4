@@ -213,6 +213,8 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     saveHistoricalLegerRecord,
     deleteHistoricalLegerRecord,
     updateSchoolInfo,
+    setCurrentView,
+    setSelectedModule,
   } = useApp();
   const school: SchoolInfo = state.schoolInfo || {};
   const isAdmin =
@@ -277,6 +279,19 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
+
+  const handleSwitchTab = (nextTab: 'tab1' | 'tab2' | 'tab_erapor' | 'tab3' | 'tab4') => {
+    setActiveTab(nextTab);
+    setSelectedModule('rekap-nilai');
+    const viewMap: Record<'tab1' | 'tab2' | 'tab_erapor' | 'tab3' | 'tab4', string> = {
+      tab1: 'rekap-nilai-leger',
+      tab2: 'rekap-nilai-cp',
+      tab3: 'rekap-nilai-olahranking',
+      tab4: 'rekap-nilai-cetak',
+      tab_erapor: 'rekap-nilai-erapor',
+    };
+    setCurrentView(viewMap[nextTab]);
+  };
 
   useEffect(() => {
     if (initialClass) setSelectedClass(initialClass);
@@ -2690,7 +2705,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
           <button
             type="button"
-            onClick={() => setActiveTab('tab1')}
+            onClick={() => handleSwitchTab('tab1')}
             className={`px-4 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'tab1'
                 ? 'bg-indigo-600 text-white shadow-md'
@@ -2703,7 +2718,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('tab2')}
+            onClick={() => handleSwitchTab('tab2')}
             className={`px-4 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'tab2'
                 ? 'bg-indigo-600 text-white shadow-md'
@@ -2716,7 +2731,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('tab3')}
+            onClick={() => handleSwitchTab('tab3')}
             className={`px-4 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'tab3'
                 ? 'bg-indigo-600 text-white shadow-md'
@@ -2729,7 +2744,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('tab4')}
+            onClick={() => handleSwitchTab('tab4')}
             className={`px-4 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'tab4'
                 ? 'bg-amber-500 text-slate-950 shadow-md'
@@ -2742,7 +2757,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('tab_erapor')}
+            onClick={() => handleSwitchTab('tab_erapor')}
             className={`px-3.5 py-2.5 rounded-2xl font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer ml-auto ${
               activeTab === 'tab_erapor'
                 ? 'bg-gradient-to-r from-blue-700 to-indigo-700 text-white shadow-md ring-2 ring-blue-300'
@@ -5516,7 +5531,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         onImportSuccess={(record: HistoricalLegerImportRecord) => {
           setSelectedHistoricalId(record.id);
           setTab4ViewMode('historical_leger');
-          setActiveTab('tab4');
+          handleSwitchTab('tab4');
         }}
       />
     </div>

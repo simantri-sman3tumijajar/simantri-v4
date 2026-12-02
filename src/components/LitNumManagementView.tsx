@@ -86,6 +86,8 @@ export const LitNumManagementView: React.FC = () => {
     showToast,
     activeLitNumTab,
     setActiveLitNumTab,
+    setSelectedModule,
+    setCurrentView,
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.isAdmin;
@@ -119,6 +121,8 @@ export const LitNumManagementView: React.FC = () => {
   const handleSwitchTab = (tab: 'dashboard' | 'analytics' | 'bank_soal' | 'upload_rapor' | 'upload_googleform' | 'rekap') => {
     setActiveTab(tab);
     setActiveLitNumTab(tab);
+    setSelectedModule('litnum');
+    setCurrentView('litnum-management');
   };
 
   // Multi-file Google Form Upload states
@@ -356,7 +360,7 @@ export const LitNumManagementView: React.FC = () => {
     if (success) {
       setParsedFormResults([]);
       setCachedUploadedFiles([]);
-      setActiveTab('rekap');
+      handleSwitchTab('rekap');
     }
   };
 

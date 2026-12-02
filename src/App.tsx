@@ -98,7 +98,20 @@ const RouteChunkFallback: React.FC = () => (
 const MainAppLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { state, currentUser, setCurrentUser, currentView, setCurrentView, loading, showToast, selectedModule, setSelectedModule, clearAllFeedbacks } = useApp();
+  const {
+    state,
+    currentUser,
+    setCurrentUser,
+    currentView,
+    setCurrentView,
+    loading,
+    showToast,
+    selectedModule,
+    setSelectedModule,
+    activeExamTab,
+    setActiveExamTab,
+    clearAllFeedbacks,
+  } = useApp();
 
   // Periodic & automatic smooth scroll-to-top whenever routes, modules, or views change across the system
   useAutoScrollToTop([location.pathname, currentView, selectedModule], { smooth: true });
@@ -380,8 +393,79 @@ const MainAppLayout: React.FC = () => {
       currentView === 'kesiswaan-dashboard' ||
       currentView === 'kesiswaan-ringkasan';
 
+    const examViews = [
+      'exam-token',
+      'exam-credentials',
+      'exam-cards',
+      'exam-schedules',
+      'exam-assignments',
+      'exam-attendance',
+      'exam-management',
+      'exam-rooms',
+      'exam-proctor-schedules',
+      'exam-proctor-mobile',
+      'exam-security',
+      'cbt-admin-policy',
+      'cbt-operator-session',
+      'cbt-proctor-live',
+      'proctor-monitor',
+      'exam-proctor-monitor',
+    ];
+    const rekapNilaiViews = [
+      'rekap-nilai-dashboard',
+      'rekap-nilai-leger',
+      'rekap-nilai-cp',
+      'rekap-nilai-erapor',
+      'rekap-nilai-olahranking',
+      'rekap-nilai-cetak',
+    ];
+    const sumatifExclusiveViews = [
+      'assessments',
+      'mass-grading',
+      'item-analysis',
+      'raport-sts',
+      'student-grades',
+    ];
+    const manageViews = [
+      'students',
+      'teachers',
+      'classes-subjects',
+      'academic-calendar',
+      'archives',
+      'feedback-center',
+      'ai-studio-hub',
+      'announcements',
+    ];
+
+    // Keep Exam sub-tab state synchronized whenever currentView points to a specific exam tab
+    const examTabByView: Record<string, 'token' | 'credentials' | 'assignments' | 'schedules' | 'cards'> = {
+      'exam-token': 'token',
+      'exam-credentials': 'credentials',
+      'exam-cards': 'cards',
+      'exam-schedules': 'schedules',
+      'exam-assignments': 'assignments',
+    };
+    const desiredExamTab = examTabByView[currentView];
+    if (desiredExamTab && activeExamTab !== desiredExamTab) {
+      setActiveExamTab(desiredExamTab);
+    }
+
     if (liveUser.role === 'kepala_sekolah' || liveUser.isKepalaSekolah) {
-      if (selectedModule !== 'supervisi' && selectedModule !== 'rekap-nilai' && selectedModule !== 'sumatif' && selectedModule !== 'manajemen-data' && selectedModule !== 'bk-hebat' && selectedModule !== 'manajemen-ujian' && selectedModule !== 'litnum' && selectedModule !== 'kesiswaan') {
+      if (currentView.startsWith('supervisi-') && selectedModule !== 'supervisi') {
+        setSelectedModule('supervisi');
+      } else if (rekapNilaiViews.includes(currentView) && selectedModule !== 'rekap-nilai') {
+        setSelectedModule('rekap-nilai');
+      } else if (sumatifExclusiveViews.includes(currentView) && selectedModule !== 'sumatif') {
+        setSelectedModule('sumatif');
+      } else if (examViews.includes(currentView) && selectedModule !== 'manajemen-ujian') {
+        setSelectedModule('manajemen-ujian');
+      } else if ((currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && selectedModule !== 'bk-hebat') {
+        setSelectedModule('bk-hebat');
+      } else if (currentView === 'litnum-management' && selectedModule !== 'litnum') {
+        setSelectedModule('litnum');
+      } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
+        setSelectedModule('kesiswaan');
+      } else if (selectedModule !== 'supervisi' && selectedModule !== 'rekap-nilai' && selectedModule !== 'sumatif' && selectedModule !== 'manajemen-data' && selectedModule !== 'bk-hebat' && selectedModule !== 'manajemen-ujian' && selectedModule !== 'litnum' && selectedModule !== 'kesiswaan') {
         setSelectedModule('supervisi');
       }
       const allowedForKepsek = [
@@ -402,11 +486,25 @@ const MainAppLayout: React.FC = () => {
         'archives',
         'academic-calendar',
         'bimbingan-konseling',
+        'bk-konseling',
+        'bk-kerawanan',
+        'bk-karir',
+        'bk-emosi',
+        'bk-rujukan',
+        'bk-kebiasaan',
+        'bk-akuntabilitas',
         'assessments',
+        'mass-grading',
         'student-grades',
         'item-analysis',
         'berita-acara',
         'raport-sts',
+        'rekap-nilai-dashboard',
+        'rekap-nilai-leger',
+        'rekap-nilai-cp',
+        'rekap-nilai-erapor',
+        'rekap-nilai-olahranking',
+        'rekap-nilai-cetak',
         'announcements',
         'students',
         'exam-management',
@@ -438,36 +536,13 @@ const MainAppLayout: React.FC = () => {
         setCurrentView('kesiswaan');
       }
     } else if (liveUser.role === 'admin' || liveUser.role === 'operator' || liveUser.isAdmin || liveUser.isOperator) {
-      const manageViews = [
-        'students',
-        'teachers',
-        'classes-subjects',
-        'academic-calendar',
-        'archives',
-        'feedback-center',
-        'ai-studio-hub',
-        'announcements',
-      ];
-      const examViews = [
-        'exam-token',
-        'exam-credentials',
-        'exam-cards',
-        'exam-schedules',
-        'exam-assignments',
-        'exam-attendance',
-        'exam-management',
-        'exam-rooms',
-        'exam-proctor-schedules',
-        'exam-proctor-mobile',
-        'exam-security',
-        'cbt-admin-policy',
-        'cbt-operator-session',
-        'cbt-proctor-live',
-        'proctor-monitor',
-      ];
-      // Automatically sync module to 'manajemen-data' or 'manajemen-ujian' when visiting specific views
+      // Automatically sync selectedModule whenever visiting views belonging to a specific module
       if (manageViews.includes(currentView) && selectedModule !== 'manajemen-data' && selectedModule !== 'kesiswaan' && selectedModule !== 'bk-hebat' && selectedModule !== 'litnum') {
         setSelectedModule('manajemen-data');
+      } else if (rekapNilaiViews.includes(currentView) && selectedModule !== 'rekap-nilai') {
+        setSelectedModule('rekap-nilai');
+      } else if (sumatifExclusiveViews.includes(currentView) && selectedModule !== 'sumatif') {
+        setSelectedModule('sumatif');
       } else if (examViews.includes(currentView) && selectedModule !== 'manajemen-ujian') {
         setSelectedModule('manajemen-ujian');
       } else if ((currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && selectedModule !== 'bk-hebat') {
@@ -476,6 +551,8 @@ const MainAppLayout: React.FC = () => {
         setSelectedModule('litnum');
       } else if (currentView === 'tugas' && selectedModule !== 'tugas') {
         setSelectedModule('tugas');
+      } else if (currentView.startsWith('supervisi-') && selectedModule !== 'supervisi') {
+        setSelectedModule('supervisi');
       } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
         setSelectedModule('kesiswaan');
         if (currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard') {
@@ -494,26 +571,6 @@ const MainAppLayout: React.FC = () => {
     ) {
       const isGuruBK = attendanceCaps.isGuruBK;
       const isGuruMapel = attendanceCaps.isGuruMapel;
-
-      const examViews = [
-        'exam-token',
-        'exam-credentials',
-        'exam-cards',
-        'exam-schedules',
-        'exam-assignments',
-        'exam-attendance',
-        'exam-security',
-        'cbt-admin-policy',
-        'cbt-operator-session',
-        'cbt-proctor-live',
-        'exam-management',
-        'exam-rooms',
-        'exam-proctor-schedules',
-        'exam-proctor-mobile',
-        'proctor-monitor',
-        'exam-proctor-monitor',
-      ];
-
       const hasKesiswaanAccess = canAccessKesiswaanPath(liveUser);
 
       const resolveAllowedAttendanceView = (desired: string): string => {
@@ -532,10 +589,16 @@ const MainAppLayout: React.FC = () => {
         return getCanonicalAttendanceView(liveUser);
       };
 
-      if (examViews.includes(currentView) && selectedModule !== 'manajemen-ujian') {
+      if (rekapNilaiViews.includes(currentView) && selectedModule !== 'rekap-nilai') {
+        setSelectedModule('rekap-nilai');
+      } else if (sumatifExclusiveViews.includes(currentView) && selectedModule !== 'sumatif') {
+        setSelectedModule('sumatif');
+      } else if (examViews.includes(currentView) && selectedModule !== 'manajemen-ujian') {
         setSelectedModule('manajemen-ujian');
       } else if (currentView === 'litnum-management' && selectedModule !== 'litnum') {
         setSelectedModule('litnum');
+      } else if (currentView === 'tugas' && selectedModule !== 'tugas') {
+        setSelectedModule('tugas');
       } else if ((currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && selectedModule !== 'bk-hebat') {
         setSelectedModule('bk-hebat');
       } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
@@ -573,7 +636,7 @@ const MainAppLayout: React.FC = () => {
         }
       }
     }
-  }, [currentUser, state?.teachers, state?.classes, state?.subjects, currentView, setCurrentView, selectedModule, setSelectedModule]);
+  }, [currentUser, state?.teachers, state?.classes, state?.subjects, currentView, setCurrentView, selectedModule, setSelectedModule, activeExamTab, setActiveExamTab]);
 
   const handleLogoutConfirm = () => {
     setCurrentUser(null);
@@ -640,31 +703,45 @@ const MainAppLayout: React.FC = () => {
           onSelectModule={(mod) => {
             scrollToTop({ smooth: true });
             setSelectedModule(mod);
-            let nextView = 'dashboard';
-            if (mod === 'pengawas') {
-              nextView = 'standalone-supervisor';
-            } else if (mod === 'sumatif') {
-              nextView = currentView !== 'rekap-nilai-leger' ? 'assessments' : currentView;
-            } else if (mod === 'rekap-nilai') {
-              nextView = 'rekap-nilai-dashboard';
-            } else if (mod === 'manajemen-data') {
-              nextView = 'students';
-            } else if (mod === 'bk-hebat') {
-              nextView = 'bimbingan-konseling';
-            } else if (mod === 'manajemen-ujian') {
-              nextView = 'exam-management';
-            } else if (mod === 'litnum') {
-              nextView = 'litnum-management';
-            } else if (mod === 'tugas') {
-              nextView = 'tugas';
-            } else if (mod === 'kesiswaan') {
-              const liveUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
-              nextView = getCanonicalAttendanceView(liveUser);
-            } else if (mod === 'supervisi') {
-              nextView = 'supervisi-dashboard';
-            }
-            setCurrentView(nextView);
             const liveUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
+            const viewBelongsToModule =
+              (mod === 'pengawas' && currentView === 'standalone-supervisor') ||
+              (mod === 'sumatif' && ['assessments', 'mass-grading', 'item-analysis', 'raport-sts', 'student-grades', 'berita-acara'].includes(currentView)) ||
+              (mod === 'rekap-nilai' && currentView.startsWith('rekap-nilai-')) ||
+              (mod === 'manajemen-data' && ['dashboard', 'students', 'teachers', 'classes-subjects', 'academic-calendar', 'announcements', 'archives', 'feedback-center', 'ai-studio-hub'].includes(currentView)) ||
+              (mod === 'bk-hebat' && (currentView === 'bimbingan-konseling' || currentView.startsWith('bk-') || currentView === 'students')) ||
+              (mod === 'manajemen-ujian' && (currentView === 'exam-management' || currentView.startsWith('exam-') || currentView.startsWith('cbt-') || currentView === 'proctor-monitor' || currentView === 'berita-acara')) ||
+              (mod === 'litnum' && currentView === 'litnum-management') ||
+              (mod === 'tugas' && currentView === 'tugas') ||
+              (mod === 'kesiswaan' && (currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || currentView === 'absensi-mapel' || currentView.startsWith('absensi-mapel-') || currentView === 'jurnal-mengajar')) ||
+              (mod === 'supervisi' && currentView.startsWith('supervisi-'));
+
+            let nextView = currentView;
+            if (!viewBelongsToModule) {
+              nextView = 'dashboard';
+              if (mod === 'pengawas') {
+                nextView = 'standalone-supervisor';
+              } else if (mod === 'sumatif') {
+                nextView = 'assessments';
+              } else if (mod === 'rekap-nilai') {
+                nextView = 'rekap-nilai-dashboard';
+              } else if (mod === 'manajemen-data') {
+                nextView = 'students';
+              } else if (mod === 'bk-hebat') {
+                nextView = 'bimbingan-konseling';
+              } else if (mod === 'manajemen-ujian') {
+                nextView = 'exam-management';
+              } else if (mod === 'litnum') {
+                nextView = 'litnum-management';
+              } else if (mod === 'tugas') {
+                nextView = 'tugas';
+              } else if (mod === 'kesiswaan') {
+                nextView = getCanonicalAttendanceView(liveUser);
+              } else if (mod === 'supervisi') {
+                nextView = 'supervisi-dashboard';
+              }
+              setCurrentView(nextView);
+            }
             const target = getPathnameFromModule(mod, nextView, liveUser);
             navigate(target, { replace: true });
           }}

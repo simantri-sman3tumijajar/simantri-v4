@@ -186,6 +186,51 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
     }
   }, [initialTab, isPureGuruMapel, capabilities.canViewAllClassesDaily]);
 
+  const handleSwitchWorkspaceMode = (mode: 'harian' | 'mapel') => {
+    setWorkspaceMode(mode);
+    setSelectedModule('kesiswaan');
+    if (mode === 'mapel') {
+      setCurrentView(
+        mapelSubTab === 'riwayat'
+          ? 'absensi-mapel-riwayat'
+          : mapelSubTab === 'rekap'
+          ? 'absensi-mapel-rekap'
+          : 'absensi-mapel'
+      );
+      return;
+    }
+
+    const nextDailyTab =
+      !capabilities.canViewAllClassesDaily && activeTab === 'ringkasan' ? 'input' : activeTab;
+    setActiveTab(nextDailyTab);
+    setCurrentView(
+      nextDailyTab === 'ringkasan' && hasKesiswaanAccess
+        ? 'kesiswaan'
+        : nextDailyTab === 'rekap'
+        ? 'kesiswaan-rekap'
+        : nextDailyTab === 'rawan'
+        ? 'kesiswaan-rawan'
+        : 'kesiswaan-input'
+    );
+  };
+
+  const handleSwitchDailyTab = (tab: 'ringkasan' | 'input' | 'rekap' | 'rawan') => {
+    const resolvedTab =
+      !capabilities.canViewAllClassesDaily && tab === 'ringkasan' ? 'input' : tab;
+    setWorkspaceMode('harian');
+    setActiveTab(resolvedTab);
+    setSelectedModule('kesiswaan');
+    setCurrentView(
+      resolvedTab === 'ringkasan' && hasKesiswaanAccess
+        ? 'kesiswaan'
+        : resolvedTab === 'rekap'
+        ? 'kesiswaan-rekap'
+        : resolvedTab === 'rawan'
+        ? 'kesiswaan-rawan'
+        : 'kesiswaan-input'
+    );
+  };
+
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
   const [isClearingAll, setIsClearingAll] = useState(false);
@@ -1020,7 +1065,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           {capabilities.canAccessDailyAttendance && (
             <button
               type="button"
-              onClick={() => setWorkspaceMode('harian')}
+              onClick={() => handleSwitchWorkspaceMode('harian')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 workspaceMode === 'harian'
                   ? 'bg-slate-900 text-white shadow-xs'
@@ -1040,7 +1085,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           {capabilities.canAccessSubjectJournal && (
             <button
               type="button"
-              onClick={() => setWorkspaceMode('mapel')}
+              onClick={() => handleSwitchWorkspaceMode('mapel')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 workspaceMode === 'mapel'
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -1059,7 +1104,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center gap-1.5 shadow-xs">
           <button
             type="button"
-            onClick={() => setActiveTab('input')}
+            onClick={() => handleSwitchDailyTab('input')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
               activeTab === 'input' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
@@ -1068,7 +1113,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('rekap')}
+            onClick={() => handleSwitchDailyTab('rekap')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
               activeTab === 'rekap' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
@@ -1077,7 +1122,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('rawan')}
+            onClick={() => handleSwitchDailyTab('rawan')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'rawan' ? 'bg-rose-600 text-white' : 'text-rose-700 hover:bg-rose-50'
             }`}
@@ -1377,10 +1422,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                             type="button"
                             onClick={() => {
                               setSelectedClass(item.student.kelas);
-                              setActiveTab('input');
-                              if (hasKesiswaanAccess) {
-                                setCurrentView('kesiswaan-input');
-                              }
+                              handleSwitchDailyTab('input');
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
                           >
@@ -1424,10 +1466,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                   key={cls.id}
                   onClick={() => {
                     setSelectedClass(cls.nama);
-                    setActiveTab('input');
-                    if (hasKesiswaanAccess) {
-                      setCurrentView('kesiswaan-input');
-                    }
+                    handleSwitchDailyTab('input');
                   }}
                   className={`p-4 rounded-2xl border transition-all cursor-pointer group hover:shadow-md active:scale-98 ${
                     hasRecorded
@@ -2417,7 +2456,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                 type="button"
                                 onClick={() => {
                                   setSelectedClass(item.student.kelas);
-                                  setActiveTab('input');
+                                  handleSwitchDailyTab('input');
                                 }}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs"
                               >

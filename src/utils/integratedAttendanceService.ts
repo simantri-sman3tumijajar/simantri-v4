@@ -195,12 +195,14 @@ export function getDailyCrossCheckForStudent(
 export interface StudentSemesterRecapRow {
   student: Student;
   totalPertemuan: number;
+  ada: number; // ✓ Ada di kelas (H / legacy T)
+  tidakAda: number; // ✗ Tidak ada di kelas (A / legacy S, I)
   h: number;
   s: number;
   i: number;
   a: number;
   t: number;
-  persentase: number; // (H + T) / TotalPertemuan * 100
+  persentase: number; // ada / TotalPertemuan * 100
   statusKategori: 'baik' | 'peringatan' | 'kritis';
 }
 
@@ -258,13 +260,17 @@ export function computeSubjectSemesterRecap(params: {
   const rows: StudentSemesterRecapRow[] = classStudents.map((student) => {
     const c = countsMap.get(student.id) || { h: 0, s: 0, i: 0, a: 0, t: 0, count: 0 };
     const denom = c.count > 0 ? c.count : totalPertemuan;
-    const persentase = denom > 0 ? Math.round(((c.h + c.t) / denom) * 1000) / 10 : 100;
+    const ada = c.h + c.t;
+    const tidakAda = c.a + c.s + c.i;
+    const persentase = denom > 0 ? Math.round((ada / denom) * 1000) / 10 : 100;
     const statusKategori: 'baik' | 'peringatan' | 'kritis' =
       persentase >= 85 ? 'baik' : persentase >= 75 ? 'peringatan' : 'kritis';
 
     return {
       student,
       totalPertemuan: denom,
+      ada,
+      tidakAda,
       h: c.h,
       s: c.s,
       i: c.i,

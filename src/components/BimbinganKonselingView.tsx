@@ -174,6 +174,58 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
     }
   }, [activeTabFromParent]);
 
+  const handleNavigateMainTab = (main: 'preventif' | 'intervensi' | 'karir' | 'akuntabilitas') => {
+    setActiveMainTab(main);
+    setSelectedModule('bk-hebat');
+    if (main === 'preventif') {
+      const target =
+        preventifSubTab === 'emosi'
+          ? 'bk-emosi'
+          : preventifSubTab === 'kebiasaan'
+          ? 'bk-kebiasaan'
+          : 'bimbingan-konseling';
+      setCurrentView(target);
+    } else if (main === 'intervensi') {
+      const target =
+        intervensiSubTab === 'rujukan'
+          ? 'bk-rujukan'
+          : intervensiSubTab === 'resiliensi'
+          ? 'bk-konseling'
+          : 'bk-kerawanan';
+      setCurrentView(target);
+    } else if (main === 'karir') {
+      setCurrentView('bk-karir');
+    } else {
+      setCurrentView('bk-akuntabilitas');
+    }
+  };
+
+  const handleNavigatePreventifSubTab = (sub: 'potensi' | 'emosi' | 'kebiasaan') => {
+    setActiveMainTab('preventif');
+    setPreventifSubTab(sub);
+    setSelectedModule('bk-hebat');
+    setCurrentView(
+      sub === 'emosi'
+        ? 'bk-emosi'
+        : sub === 'kebiasaan'
+        ? 'bk-kebiasaan'
+        : 'bimbingan-konseling'
+    );
+  };
+
+  const handleNavigateIntervensiSubTab = (sub: 'kerawanan' | 'rujukan' | 'resiliensi') => {
+    setActiveMainTab('intervensi');
+    setIntervensiSubTab(sub);
+    setSelectedModule('bk-hebat');
+    setCurrentView(
+      sub === 'rujukan'
+        ? 'bk-rujukan'
+        : sub === 'resiliensi'
+        ? 'bk-konseling'
+        : 'bk-kerawanan'
+    );
+  };
+
   // Classes list for filter
   const classesList = useMemo(() => {
     const setCls = new Set<string>();
@@ -453,7 +505,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {/* Main 4 Navigation Tabs */}
       <div className="bg-slate-200/90 p-1.5 rounded-2xl flex flex-wrap items-center gap-1.5 shadow-inner border border-slate-300">
         <button
-          onClick={() => setActiveMainTab('preventif')}
+          onClick={() => handleNavigateMainTab('preventif')}
           className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
             activeMainTab === 'preventif'
               ? 'bg-purple-600 text-white shadow-md'
@@ -465,7 +517,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveMainTab('intervensi')}
+          onClick={() => handleNavigateMainTab('intervensi')}
           className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
             activeMainTab === 'intervensi'
               ? 'bg-purple-600 text-white shadow-md'
@@ -477,7 +529,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveMainTab('karir')}
+          onClick={() => handleNavigateMainTab('karir')}
           className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
             activeMainTab === 'karir'
               ? 'bg-purple-600 text-white shadow-md'
@@ -489,7 +541,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveMainTab('akuntabilitas')}
+          onClick={() => handleNavigateMainTab('akuntabilitas')}
           className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
             activeMainTab === 'akuntabilitas'
               ? 'bg-purple-600 text-white shadow-md'
@@ -509,7 +561,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
           {/* Sub-tab selection */}
           <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
             <button
-              onClick={() => setPreventifSubTab('potensi')}
+              onClick={() => handleNavigatePreventifSubTab('potensi')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'potensi'
                   ? 'bg-purple-100 text-purple-900 font-black'
@@ -521,7 +573,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
             </button>
 
             <button
-              onClick={() => setPreventifSubTab('emosi')}
+              onClick={() => handleNavigatePreventifSubTab('emosi')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'emosi'
                   ? 'bg-purple-100 text-purple-900 font-black'
@@ -533,7 +585,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
             </button>
 
             <button
-              onClick={() => setPreventifSubTab('kebiasaan')}
+              onClick={() => handleNavigatePreventifSubTab('kebiasaan')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'kebiasaan'
                   ? 'bg-purple-100 text-purple-900 font-black'
@@ -948,7 +1000,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
           {/* Sub-tab selection */}
           <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
             <button
-              onClick={() => setIntervensiSubTab('kerawanan')}
+              onClick={() => handleNavigateIntervensiSubTab('kerawanan')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 intervensiSubTab === 'kerawanan'
                   ? 'bg-rose-100 text-rose-900 font-black'
@@ -960,7 +1012,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
             </button>
 
             <button
-              onClick={() => setIntervensiSubTab('rujukan')}
+              onClick={() => handleNavigateIntervensiSubTab('rujukan')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 intervensiSubTab === 'rujukan'
                   ? 'bg-rose-100 text-rose-900 font-black'
@@ -972,7 +1024,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
             </button>
 
             <button
-              onClick={() => setIntervensiSubTab('resiliensi')}
+              onClick={() => handleNavigateIntervensiSubTab('resiliensi')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 intervensiSubTab === 'resiliensi'
                   ? 'bg-rose-100 text-rose-900 font-black'

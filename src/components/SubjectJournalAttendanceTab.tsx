@@ -29,6 +29,7 @@ import { isClassMatch, cleanCanonicalClass } from '../utils/classHelper';
 import {
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -54,7 +55,12 @@ interface SubjectJournalAttendanceTabProps {
 
 const HARI_OPTIONS: HariMengajar[] = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const JAM_KE_PRESETS = ['1-2', '3-4', '5-6', '7-8', '9-10', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
-const STATUS_ORDER: AttendanceStatusCode[] = ['H', 'S', 'I', 'A', 'T'];
+
+const isSubjectPresent = (status?: AttendanceStatusCode | string): boolean =>
+  status !== 'A' && status !== 'S' && status !== 'I';
+
+const normalizeSubjectStatus = (status?: AttendanceStatusCode | string): AttendanceStatusCode =>
+  isSubjectPresent(status) ? 'H' : 'A';
 
 export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabProps> = ({
   initialSubTab = 'input',
@@ -67,6 +73,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
     saveJadwalMengajar,
     deleteJadwalMengajar,
     showToast,
+    setCurrentView,
+    setSelectedModule,
   } = useApp();
 
   const [subTab, setSubTab] = useState<'input' | 'riwayat' | 'rekap'>(initialSubTab);
@@ -74,6 +82,18 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
+
+  const handleSwitchSubTab = (nextTab: 'input' | 'riwayat' | 'rekap') => {
+    setSubTab(nextTab);
+    setSelectedModule('kesiswaan');
+    setCurrentView(
+      nextTab === 'riwayat'
+        ? 'absensi-mapel-riwayat'
+        : nextTab === 'rekap'
+        ? 'absensi-mapel-rekap'
+        : 'absensi-mapel'
+    );
+  };
 
   const capabilities = useMemo(
     () =>
@@ -220,7 +240,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       classStudents.forEach((st) => {
         const found = sessionDetails.find((d) => d.siswaId === st.id);
         nextMap[st.id] = {
-          status: found?.status || 'H',
+          status: normalizeSubjectStatus(found?.status),
           keterangan: found?.keterangan || '',
         };
       });
@@ -267,29 +287,37 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       next[st.id] = { status: 'H', keterangan: attendanceMap[st.id]?.keterangan || '' };
     });
     setAttendanceMap(next);
-    showToast('Semua Hadir', `Seluruh ${classStudents.length} siswa di ${selectedKelasName} ditandai Hadir (H).`, 'info');
+    showToast('Semua Ada (✓)', `Seluruh ${classStudents.length} siswa di ${selectedKelasName} ditandai Ada di kelas (✓).`, 'info');
   };
 
   const handleSyncFromDailyAttendance = () => {
     if (!sameDayDailyDoc) return;
     const next = { ...attendanceMap };
-    let copiedCount = 0;
+    let markedAbsentCount = 0;
     classStudents.forEach((st) => {
       const rec = sameDayDailyDoc.records.find((r) => r.studentId === st.id);
       if (rec && rec.status !== 'H') {
-        next[st.id] = {
-          status: rec.status,
-          keterangan: rec.keterangan || `Info Harian (${ATTENDANCE_STATUS[rec.status].label})`,
-        };
-        copiedCount++;
+        const dailyLabel = ATTENDANCE_STATUS[rec.status]?.label || rec.status;
+        if (rec.status === 'T') {
+          next[st.id] = {
+            status: 'H',
+            keterangan: rec.keterangan || `Info Harian: ${dailyLabel}`,
+          };
+        } else {
+          next[st.id] = {
+            status: 'A',
+            keterangan: rec.keterangan || `Info Harian: ${dailyLabel}`,
+          };
+          markedAbsentCount++;
+        }
       }
     });
     setAttendanceMap(next);
     showToast(
       'Referensi Harian Diterapkan',
-      copiedCount > 0
-        ? `${copiedCount} status S/I/A/T dari Absensi Harian telah disalin ke sesi ini.`
-        : 'Seluruh siswa tercatat Hadir pada Absensi Harian hari ini.',
+      markedAbsentCount > 0
+        ? `${markedAbsentCount} siswa tidak hadir pada Absensi Harian ditandai Tidak Ada (✗) di sesi ini.`
+        : 'Seluruh siswa tercatat hadir di Absensi Harian hari ini.',
       'info'
     );
   };
@@ -305,18 +333,15 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   }, [classStudents, studentSearch]);
 
   const sessionStats = useMemo(() => {
-    let h = 0, s = 0, i = 0, a = 0, t = 0;
+    let ada = 0, tidakAda = 0;
     classStudents.forEach((st) => {
       const code = attendanceMap[st.id]?.status || 'H';
-      if (code === 'H') h++;
-      else if (code === 'S') s++;
-      else if (code === 'I') i++;
-      else if (code === 'A') a++;
-      else if (code === 'T') t++;
+      if (isSubjectPresent(code)) ada++;
+      else tidakAda++;
     });
     const total = classStudents.length;
-    const pct = total > 0 ? Math.round(((h + t) / total) * 100) : 0;
-    return { total, h, s, i, a, t, pct };
+    const pct = total > 0 ? Math.round((ada / total) * 100) : 0;
+    return { total, ada, tidakAda, pct };
   }, [classStudents, attendanceMap]);
 
   const handleSaveSession = async (e?: React.FormEvent) => {
@@ -367,11 +392,11 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
         catatanKhusus: catatanKhusus.trim(),
         statusValidasiGuru,
         totalSiswa: sessionStats.total,
-        jumlahHadir: sessionStats.h,
-        jumlahSakit: sessionStats.s,
-        jumlahIzin: sessionStats.i,
-        jumlahAlpha: sessionStats.a,
-        jumlahTerlambat: sessionStats.t,
+        jumlahHadir: sessionStats.ada,
+        jumlahSakit: 0,
+        jumlahIzin: 0,
+        jumlahAlpha: sessionStats.tidakAda,
+        jumlahTerlambat: 0,
         createdAt: existingJurnal?.createdAt || nowIso,
         updatedAt: nowIso,
         updatedBy: currentUser?.nama || 'Guru',
@@ -394,7 +419,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           nisn: st.nisn,
           noUrut: st.noUrut,
           jenisKelamin: st.jenisKelamin,
-          status: entry.status,
+          status: normalizeSubjectStatus(entry.status),
           keterangan: entry.keterangan?.trim() || undefined,
           updatedAt: nowIso,
         };
@@ -526,7 +551,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
     if (sbj) setSelectedMapelId(sbj.id);
     setSelectedKelasName(j.kelasName);
     setJamKe(j.jamKe);
-    setSubTab('input');
+    handleSwitchSubTab('input');
     showToast('Mode Edit Dibuka', `Memuat jurnal ${j.mapelName} (${j.kelasName} · ${j.tanggal}).`, 'info');
   };
 
@@ -543,11 +568,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       Status_Guru: j.statusValidasiGuru,
       Materi_Pokok: j.materiPokok,
       Catatan_Khusus: j.catatanKhusus || '-',
-      Hadir: j.jumlahHadir ?? 0,
-      Sakit: j.jumlahSakit ?? 0,
-      Izin: j.jumlahIzin ?? 0,
-      Alpha: j.jumlahAlpha ?? 0,
-      Terlambat: j.jumlahTerlambat ?? 0,
+      Ada_Ceklis: (j.jumlahHadir ?? 0) + (j.jumlahTerlambat ?? 0),
+      Tidak_Ada_Silang: (j.jumlahAlpha ?? 0) + (j.jumlahSakit ?? 0) + (j.jumlahIzin ?? 0),
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -628,11 +650,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       Nama_Siswa: r.student.nama,
       Kelas: r.student.kelas,
       Total_Pertemuan: r.totalPertemuan,
-      Hadir: r.h,
-      Sakit: r.s,
-      Izin: r.i,
-      Alpha: r.a,
-      Terlambat: r.t,
+      Ada_Ceklis: r.ada,
+      Tidak_Ada_Silang: r.tidakAda,
       Persentase_Kehadiran: `${r.persentase}%`,
       Status:
         r.statusKategori === 'baik'
@@ -658,7 +677,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setSubTab('input')}
+            onClick={() => handleSwitchSubTab('input')}
             className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'input'
                 ? 'bg-indigo-600 text-white shadow-xs'
@@ -670,7 +689,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('riwayat')}
+            onClick={() => handleSwitchSubTab('riwayat')}
             className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'riwayat'
                 ? 'bg-indigo-600 text-white shadow-xs'
@@ -689,7 +708,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('rekap')}
+            onClick={() => handleSwitchSubTab('rekap')}
             className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'rekap'
                 ? 'bg-indigo-600 text-white shadow-xs'
@@ -957,7 +976,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   onClick={handleSyncFromDailyAttendance}
                   className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Terapkan Info S/I/A/T Harian
+                  Terapkan Ketidakhadiran Harian (✗)
                 </button>
               )}
             </div>
@@ -968,9 +987,14 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
             <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Daftar Hadir Siswa &middot; {selectedKelasName || '-'} ({classStudents.length} Siswa)
-                </h3>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Daftar Hadir Mapel &middot; {selectedKelasName || '-'} ({classStudents.length} Siswa)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Ceklis (✓) = siswa ada di mapel &middot; Silang (✗) = tidak ada di mapel (bolos atau lainnya)
+                  </p>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -990,7 +1014,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Set Semua Hadir</span>
+                  <span>Tandai Semua Ada (✓)</span>
                 </button>
               </div>
             </div>
@@ -1003,6 +1027,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
               <div className="divide-y divide-slate-100">
                 {filteredStudents.map((st, idx) => {
                   const curEntry = attendanceMap[st.id] || { status: 'H' as AttendanceStatusCode, keterangan: '' };
+                  const presentInClass = isSubjectPresent(curEntry.status);
                   const crossCheck = getDailyCrossCheckForStudent(sameDayDailyDoc, st.id);
                   return (
                     <div
@@ -1034,30 +1059,45 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                       </div>
 
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                        <div className="grid grid-cols-5 gap-1.5">
-                          {STATUS_ORDER.map((code) => {
-                            const active = curEntry.status === code;
-                            return (
-                              <button
-                                key={code}
-                                type="button"
-                                onClick={() =>
-                                  setAttendanceMap((prev) => ({
-                                    ...prev,
-                                    [st.id]: { status: code, keterangan: prev[st.id]?.keterangan || '' },
-                                  }))
-                                }
-                                title={ATTENDANCE_STATUS[code].label}
-                                className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] sm:min-w-[38px] px-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                                  active
-                                    ? ATTENDANCE_STATUS[code].activeClass + ' border-transparent'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                                }`}
-                              >
-                                {code}
-                              </button>
-                            );
-                          })}
+                        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={`Kehadiran mapel ${st.nama}`}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttendanceMap((prev) => ({
+                                ...prev,
+                                [st.id]: { status: 'H', keterangan: prev[st.id]?.keterangan || '' },
+                              }))
+                            }
+                            aria-pressed={presentInClass}
+                            title="Ceklis: Siswa ada di mata pelajaran ini"
+                            className={`min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                              presentInClass
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300'
+                            }`}
+                          >
+                            <Check className="w-4 h-4 stroke-[2.75]" />
+                            <span>Ada</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttendanceMap((prev) => ({
+                                ...prev,
+                                [st.id]: { status: 'A', keterangan: prev[st.id]?.keterangan || '' },
+                              }))
+                            }
+                            aria-pressed={!presentInClass}
+                            title="Silang: Siswa tidak ada di mata pelajaran ini (bolos atau lainnya)"
+                            className={`min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                              !presentInClass
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
+                            }`}
+                          >
+                            <X className="w-4 h-4 stroke-[2.75]" />
+                            <span>Tidak Ada</span>
+                          </button>
                         </div>
                         <input
                           type="text"
@@ -1065,11 +1105,11 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                           onChange={(e) =>
                             setAttendanceMap((prev) => ({
                               ...prev,
-                              [st.id]: { status: curEntry.status, keterangan: e.target.value },
+                              [st.id]: { status: normalizeSubjectStatus(curEntry.status), keterangan: e.target.value },
                             }))
                           }
-                          placeholder="Catatan..."
-                          className="w-full sm:w-40 px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                          placeholder="Catatan (bolos/izin/dll)..."
+                          className="w-full sm:w-44 px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                         />
                       </div>
                     </div>
@@ -1081,13 +1121,16 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
 
           {/* Sticky Summary & Save Bar */}
           <div className="sticky bottom-3 z-20 bg-slate-900 text-white rounded-2xl p-3.5 sm:px-5 shadow-lg border border-slate-700 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+            <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
               <span className="font-bold text-slate-200">Total: {sessionStats.total}</span>
-              <span className="text-emerald-300 font-bold">H: {sessionStats.h}</span>
-              <span className="text-sky-300 font-bold">S: {sessionStats.s}</span>
-              <span className="text-amber-300 font-bold">I: {sessionStats.i}</span>
-              <span className="text-rose-300 font-bold">A: {sessionStats.a}</span>
-              <span className="text-orange-300 font-bold">T: {sessionStats.t}</span>
+              <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
+                <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                Ada: {sessionStats.ada}
+              </span>
+              <span className="inline-flex items-center gap-1 text-rose-300 font-bold">
+                <X className="w-3.5 h-3.5 stroke-[2.75]" />
+                Tidak Ada: {sessionStats.tidakAda}
+              </span>
               <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-bold">
                 {sessionStats.pct}%
               </span>
@@ -1226,11 +1269,14 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap tabular-nums">
                         <div className="flex items-center gap-2 text-[11px] font-bold">
-                          <span className="text-emerald-700">H:{j.jumlahHadir ?? 0}</span>
-                          <span className="text-sky-700">S:{j.jumlahSakit ?? 0}</span>
-                          <span className="text-amber-700">I:{j.jumlahIzin ?? 0}</span>
-                          <span className="text-rose-700">A:{j.jumlahAlpha ?? 0}</span>
-                          <span className="text-orange-700">T:{j.jumlahTerlambat ?? 0}</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <Check className="w-3 h-3 stroke-[2.75]" />
+                            {(j.jumlahHadir ?? 0) + (j.jumlahTerlambat ?? 0)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
+                            <X className="w-3 h-3 stroke-[2.75]" />
+                            {(j.jumlahAlpha ?? 0) + (j.jumlahSakit ?? 0) + (j.jumlahIzin ?? 0)}
+                          </span>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1275,7 +1321,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   Rekapitulasi Kehadiran 1 Semester Per Mata Pelajaran
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Formula persentase: (Hadir + Terlambat) / Total Pertemuan &times; 100%
+                  Formula persentase: Total Ada (✓) / Total Pertemuan &times; 100%
                 </p>
               </div>
               <button
@@ -1365,11 +1411,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   <th className="py-3 px-4">No</th>
                   <th className="py-3 px-4">Nama Siswa</th>
                   <th className="py-3 px-4 text-center">Pertemuan</th>
-                  <th className="py-3 px-3 text-center text-emerald-700">H</th>
-                  <th className="py-3 px-3 text-center text-sky-700">S</th>
-                  <th className="py-3 px-3 text-center text-amber-700">I</th>
-                  <th className="py-3 px-3 text-center text-rose-700">A</th>
-                  <th className="py-3 px-3 text-center text-orange-700">T</th>
+                  <th className="py-3 px-3 text-center text-emerald-700">Ada (✓)</th>
+                  <th className="py-3 px-3 text-center text-rose-700">Tidak Ada (✗)</th>
                   <th className="py-3 px-4 text-right">% Kehadiran</th>
                   <th className="py-3 px-4">Status</th>
                 </tr>
@@ -1383,11 +1426,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                       <div className="text-[10.5px] text-slate-500">{r.student.nisn || '-'}</div>
                     </td>
                     <td className="py-2.5 px-4 text-center font-bold">{r.totalPertemuan}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-emerald-700">{r.h}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-sky-700">{r.s}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-amber-700">{r.i}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-rose-700">{r.a}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-orange-700">{r.t}</td>
+                    <td className="py-2.5 px-3 text-center font-bold text-emerald-700">{r.ada}</td>
+                    <td className="py-2.5 px-3 text-center font-bold text-rose-700">{r.tidakAda}</td>
                     <td className="py-2.5 px-4 text-right font-extrabold">{r.persentase}%</td>
                     <td className="py-2.5 px-4">
                       <span
@@ -1410,7 +1450,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                 ))}
                 {semesterRecap.rows.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="py-8 text-center text-slate-500">
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
                       Pilih Mata Pelajaran dan Kelas untuk melihat rekapitulasi semester.
                     </td>
                   </tr>

@@ -118,12 +118,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }, [selectedModule]);
 
-  if (!currentUser) return null;
+  const canonicalView =
+    currentView === 'jurnal-mengajar'
+      ? 'absensi-mapel'
+      : currentView === 'presensi-siswa'
+      ? 'kesiswaan-input'
+      : currentView === 'kesiswaan-dashboard' || currentView === 'kesiswaan-ringkasan'
+      ? 'kesiswaan'
+      : currentView === 'exam-proctor-monitor'
+      ? 'proctor-monitor'
+      : currentView;
 
-  const liveCurrentUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
-  const isAdmin = liveCurrentUser.role === 'admin' || Boolean(liveCurrentUser.isAdmin);
-  const isOperator = liveCurrentUser.role === 'operator' || Boolean(liveCurrentUser.isOperator);
-  const isKepalaSekolah = liveCurrentUser.role === 'kepala_sekolah' || Boolean(liveCurrentUser.isKepalaSekolah);
+  const liveCurrentUser = currentUser ? state?.teachers?.find((t) => t.id === currentUser.id) || currentUser : null;
+  const isAdmin = liveCurrentUser?.role === 'admin' || Boolean(liveCurrentUser?.isAdmin);
+  const isOperator = liveCurrentUser?.role === 'operator' || Boolean(liveCurrentUser?.isOperator);
+  const isKepalaSekolah = liveCurrentUser?.role === 'kepala_sekolah' || Boolean(liveCurrentUser?.isKepalaSekolah);
   const attendanceCaps = getUserAttendanceCapabilities(liveCurrentUser, state?.classes || [], state?.subjects || []);
   const isGuruBK = attendanceCaps.isGuruBK;
 
@@ -857,9 +866,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       case 'litnum': {
         const isKoordinatorUser = Boolean(
-          currentUser.isKoordinatorLitnum ||
-          (currentUser.role as string) === 'koordinator_litnum' ||
-          (currentUser.role as string) === 'koordinator'
+          currentUser?.isKoordinatorLitnum ||
+          (currentUser?.role as string) === 'koordinator_litnum' ||
+          (currentUser?.role as string) === 'koordinator'
         );
         const isKoordinatorOnly = isKoordinatorUser || (!isAdmin && !isOperator);
         return {
@@ -1099,7 +1108,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const moduleConfig = getModuleConfig();
+  const moduleConfig = currentUser ? getModuleConfig() : null;
+
+  const isSidebarSubItemActive = (sub: SidebarItem) => {
+    const viewMatches =
+      canonicalView === sub.id ||
+      (Boolean(sub.supervisiTab) &&
+        activeSupervisiTab === sub.supervisiTab &&
+        currentView.startsWith('supervisi-'));
+
+    if (!viewMatches) return false;
+    if (sub.litnumTab && activeLitNumTab !== sub.litnumTab) return false;
+    if (sub.supervisiTab && canonicalView !== sub.id && activeSupervisiTab !== sub.supervisiTab) return false;
+    if (sub.examTab && canonicalView !== sub.id && activeExamTab !== sub.examTab) return false;
+    return true;
+  };
+
+  // Ensure the category containing the active menu item is always expanded when navigated from inside a page
+  useEffect(() => {
+    if (!moduleConfig) return;
+    const matchingKeys = moduleConfig.categories
+      .filter((cat) => cat.items.some((item) => isSidebarSubItemActive(item)))
+      .map((cat) => cat.key);
+
+    if (matchingKeys.length === 0) return;
+    setExpandedCategories((prev) => {
+      const needsOpen = matchingKeys.some((key) => !prev[key]);
+      if (!needsOpen) return prev;
+      const next = { ...prev };
+      matchingKeys.forEach((key) => {
+        next[key] = true;
+      });
+      return next;
+    });
+  }, [canonicalView, selectedModule, activeExamTab, activeLitNumTab, activeSupervisiTab, Boolean(currentUser)]);
+
+  if (!currentUser || !moduleConfig) return null;
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-slate-900 text-slate-200 select-none overflow-hidden">
@@ -1321,12 +1365,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div className="border-l-2 border-slate-700 ml-5 pl-2 my-1 space-y-0.5">
                       {cat.items.map((sub, sIdx) => {
-                        const SubIcon = sub.icon;
-                        const isSubActive =
-                          (currentView === sub.id || (sub.supervisiTab && activeSupervisiTab === sub.supervisiTab && currentView.startsWith('supervisi-'))) &&
-                          (!sub.examTab || activeExamTab === sub.examTab) &&
-                          (!sub.litnumTab || activeLitNumTab === sub.litnumTab) &&
-                          (!sub.supervisiTab || activeSupervisiTab === sub.supervisiTab);
+                        const isSubActive = isSidebarSubItemActive(sub);
 
                         return (
                           <button
