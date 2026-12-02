@@ -78,13 +78,12 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import {
   getPathnameFromView,
   getPathnameFromModule,
-  PATH_TO_VIEW_MAP,
   isPortalPath,
   resolveRouteFromUrl,
   canAccessKesiswaanPath,
   getCanonicalAttendanceView,
 } from './utils/urlRouter';
-import { safeGetItem, safeRemoveItem } from './utils/safeStorage';
+import { safeRemoveItem } from './utils/safeStorage';
 import { scrollToTop, useAutoScrollToTop } from './utils/scrollHelper';
 import { applyDocumentSeoMetadata } from './utils/seoMetadata';
 

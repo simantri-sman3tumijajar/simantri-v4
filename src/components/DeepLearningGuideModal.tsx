@@ -4,15 +4,11 @@ import {
   X,
   Compass,
   Award,
-  BookOpen,
-  Layers,
   CheckCircle2,
   HeartHandshake,
   ShieldCheck,
   Brain,
   Smile,
-  Activity,
-  FileText,
   Lock,
   GraduationCap,
   Users,
@@ -102,9 +98,9 @@ export const DeepLearningGuideModal: React.FC<DeepLearningGuideModalProps> = ({ 
       tagColor: 'bg-indigo-100 text-indigo-900 border-indigo-200',
       desc: 'Pembiasaan karakter luhur anak Indonesia melalui pemantauan kebiasaan harian (Habit Tracker) terukur.',
       details: [
-        '1. Bangun pagi & beribadah tepat waktu &bull; 2. Berpikir positif & tersenyum',
-        '3. Literasi membaca 15 menit &bull; 4. Santun menghargai sesama',
-        '5. Disiplin tugas &bull; 6. Jaga kebersihan raga &bull; 7. Refleksi syukur sebelum tidur',
+        '1. Bangun pagi & beribadah tepat waktu \u2022 2. Berpikir positif & tersenyum',
+        '3. Literasi membaca 15 menit \u2022 4. Santun menghargai sesama',
+        '5. Disiplin tugas \u2022 6. Jaga kebersihan raga \u2022 7. Refleksi syukur sebelum tidur',
       ],
     },
     {
@@ -355,7 +351,7 @@ export const DeepLearningGuideModal: React.FC<DeepLearningGuideModalProps> = ({ 
                             {j.details.map((dtl, i) => (
                               <div key={i} className="flex items-start gap-1.5 leading-snug">
                                 <span className="text-purple-600 font-bold">&bull;</span>
-                                <span dangerouslySetInnerHTML={{ __html: dtl }} />
+                                <span>{dtl}</span>
                               </div>
                             ))}
                           </div>

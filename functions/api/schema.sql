@@ -172,13 +172,15 @@ CREATE TABLE IF NOT EXISTS sync_delta_log (
 
 CREATE INDEX IF NOT EXISTS idx_sync_delta_log_ms_ver ON sync_delta_log (updated_at_ms, version);
 CREATE INDEX IF NOT EXISTS idx_sync_delta_log_slice_ms ON sync_delta_log (slice, updated_at_ms);
+CREATE INDEX IF NOT EXISTS idx_sync_delta_log_updated_at ON sync_delta_log (updated_at);
+CREATE INDEX IF NOT EXISTS idx_app_state_meta_updated_at ON app_state_meta (updated_at);
 CREATE INDEX IF NOT EXISTS idx_simantri_state_updated_at ON simantri_state (updated_at);
 CREATE INDEX IF NOT EXISTS idx_students_updated_at ON students (updated_at);
 CREATE INDEX IF NOT EXISTS idx_teachers_updated_at ON teachers (updated_at);
 CREATE INDEX IF NOT EXISTS idx_assessments_updated_at ON assessments (updated_at);
 CREATE INDEX IF NOT EXISTS idx_attendance_updated_at ON attendance (updated_at);
 
--- 8. Mobile Camera Scanner Relay Sessions (12-hour TTL, Reload-Proof Cross-Device Sync)
+-- 8. Mobile Camera Scanner Relay Sessions & Cross-Isolate Signaling (12-hour TTL)
 CREATE TABLE IF NOT EXISTS mobile_scanner_sessions (
   room_id TEXT PRIMARY KEY,
   guru_id TEXT,
@@ -194,7 +196,25 @@ CREATE TABLE IF NOT EXISTS mobile_scanner_sessions (
   expires_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS mobile_scanner_signals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  type TEXT NOT NULL,
+  payload TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mobile_scanner_images (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id TEXT NOT NULL,
+  image_data TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_mobile_scanner_expires ON mobile_scanner_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS idx_mobile_signals_room_id ON mobile_scanner_signals (room_id, id);
+CREATE INDEX IF NOT EXISTS idx_mobile_images_room_id ON mobile_scanner_images (room_id, id);
 
 -- 9. Initial Bootstrap Seed (Default system version)
 INSERT OR IGNORE INTO app_state_meta (key, version, last_updated)

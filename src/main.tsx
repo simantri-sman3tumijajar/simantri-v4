@@ -1,11 +1,7 @@
 import { createRoot } from 'react-dom/client';
-import { firebaseConfig } from './firebase';
 import App from './App.tsx';
 import './index.css';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
-
-// Ensure blanko Firebase configuration object is registered cleanly for future setup
-void firebaseConfig;
 
 // Suppress benign network/WS notices in iframe proxy environment
 if (typeof window !== 'undefined') {

@@ -856,30 +856,6 @@ function mergeSubmissions(existing: any, incoming: any): any {
   };
 }
 
-// Smart Array Merge Helper by Unique ID
-function mergeArrayById(target: any[] = [], source: any[] = []): any[] {
-  const map = new Map<string, any>();
-  target.forEach((item) => {
-    if (item && item.id) map.set(item.id, item);
-  });
-  source.forEach((item) => {
-    if (item && item.id) {
-      const existing = map.get(item.id);
-      if (existing) {
-        // If source item specifies submissions, adopt source submissions directly so deleted submissions are never resurrected
-        if (Array.isArray(item.submissions)) {
-          map.set(item.id, { ...existing, ...item, submissions: item.submissions });
-        } else {
-          map.set(item.id, { ...existing, ...item });
-        }
-      } else {
-        map.set(item.id, item);
-      }
-    }
-  });
-  return Array.from(map.values());
-}
-
 // Smart Complete State Merge Function with Authoritative State Adoption
 function mergeFullState(current: any, incoming: any) {
   if (!incoming || typeof incoming !== 'object') return current;
@@ -1853,7 +1829,6 @@ app.delete('/api/teachers/:id', (req: Request, res: Response) => {
       if (id === 'tch-admin') {
         return res.status(400).json({ success: false, message: 'Akun Administrator utama tidak boleh dihapus.' });
       }
-      const initialCount = (db.teachers || []).length;
       db.teachers = (db.teachers || []).filter((t: any) => t.id !== id);
       if (!Array.isArray(db.deletedIds)) db.deletedIds = [];
       db.deletedIds.push(id);
@@ -2160,7 +2135,6 @@ app.delete('/api/students/:id', (req: Request, res: Response) => {
     try {
       const db = loadDB();
       const { id } = req.params;
-      const initialCount = (db.students || []).length;
       db.students = (db.students || []).filter((s: any) => s.id !== id);
       if (!Array.isArray(db.deletedIds)) db.deletedIds = [];
       db.deletedIds.push(id);
@@ -3130,7 +3104,6 @@ app.post('/api/gemini/parse-answer-key', async (req: Request, res: Response) => 
       }
     });
 
-    const isSTEM = /matematika|fisika|kimia|ipa|kalkulus/i.test(subjectName);
     const prompt = `Anda adalah Pakar Pengenal Kunci Jawaban & OCR Rumus STEM (Matematika, Fisika, Kimia) SMAN 3 Tumijajar.
 Tugas Anda adalah membedah foto/dokumen kunci jawaban guru atas mata pelajaran "${subjectName}" (${examType === 'ASTS' ? 'Soal Essay/Uraian' : 'Soal Pilihan Ganda'}).
 Meskipun berupa foto tulisan tangan guru, catetan papan tulis, atau ketikan dokumen yang mencakup beberapa butir soal sekaligus, bacalah dengan akurasi ultra-tinggi!
@@ -4322,7 +4295,6 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       imageBase64,
       imagesBase64,
       studentName,
-      nisn,
       kelas,
       mataPelajaran,
       mapel,
@@ -4835,7 +4807,6 @@ app.post('/api/gemini/generate-explanation', async (req: Request, res: Response)
       pilihan = {},
       kunci = '',
       kunciMulti = [],
-      matrixType = 'BENAR_SALAH',
       matrixRows = [],
       matchingPairs = [],
       shortAnswerKey = '',
