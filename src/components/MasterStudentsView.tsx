@@ -85,13 +85,14 @@ export const MasterStudentsView: React.FC = () => {
 
   // Live attendance aggregation per student from dailyAttendances (Master Data Connected)
   const studentAttendanceStats = useMemo(() => {
-    const map: Record<string, { h: number; s: number; i: number; a: number; total: number; pct: number }> = {};
+    const map: Record<string, { h: number; t: number; s: number; i: number; a: number; total: number; pct: number }> = {};
     (state.dailyAttendances || []).forEach((doc) => {
       doc.records.forEach((r) => {
         if (!map[r.studentId]) {
-          map[r.studentId] = { h: 0, s: 0, i: 0, a: 0, total: 0, pct: 0 };
+          map[r.studentId] = { h: 0, t: 0, s: 0, i: 0, a: 0, total: 0, pct: 0 };
         }
         if (r.status === 'H') map[r.studentId].h++;
+        else if (r.status === 'T') map[r.studentId].t++;
         else if (r.status === 'S') map[r.studentId].s++;
         else if (r.status === 'I') map[r.studentId].i++;
         else if (r.status === 'A') map[r.studentId].a++;
@@ -99,7 +100,7 @@ export const MasterStudentsView: React.FC = () => {
       });
     });
     Object.values(map).forEach((item) => {
-      item.pct = item.total > 0 ? Math.round((item.h / item.total) * 100) : 0;
+      item.pct = item.total > 0 ? Math.round(((item.h + item.t) / item.total) * 100) : 0;
     });
     return map;
   }, [state.dailyAttendances]);
@@ -1003,12 +1004,13 @@ export const MasterStudentsView: React.FC = () => {
                                     ? 'bg-amber-100 text-amber-800 border border-amber-300'
                                     : 'bg-rose-100 text-rose-800 border border-rose-300'
                                 }`}
-                                title={`Tingkat Kehadiran: ${att.pct}% | H:${att.h} S:${att.s} I:${att.i} A:${att.a}`}
+                                title={`Tingkat Kehadiran: ${att.pct}% | H:${att.h} T:${att.t} S:${att.s} I:${att.i} A:${att.a}`}
                               >
-                                {att.pct}% ({att.h}/{att.total})
+                                {att.pct}% ({att.h + att.t}/{att.total})
                               </span>
-                              {(att.s > 0 || att.i > 0 || att.a > 0) && (
+                              {(att.t > 0 || att.s > 0 || att.i > 0 || att.a > 0) && (
                                 <span className="text-[9px] text-slate-400 font-mono mt-0.5">
+                                  {att.t > 0 && `T:${att.t} `}
                                   {att.s > 0 && `S:${att.s} `}
                                   {att.i > 0 && `I:${att.i} `}
                                   {att.a > 0 && `A:${att.a}`}

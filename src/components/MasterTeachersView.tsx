@@ -490,6 +490,9 @@ export const MasterTeachersView: React.FC = () => {
       supervisorAccess: false,
       isProctorEnabled: false,
       waliKelasName: '',
+      waliKelasId: null,
+      kelasBinaanIds: [],
+      mapelIds: state.subjects?.[0] ? [state.subjects[0].id] : [],
       fotoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     });
     setIsModalOpen(true);
@@ -594,6 +597,20 @@ export const MasterTeachersView: React.FC = () => {
     const isProctorRole = Boolean(teacher.isProctor || teacher.roles?.includes('proctor'));
     const isSupervisor = Boolean(teacher.supervisorAccess ?? teacher.isProctorEnabled);
 
+    const matchedWaliClass =
+      state.classes.find((c) => c.id === teacher.waliKelasId) ||
+      state.classes.find(
+        (c) =>
+          teacher.waliKelasName &&
+          c.nama.toLowerCase().trim() === teacher.waliKelasName.toLowerCase().trim()
+      );
+    const derivedMapelIds =
+      teacher.mapelIds && teacher.mapelIds.length > 0
+        ? teacher.mapelIds
+        : (teacher.mataPelajaran || [])
+            .map((name) => state.subjects.find((s) => s.nama.toLowerCase() === name.toLowerCase())?.id)
+            .filter((id): id is string => Boolean(id));
+
     setEditingTeacher({
       ...teacher,
       isGuruMapel: isMapel,
@@ -607,7 +624,10 @@ export const MasterTeachersView: React.FC = () => {
       isProctor: isProctorRole,
       supervisorAccess: isSupervisor,
       isProctorEnabled: isSupervisor,
-      waliKelasName: teacher.waliKelasName || '',
+      waliKelasName: matchedWaliClass?.nama || teacher.waliKelasName || '',
+      waliKelasId: matchedWaliClass?.id ?? teacher.waliKelasId ?? null,
+      kelasBinaanIds: Array.isArray(teacher.kelasBinaanIds) ? teacher.kelasBinaanIds : [],
+      mapelIds: derivedMapelIds,
     });
     setIsModalOpen(true);
   };
@@ -650,12 +670,28 @@ export const MasterTeachersView: React.FC = () => {
     }
 
     const supervisorStatus = Boolean(editingTeacher.supervisorAccess ?? editingTeacher.isProctorEnabled);
+    const resolvedWaliCls = editingTeacher.isWaliKelas
+      ? state.classes.find((c) => c.id === editingTeacher.waliKelasId) ||
+        state.classes.find(
+          (c) =>
+            editingTeacher.waliKelasName &&
+            c.nama.toLowerCase().trim() === editingTeacher.waliKelasName.toLowerCase().trim()
+        )
+      : undefined;
+    const syncedMapelIds = Array.from(
+      new Set(
+        currentMapel
+          .map((mName) => state.subjects.find((s) => s.nama.toLowerCase() === mName.toLowerCase())?.id)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
 
     const teacherToSave: Teacher = {
       ...editingTeacher,
       role: primaryRole,
       roles: Array.from(new Set(effectiveRoles)),
       mataPelajaran: currentMapel,
+      mapelIds: syncedMapelIds,
       isGuruMapel: isMapelEffective,
       isGuruBK: Boolean(editingTeacher.isGuruBK),
       isTimKesiswaan: Boolean(editingTeacher.isTimKesiswaan),
@@ -667,7 +703,11 @@ export const MasterTeachersView: React.FC = () => {
       isProctor: Boolean(editingTeacher.isProctor),
       supervisorAccess: supervisorStatus,
       isProctorEnabled: supervisorStatus,
-      waliKelasName: editingTeacher.isWaliKelas ? (editingTeacher.waliKelasName || '') : '',
+      waliKelasName: editingTeacher.isWaliKelas ? (resolvedWaliCls?.nama || editingTeacher.waliKelasName || '') : '',
+      waliKelasId: editingTeacher.isWaliKelas ? (resolvedWaliCls?.id || editingTeacher.waliKelasId || null) : null,
+      kelasBinaanIds: editingTeacher.isGuruBK
+        ? Array.from(new Set(editingTeacher.kelasBinaanIds || []))
+        : [],
     };
 
     saveTeacher(teacherToSave);
@@ -2927,14 +2967,41 @@ export const MasterTeachersView: React.FC = () => {
                         Mendampingi kelas binaan (rekapitulasi rapor kelas, absensi siswa, catatan wali kelas).
                       </p>
                       {editingTeacher.isWaliKelas && (
-                        <div className="mt-2 pt-2 border-t border-blue-200" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="text"
-                            value={editingTeacher.waliKelasName || ''}
-                            onChange={(e) => setEditingTeacher({ ...editingTeacher, waliKelasName: e.target.value })}
-                            placeholder="Contoh nama kelas: X-A / XI-MIPA 1"
-                            className="w-full p-1.5 bg-white border border-blue-300 rounded-lg text-[11px] font-semibold focus:ring-1 focus:ring-blue-500 focus:outline-hidden"
-                          />
+                        <div className="mt-2 pt-2 border-t border-blue-200 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                          <label className="block text-[10px] font-bold text-blue-800">
+                            Pilih Kelas Perwalian:
+                          </label>
+                          {state.classes.length > 0 ? (
+                            <select
+                              value={editingTeacher.waliKelasId || ''}
+                              onChange={(e) => {
+                                const picked = state.classes.find((c) => c.id === e.target.value);
+                                setEditingTeacher({
+                                  ...editingTeacher,
+                                  waliKelasId: picked ? picked.id : null,
+                                  waliKelasName: picked ? picked.nama : '',
+                                });
+                              }}
+                              className="w-full p-2 bg-white border border-blue-300 rounded-lg text-[11px] font-semibold focus:ring-1 focus:ring-blue-500 focus:outline-hidden"
+                            >
+                              <option value="">-- Pilih Kelas Perwalian --</option>
+                              {[...state.classes]
+                                .sort((a, b) => a.nama.localeCompare(b.nama, 'id', { numeric: true }))
+                                .map((cls) => (
+                                  <option key={cls.id} value={cls.id}>
+                                    {cls.nama} ({cls.fase})
+                                  </option>
+                                ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={editingTeacher.waliKelasName || ''}
+                              onChange={(e) => setEditingTeacher({ ...editingTeacher, waliKelasName: e.target.value })}
+                              placeholder="Contoh nama kelas: X.1 / XI.2"
+                              className="w-full p-1.5 bg-white border border-blue-300 rounded-lg text-[11px] font-semibold focus:ring-1 focus:ring-blue-500 focus:outline-hidden"
+                            />
+                          )}
                         </div>
                       )}
                     </div>
@@ -3139,6 +3206,67 @@ export const MasterTeachersView: React.FC = () => {
                       </p>
                     </div>
                   </div>
+
+                  {/* Konfigurasi Kelas Binaan Guru BK (Multi-Kelas) */}
+                  {editingTeacher.isGuruBK && state.classes.length > 0 && (
+                    <div className="p-3.5 rounded-2xl border border-purple-200 bg-purple-50/50 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <label className="block font-bold text-xs text-purple-900">
+                            Daftar Kelas Binaan Guru BK (Absensi &amp; Konseling)
+                          </label>
+                          <p className="text-[10.5px] text-purple-700">
+                            Pilih satu atau lebih rombel binaan BK yang dapat dipantau dan diisi absensi hariannya.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allIds = state.classes.map((c) => c.id);
+                            const allSelected =
+                              allIds.length > 0 &&
+                              allIds.every((id) => (editingTeacher.kelasBinaanIds || []).includes(id));
+                            setEditingTeacher({
+                              ...editingTeacher,
+                              kelasBinaanIds: allSelected ? [] : allIds,
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
+                        >
+                          {(editingTeacher.kelasBinaanIds || []).length === state.classes.length
+                            ? 'Kosongkan'
+                            : 'Pilih Semua'}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
+                        {[...state.classes]
+                          .sort((a, b) => a.nama.localeCompare(b.nama, 'id', { numeric: true }))
+                          .map((cls) => {
+                            const selected = (editingTeacher.kelasBinaanIds || []).includes(cls.id);
+                            return (
+                              <button
+                                key={cls.id}
+                                type="button"
+                                onClick={() => {
+                                  const prev = editingTeacher.kelasBinaanIds || [];
+                                  const next = selected
+                                    ? prev.filter((id) => id !== cls.id)
+                                    : [...prev, cls.id];
+                                  setEditingTeacher({ ...editingTeacher, kelasBinaanIds: next });
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'bg-purple-600 text-white border-purple-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-100/60'
+                                }`}
+                              >
+                                {cls.nama}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Mata Pelajaran yang Diampu (Integrasi Ceklis Guru Mapel) */}

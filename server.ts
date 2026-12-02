@@ -1029,6 +1029,24 @@ function mergeFullState(current: any, incoming: any) {
   }
   let assessments = Array.from(asmMap.values());
 
+  const mergeArrayById = (existingArr: any[], incomingArr: any[]) => {
+    const map = new Map<string, any>();
+    (existingArr || []).forEach((item: any) => {
+      if (item && item.id && !deletedSet.has(item.id) && !isDummyRecord(item.id)) {
+        map.set(item.id, item);
+      }
+    });
+    if (Array.isArray(incomingArr)) {
+      incomingArr.forEach((item: any) => {
+        if (item && item.id && !deletedSet.has(item.id) && !isDummyRecord(item.id)) {
+          const ex = map.get(item.id);
+          map.set(item.id, ex ? { ...ex, ...item } : item);
+        }
+      });
+    }
+    return Array.from(map.values());
+  };
+
   // Tombstones: Retain deleted IDs permanently so stale offline clients can never resurrect them
   const cleanedDeletedIds = Array.from(deletedSet).slice(-1000);
 
@@ -1041,6 +1059,11 @@ function mergeFullState(current: any, incoming: any) {
     subjects,
     students,
     assessments,
+    dailyAttendances: mergeArrayById(currentDb.dailyAttendances, incoming.dailyAttendances),
+    jadwalMengajar: mergeArrayById(currentDb.jadwalMengajar, incoming.jadwalMengajar),
+    jurnalMengajar: mergeArrayById(currentDb.jurnalMengajar, incoming.jurnalMengajar),
+    absensiMapelDetails: mergeArrayById(currentDb.absensiMapelDetails, incoming.absensiMapelDetails),
+    gradeRecapSheets: mergeArrayById(currentDb.gradeRecapSheets, incoming.gradeRecapSheets),
     feedbacks: Array.isArray(incoming.feedbacks) ? incoming.feedbacks : (currentDb.feedbacks || []),
     archives: Array.isArray(incoming.archives) ? incoming.archives : (currentDb.archives || []),
     deletedIds: cleanedDeletedIds,

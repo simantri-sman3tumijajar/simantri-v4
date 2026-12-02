@@ -47,6 +47,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { AdminDeveloperHub } from './AdminDeveloperHub';
 import { smartNetworkAdapter } from '../utils/networkAdapter';
 import { AppModuleType, canAccessKesiswaanPath, getCanonicalAttendanceView } from '../utils/urlRouter';
+import { getUserAttendanceCapabilities } from '../utils/attendanceAccessHelper';
 import { evaluateLitNumSchedule } from '../utils/litnumScheduleHelper';
 import { getActiveDutyForTeacher } from '../utils/examRoomAndNumberHelper';
 import { LoginFooter } from './LoginFooter';
@@ -102,16 +103,13 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
   }, [state?.examManagement?.proctorSchedules, liveCurrentUser?.id, currentEvalTime]);
 
 
-  const isGuruBK = Boolean(
-    currentUser?.isGuruBK ||
-    currentUser?.mataPelajaran?.some(
-      (m) => m.toLowerCase().includes('bimbingan konseling') || m.toLowerCase() === 'bk'
-    )
+  const attendanceCapabilities = React.useMemo(
+    () => getUserAttendanceCapabilities(liveCurrentUser || currentUser, state?.classes || [], state?.subjects || []),
+    [liveCurrentUser, currentUser, state?.classes, state?.subjects]
   );
-  const isGuruMapel = Boolean(
-    currentUser?.isGuruMapel ??
-    (!isGuruBK || (currentUser?.mataPelajaran && currentUser?.mataPelajaran.filter((m) => !m.toLowerCase().includes('bimbingan')).length > 0))
-  );
+
+  const isGuruBK = attendanceCapabilities.isGuruBK;
+  const isGuruMapel = attendanceCapabilities.isGuruMapel;
 
   const [isLoading, setIsLoading] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
@@ -234,11 +232,11 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
         ? 'Modul Bimbingan Konseling (BK) Hebat'
         : loadingTarget === 'kesiswaan'
         ? canAccessKesiswaanPath(liveCurrentUser || currentUser)
-          ? 'Modul Kesiswaan & Presensi Siswa'
-          : 'Presensi Siswa (Guru Mapel)'
+          ? 'Modul Kesiswaan & Absensi Terpadu'
+          : 'Modul Absensi Terpadu & Jurnal Mengajar'
         : loadingTarget === 'tugas'
         ? 'Tugas Harian Siswa'
-        : 'Presensi Siswa';
+        : 'Absensi Siswa';
 
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-sky-50/70 to-indigo-50/80 flex flex-col justify-center items-center py-10 px-4 sm:px-6 lg:px-8 text-slate-800 relative">
@@ -609,6 +607,40 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                     <div className="pt-2 mt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-emerald-700 group-hover:text-emerald-800">
                       <span>Lihat Murid Binaan</span>
                       <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all">
+                        <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* BK Card 5: Absensi Terpadu (Absensi Harian Kelas Binaan & Rawan BK) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentView(getCanonicalAttendanceView(liveCurrentUser || currentUser));
+                      handleModuleSelection('kesiswaan');
+                    }}
+                    className="text-left p-3.5 sm:p-4 rounded-2xl bg-white hover:bg-amber-50/40 border-2 border-slate-200/90 hover:border-amber-500 shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between cursor-pointer group active:scale-[0.98] relative overflow-hidden h-full min-h-[170px]"
+                  >
+                    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500" />
+                    <div>
+                      <div className="flex items-center justify-between mb-2.5 gap-1.5">
+                        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-600 group-hover:text-white transition-all shadow-xs">
+                          <UserCheck className="w-5 h-5" />
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-100/80 text-amber-900 border border-amber-300 shrink-0 whitespace-nowrap">
+                          {(liveCurrentUser || currentUser)?.isWaliKelas ? 'BK + Wali Kelas' : 'Pantauan BK'}
+                        </span>
+                      </div>
+                      <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-amber-800 transition-colors tracking-tight leading-tight">
+                        Absensi Harian &amp; Siswa Rawan
+                      </h4>
+                      <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-snug mt-1 line-clamp-2">
+                        Input absensi harian (H/S/I/A/T) kelas binaan/perwalian serta radar tindak lanjut siswa rawan Alpa.
+                      </p>
+                    </div>
+                    <div className="pt-2 mt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-amber-700 group-hover:text-amber-800">
+                      <span>Buka Absensi BK</span>
+                      <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-all">
                         <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                       </div>
                     </div>
@@ -1230,11 +1262,27 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
               </button>
             )}
 
-            {/* Box 7: Modul Kesiswaan (/kesiswaan) & Presensi Siswa (/presensi-siswa) */}
+            {/* Box 7: Modul Absensi Terpadu (Harian Wali Kelas/BK/Kesiswaan & Mapel + Jurnal Mengajar) */}
             {!isKepsek && (() => {
               const effectiveUser = liveCurrentUser || currentUser;
               const hasKesiswaanAccess = canAccessKesiswaanPath(effectiveUser);
-              const isKesiswaanFlag = Boolean(effectiveUser?.isTimKesiswaan || effectiveUser?.roles?.includes('kesiswaan'));
+              const hasDualRole = attendanceCapabilities.canAccessDailyAttendance && attendanceCapabilities.canAccessSubjectJournal;
+
+              const roleChipLabel = isAdminOrOperator
+                ? 'Admin / Operator'
+                : attendanceCapabilities.isTimKesiswaan
+                ? 'Tim Kesiswaan'
+                : hasDualRole
+                ? attendanceCapabilities.isWaliKelas
+                  ? 'Mapel + Wali Kelas'
+                  : 'BK + Mapel'
+                : attendanceCapabilities.isGuruBK
+                ? 'Guru BK'
+                : attendanceCapabilities.isWaliKelas
+                ? 'Wali Kelas'
+                : isGuruMapel
+                ? 'Guru Mapel'
+                : 'Presensi';
 
               return (
                 <button
@@ -1254,33 +1302,39 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                         <UserCheck className="w-5 h-5" />
                       </div>
                       <span className="px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-rose-100 text-rose-900 border border-rose-300 text-center break-words leading-tight shadow-2xs">
-                        {isAdminOrOperator
-                          ? 'Admin / Operator'
-                          : isKesiswaanFlag
-                          ? 'Tim Kesiswaan'
-                          : isGuruMapel
-                          ? 'Guru Mapel'
-                          : currentUser?.isWaliKelas
-                          ? 'Wali Kelas'
-                          : 'Presensi'}
+                        {roleChipLabel}
                       </span>
                     </div>
 
                     <div>
                       <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-rose-700 transition-colors tracking-tight break-words leading-tight">
-                        {hasKesiswaanAccess ? 'Kesiswaan & Presensi Siswa' : 'Presensi Siswa'}
+                        {hasKesiswaanAccess
+                          ? 'Kesiswaan & Absensi Terpadu'
+                          : hasDualRole
+                          ? 'Absensi Harian & Mapel'
+                          : attendanceCapabilities.canAccessDailyAttendance
+                          ? 'Absensi Harian Siswa'
+                          : 'Absensi Mapel & Jurnal'}
                       </h4>
                       <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed mt-1 break-words whitespace-normal line-clamp-2">
                         {hasKesiswaanAccess
-                          ? 'Dasbor kesiswaan terpadu, absensi kelas (H/S/I/A), deteksi siswa rawan, & rekap ekspor resmi.'
-                          : 'Input absensi harian per kelas (H/S/I/A) real-time terhubung langsung ke Kesiswaan & Kepala Sekolah.'}
+                          ? 'Dasbor kesiswaan, absensi harian (H/S/I/A/T), absensi mapel & jurnal mengajar terpadu.'
+                          : hasDualRole
+                          ? 'Kelola absensi harian kelas perwalian/binaan sekaligus absensi mapel & jurnal mengajar.'
+                          : attendanceCapabilities.canAccessDailyAttendance
+                          ? 'Input absensi harian kelas (H/S/I/A/T), rekap semester & pantauan siswa rawan.'
+                          : 'Input absensi mata pelajaran, jurnal mengajar harian, riwayat & rekap 1 semester.'}
                       </p>
                     </div>
                   </div>
 
                   <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-rose-700 group-hover:text-rose-800 gap-1.5">
                     <span className="break-words leading-tight flex-1">
-                      {hasKesiswaanAccess ? 'Buka Kesiswaan' : 'Input Presensi Siswa'}
+                      {hasKesiswaanAccess
+                        ? 'Buka Absensi Terpadu'
+                        : attendanceCapabilities.canAccessDailyAttendance
+                        ? 'Buka Absensi Siswa'
+                        : 'Isi Absensi & Jurnal'}
                     </span>
                     <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-rose-50 text-rose-700 flex items-center justify-center group-hover:bg-rose-600 group-hover:text-white transition-all shrink-0 shadow-2xs">
                       <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />

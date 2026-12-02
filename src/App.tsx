@@ -83,6 +83,7 @@ import {
   canAccessKesiswaanPath,
   getCanonicalAttendanceView,
 } from './utils/urlRouter';
+import { getUserAttendanceCapabilities } from './utils/attendanceAccessHelper';
 import { safeRemoveItem } from './utils/safeStorage';
 import { scrollToTop, useAutoScrollToTop } from './utils/scrollHelper';
 import { applyDocumentSeoMetadata } from './utils/seoMetadata';
@@ -286,6 +287,7 @@ const MainAppLayout: React.FC = () => {
   const lastProcessedUrlRef = React.useRef<string>('');
 
   const getCanonicalUrl = (module: string, view: string): string => {
+    const liveUser = state?.teachers?.find((t) => t.id === currentUser?.id) || currentUser;
     if (module === 'portal') return '/portal';
     if (module === 'supervisi' || view.startsWith('supervisi-')) return getPathnameFromModule('supervisi', view);
     if (module === 'tugas') return '/tugas-harian';
@@ -294,7 +296,7 @@ const MainAppLayout: React.FC = () => {
     if (module === 'manajemen-ujian') return getPathnameFromModule('manajemen-ujian', view);
     if (module === 'litnum') return '/manajemen-literasi-numerasi';
     if (module === 'kesiswaan') {
-      return getPathnameFromModule('kesiswaan', view, currentUser);
+      return getPathnameFromModule('kesiswaan', view, liveUser);
     }
     if (module === 'rekap-nilai') return getPathnameFromModule('rekap-nilai', view);
     if (module === 'sumatif') return getPathnameFromView(view);
@@ -359,7 +361,26 @@ const MainAppLayout: React.FC = () => {
       return;
     }
 
-    if (currentUser.role === 'kepala_sekolah' || currentUser.isKepalaSekolah) {
+    const liveUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
+    const attendanceCaps = getUserAttendanceCapabilities(liveUser, state?.classes || [], state?.subjects || []);
+    const isSubjectAttendanceView =
+      currentView === 'absensi-mapel' ||
+      currentView === 'jurnal-mengajar' ||
+      currentView === 'absensi-mapel-riwayat' ||
+      currentView === 'absensi-mapel-rekap';
+    const isDailyAttendanceView =
+      currentView === 'presensi-siswa' ||
+      currentView === 'kesiswaan-input' ||
+      currentView === 'kesiswaan-rekap' ||
+      currentView === 'kesiswaan-rawan';
+    const isAnyAttendanceView =
+      isSubjectAttendanceView ||
+      isDailyAttendanceView ||
+      currentView === 'kesiswaan' ||
+      currentView === 'kesiswaan-dashboard' ||
+      currentView === 'kesiswaan-ringkasan';
+
+    if (liveUser.role === 'kepala_sekolah' || liveUser.isKepalaSekolah) {
       if (selectedModule !== 'supervisi' && selectedModule !== 'rekap-nilai' && selectedModule !== 'sumatif' && selectedModule !== 'manajemen-data' && selectedModule !== 'bk-hebat' && selectedModule !== 'manajemen-ujian' && selectedModule !== 'litnum' && selectedModule !== 'kesiswaan') {
         setSelectedModule('supervisi');
       }
@@ -406,13 +427,17 @@ const MainAppLayout: React.FC = () => {
         'kesiswaan-rekap',
         'kesiswaan-rawan',
         'presensi-siswa',
+        'absensi-mapel',
+        'jurnal-mengajar',
+        'absensi-mapel-riwayat',
+        'absensi-mapel-rekap',
       ];
       if (!allowedForKepsek.includes(currentView)) {
         setCurrentView('supervisi-dashboard');
       } else if (selectedModule === 'kesiswaan' && (currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard')) {
         setCurrentView('kesiswaan');
       }
-    } else if (currentUser.role === 'admin' || currentUser.role === 'operator') {
+    } else if (liveUser.role === 'admin' || liveUser.role === 'operator' || liveUser.isAdmin || liveUser.isOperator) {
       const manageViews = [
         'students',
         'teachers',
@@ -451,7 +476,7 @@ const MainAppLayout: React.FC = () => {
         setSelectedModule('litnum');
       } else if (currentView === 'tugas' && selectedModule !== 'tugas') {
         setSelectedModule('tugas');
-      } else if ((currentView === 'presensi-siswa' || currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-')) && selectedModule !== 'kesiswaan') {
+      } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
         setSelectedModule('kesiswaan');
         if (currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard') {
           setCurrentView('kesiswaan');
@@ -459,17 +484,16 @@ const MainAppLayout: React.FC = () => {
       } else if (selectedModule === 'kesiswaan' && (currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard' || currentView === 'dashboard')) {
         setCurrentView('kesiswaan');
       }
-    } else if (currentUser.role === 'guru' || (currentUser.role as string) === 'kesiswaan') {
-      const isGuruBK = Boolean(
-        currentUser.isGuruBK ||
-        currentUser.mataPelajaran?.some(
-          (m) => m.toLowerCase().includes('bimbingan konseling') || m.toLowerCase() === 'bk'
-        )
-      );
-      const isGuruMapel = Boolean(
-        currentUser.isGuruMapel ??
-        (!isGuruBK || (currentUser.mataPelajaran && currentUser.mataPelajaran.filter((m) => !m.toLowerCase().includes('bimbingan')).length > 0))
-      );
+    } else if (
+      liveUser.role === 'guru' ||
+      (liveUser.role as string) === 'guru_mapel' ||
+      (liveUser.role as string) === 'guru_bk' ||
+      (liveUser.role as string) === 'bk' ||
+      (liveUser.role as string) === 'wali_kelas' ||
+      (liveUser.role as string) === 'kesiswaan'
+    ) {
+      const isGuruBK = attendanceCaps.isGuruBK;
+      const isGuruMapel = attendanceCaps.isGuruMapel;
 
       const examViews = [
         'exam-token',
@@ -490,7 +514,23 @@ const MainAppLayout: React.FC = () => {
         'exam-proctor-monitor',
       ];
 
-      const hasKesiswaanAccess = canAccessKesiswaanPath(currentUser);
+      const hasKesiswaanAccess = canAccessKesiswaanPath(liveUser);
+
+      const resolveAllowedAttendanceView = (desired: string): string => {
+        if (desired === 'absensi-mapel' || desired === 'jurnal-mengajar' || desired === 'absensi-mapel-riwayat' || desired === 'absensi-mapel-rekap') {
+          return attendanceCaps.canAccessSubjectJournal ? desired : getCanonicalAttendanceView(liveUser);
+        }
+        if (desired === 'kesiswaan-input' || desired === 'kesiswaan-rekap' || desired === 'kesiswaan-rawan' || desired === 'presensi-siswa') {
+          if (attendanceCaps.canAccessDailyAttendance) {
+            return desired === 'presensi-siswa' ? 'kesiswaan-input' : desired;
+          }
+          return 'absensi-mapel';
+        }
+        if (hasKesiswaanAccess) {
+          return 'kesiswaan';
+        }
+        return getCanonicalAttendanceView(liveUser);
+      };
 
       if (examViews.includes(currentView) && selectedModule !== 'manajemen-ujian') {
         setSelectedModule('manajemen-ujian');
@@ -498,24 +538,19 @@ const MainAppLayout: React.FC = () => {
         setSelectedModule('litnum');
       } else if ((currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && selectedModule !== 'bk-hebat') {
         setSelectedModule('bk-hebat');
-      } else if ((currentView === 'presensi-siswa' || currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-')) && selectedModule !== 'kesiswaan') {
+      } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
         setSelectedModule('kesiswaan');
-        const targetView = hasKesiswaanAccess
-          ? currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard'
-            ? 'kesiswaan'
-            : currentView
-          : 'presensi-siswa';
+        const targetView = resolveAllowedAttendanceView(currentView);
         if (currentView !== targetView) {
           setCurrentView(targetView);
         }
       } else if (selectedModule === 'kesiswaan') {
-        if (!hasKesiswaanAccess && currentView !== 'presensi-siswa') {
-          setCurrentView('presensi-siswa');
-        } else if (hasKesiswaanAccess && (currentView === 'presensi-siswa' || currentView === 'kesiswaan-dashboard' || currentView === 'dashboard')) {
-          setCurrentView('kesiswaan');
+        const targetView = resolveAllowedAttendanceView(currentView);
+        if (currentView !== targetView) {
+          setCurrentView(targetView);
         }
       } else if (isGuruBK && !isGuruMapel) {
-        // Guru BK murni: hilangkan akses ke menu ujian mapel tetapi tetap dapat mengakses Dashboard
+        // Guru BK murni: hilangkan akses ke menu ujian mapel tetapi tetap dapat mengakses Dashboard & Absensi BK
         const restrictedForGuruBK = [
           'assessments',
           'mass-grading',
@@ -538,7 +573,7 @@ const MainAppLayout: React.FC = () => {
         }
       }
     }
-  }, [currentUser, currentView, setCurrentView, selectedModule, setSelectedModule]);
+  }, [currentUser, state?.teachers, state?.classes, state?.subjects, currentView, setCurrentView, selectedModule, setSelectedModule]);
 
   const handleLogoutConfirm = () => {
     setCurrentUser(null);
@@ -623,12 +658,14 @@ const MainAppLayout: React.FC = () => {
             } else if (mod === 'tugas') {
               nextView = 'tugas';
             } else if (mod === 'kesiswaan') {
-              nextView = getCanonicalAttendanceView(currentUser);
+              const liveUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
+              nextView = getCanonicalAttendanceView(liveUser);
             } else if (mod === 'supervisi') {
               nextView = 'supervisi-dashboard';
             }
             setCurrentView(nextView);
-            const target = getPathnameFromModule(mod, nextView, currentUser);
+            const liveUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
+            const target = getPathnameFromModule(mod, nextView, liveUser);
             navigate(target, { replace: true });
           }}
           onLogout={() => setIsLogoutModalOpen(true)}
@@ -732,7 +769,15 @@ const MainAppLayout: React.FC = () => {
                     ) : selectedModule === 'bk-hebat' ? (
                       <BimbinganKonselingView />
                     ) : selectedModule === 'kesiswaan' ? (
-                      <StudentAttendanceView />
+                      <StudentAttendanceView
+                        initialTab={
+                          getCanonicalAttendanceView(liveCurrentUserForGuard) === 'absensi-mapel'
+                            ? 'mapel-input'
+                            : getCanonicalAttendanceView(liveCurrentUserForGuard) === 'kesiswaan-input'
+                            ? 'input'
+                            : 'ringkasan'
+                        }
+                      />
                     ) : selectedModule === 'tugas' ? (
                       <TugasHarianView />
                     ) : (
@@ -778,10 +823,16 @@ const MainAppLayout: React.FC = () => {
                   {currentView === 'litnum-management' && <LitNumManagementView />}
                   {currentView === 'exam-management' && <ExamManagementDashboardView />}
                   {(currentView === 'tugas' || (selectedModule === 'tugas' && currentView !== 'dashboard')) && <TugasHarianView />}
-                  {(currentView === 'presensi-siswa' || currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || (selectedModule === 'kesiswaan' && currentView !== 'dashboard')) && (
+                  {(currentView === 'presensi-siswa' || currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar' || currentView.startsWith('absensi-mapel-') || (selectedModule === 'kesiswaan' && currentView !== 'dashboard')) && (
                     <StudentAttendanceView
                       initialTab={
-                        currentView === 'presensi-siswa' || currentView === 'kesiswaan-input'
+                        currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar'
+                          ? 'mapel-input'
+                          : currentView === 'absensi-mapel-riwayat'
+                          ? 'mapel-riwayat'
+                          : currentView === 'absensi-mapel-rekap'
+                          ? 'mapel-rekap'
+                          : currentView === 'presensi-siswa' || currentView === 'kesiswaan-input'
                           ? 'input'
                           : currentView === 'kesiswaan-rekap'
                           ? 'rekap'

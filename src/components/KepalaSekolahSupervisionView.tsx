@@ -280,6 +280,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     const docsForDate = dailyList.filter((a) => a.tanggal === selectedMonitorDate);
 
     let totalHadir = 0;
+    let totalTerlambat = 0;
     let totalSakit = 0;
     let totalIzin = 0;
     let totalAlpha = 0;
@@ -287,15 +288,16 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     docsForDate.forEach((doc) => {
       doc.records?.forEach((r) => {
         if (r.status === 'H') totalHadir++;
+        else if (r.status === 'T') totalTerlambat++;
         else if (r.status === 'S') totalSakit++;
         else if (r.status === 'I') totalIzin++;
         else if (r.status === 'A') totalAlpha++;
       });
     });
 
-    const totalTercatat = totalHadir + totalSakit + totalIzin + totalAlpha;
+    const totalTercatat = totalHadir + totalTerlambat + totalSakit + totalIzin + totalAlpha;
     const totalSiswaSekolah = (state?.students || []).length || 323;
-    const persenKehadiran = totalTercatat > 0 ? Math.round((totalHadir / totalTercatat) * 100) : 0;
+    const persenKehadiran = totalTercatat > 0 ? Math.round(((totalHadir + totalTerlambat) / totalTercatat) * 100) : 0;
 
     // Breakdown for all classes in school
     const classBreakdown = (state?.classes || []).map((cls) => {
@@ -305,17 +307,18 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
         (s) => cleanCanonicalClass(s.kelas) === targetClean
       ).length;
 
-      let h = 0, s = 0, i = 0, a = 0;
+      let h = 0, t = 0, s = 0, i = 0, a = 0;
       if (doc && doc.records) {
         doc.records.forEach((r) => {
           if (r.status === 'H') h++;
+          else if (r.status === 'T') t++;
           else if (r.status === 'S') s++;
           else if (r.status === 'I') i++;
           else if (r.status === 'A') a++;
         });
       }
-      const totalRec = h + s + i + a;
-      const pct = totalRec > 0 ? Math.round((h / totalRec) * 100) : 0;
+      const totalRec = h + t + s + i + a;
+      const pct = totalRec > 0 ? Math.round(((h + t) / totalRec) * 100) : 0;
 
       return {
         cls,
@@ -324,6 +327,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
         updatedAt: doc?.updatedAt,
         studentCount,
         h,
+        t,
         s,
         i,
         a,
@@ -333,15 +337,16 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     });
 
     // At-Risk Students across all attendance documents
-    const studentMap: Record<string, { student: Student; h: number; s: number; i: number; a: number }> = {};
+    const studentMap: Record<string, { student: Student; h: number; t: number; s: number; i: number; a: number }> = {};
     (state?.students || []).forEach((s) => {
-      studentMap[s.id] = { student: s, h: 0, s: 0, i: 0, a: 0 };
+      studentMap[s.id] = { student: s, h: 0, t: 0, s: 0, i: 0, a: 0 };
     });
 
     dailyList.forEach((doc) => {
       doc.records?.forEach((r) => {
         if (studentMap[r.studentId]) {
           if (r.status === 'H') studentMap[r.studentId].h++;
+          else if (r.status === 'T') studentMap[r.studentId].t++;
           else if (r.status === 'S') studentMap[r.studentId].s++;
           else if (r.status === 'I') studentMap[r.studentId].i++;
           else if (r.status === 'A') studentMap[r.studentId].a++;
@@ -350,13 +355,14 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     });
 
     const atRiskStudents = Object.values(studentMap)
-      .filter((item) => item.a >= 3 || (item.a + item.s + item.i >= 5 && item.a >= 2))
-      .sort((a, b) => b.a - a.a || (b.s + b.i) - (a.s + a.i));
+      .filter((item) => item.a >= 3 || item.t >= 4 || (item.a + item.s + item.i >= 5 && item.a >= 2))
+      .sort((a, b) => b.a - a.a || b.t - a.t || (b.s + b.i) - (a.s + a.i));
 
     return {
       totalSiswaSekolah,
       totalTercatat,
       totalHadir,
+      totalTerlambat,
       totalSakit,
       totalIzin,
       totalAlpha,
@@ -1436,7 +1442,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     <th className="py-3 px-4 w-40">Wali Kelas</th>
                     <th className="py-3 px-4 w-36 text-center">Status Input</th>
                     <th className="py-3 px-4">Diinput Oleh (Guru Mapel / Petugas)</th>
-                    <th className="py-3 px-4 w-36 text-center">Rincian (H/S/I/A)</th>
+                    <th className="py-3 px-4 w-44 text-center">Rincian (H/T/S/I/A)</th>
                     <th className="py-3 px-4 w-32 text-center">% Kehadiran</th>
                     <th className="py-3 px-4 text-right w-28">Aksi</th>
                   </tr>
@@ -1472,6 +1478,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 text-center font-mono text-[11px]">
                         <span className="text-emerald-700 font-bold">H:{item.h}</span>{' '}
+                        <span className="text-orange-700 font-semibold">T:{item.t}</span>{' '}
                         <span className="text-blue-700 font-semibold">S:{item.s}</span>{' '}
                         <span className="text-amber-700 font-semibold">I:{item.i}</span>{' '}
                         <span className="text-rose-700 font-bold">A:{item.a}</span>
@@ -1479,7 +1486,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <td className="py-3 px-4 text-center">
                         <div className="flex flex-col items-center">
                           <span className={`font-black text-xs ${item.pct >= 90 ? 'text-emerald-700' : item.pct >= 80 ? 'text-blue-700' : 'text-rose-700'}`}>
-                            {item.pct}% ({item.h}/{item.studentCount})
+                            {item.pct}% ({item.h + item.t}/{item.studentCount})
                           </span>
                           <div className="w-20 h-1.5 bg-slate-200 rounded-full mt-1 overflow-hidden">
                             <div style={{ width: `${item.pct}%` }} className="h-full bg-emerald-500" />
@@ -1554,6 +1561,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <th className="py-2.5 px-3">Nama Siswa</th>
                       <th className="py-2.5 px-3">Kelas</th>
                       <th className="py-2.5 px-3 text-center">Alpha (A)</th>
+                      <th className="py-2.5 px-3 text-center">Terlambat (T)</th>
                       <th className="py-2.5 px-3 text-center">Sakit (S)</th>
                       <th className="py-2.5 px-3 text-center">Izin (I)</th>
                       <th className="py-2.5 px-3">Rekomendasi Tindak Lanjut Kepala Sekolah</th>
@@ -1576,11 +1584,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                             {item.a} Hari
                           </span>
                         </td>
+                        <td className="py-3 px-3 text-center text-orange-700 font-bold">{item.t}</td>
                         <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.s}</td>
                         <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.i}</td>
                         <td className="py-3 px-3">
                           <span className="text-[11px] font-semibold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 inline-block">
-                            {item.a >= 5 ? 'Panggilan Orang Tua & Disposisi Konseling Khusus' : 'Surat Peringatan & Konseling BK'}
+                            {item.a >= 5 ? 'Panggilan Orang Tua & Disposisi Konseling Khusus' : item.a >= 3 ? 'Surat Peringatan & Konseling BK' : 'Pembinaan Kedisiplinan Terlambat'}
                           </span>
                         </td>
                       </tr>

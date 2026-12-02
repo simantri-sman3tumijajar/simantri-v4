@@ -71,7 +71,17 @@ export interface SchoolInfo {
   };
 }
 
-export type TeacherRole = 'admin' | 'operator' | 'kepala_sekolah' | 'guru' | 'bk' | 'wali_kelas' | 'kesiswaan' | 'proctor';
+export type TeacherRole =
+  | 'admin'
+  | 'operator'
+  | 'kepala_sekolah'
+  | 'guru'
+  | 'guru_mapel'
+  | 'bk'
+  | 'guru_bk'
+  | 'wali_kelas'
+  | 'kesiswaan'
+  | 'proctor';
 
 export interface Teacher {
   id: string;
@@ -80,8 +90,9 @@ export interface Teacher {
   nama: string;
   nip?: string;
   mataPelajaran: string[];
+  mapelIds?: string[]; // Daftar ID mata pelajaran ampuan (sinkron dengan SubjectItem.id)
   role: 'admin' | 'operator' | 'kepala_sekolah' | 'guru' | 'kesiswaan' | 'proctor';
-  roles?: TeacherRole[]; // Daftar peran gabungan
+  roles?: TeacherRole[]; // Daftar peran gabungan (rangkap jabatan)
   status: 'online' | 'offline';
   fotoUrl?: string;
   fotoUpdatedAt?: number;
@@ -106,7 +117,9 @@ export interface Teacher {
   isKepalaSekolah?: boolean; // Hak akses Kepala Sekolah (Supervisi)
   isWaliKelas?: boolean; // Penugasan Wali Kelas
   isKoordinatorLitnum?: boolean; // Penugasan Koordinator Literasi & Numerasi SMAN 3 Tumijajar
-  waliKelasName?: string; // Nama rombel / kelas binaan (misal: "X-A")
+  waliKelasName?: string; // Nama rombel / kelas perwalian (misal: "X.1")
+  waliKelasId?: string | null; // ID rombel / kelas perwalian (sinkron dengan ClassItem.id)
+  kelasBinaanIds?: string[]; // Daftar ID kelas binaan (Guru BK / akses multi-kelas)
   proctorId?: string; // Nomor ID Pengawas Ujian CBT (contoh: PGW-12-26-001)
   isProctor?: boolean; // Penugasan khusus Guru Mapel sebagai Proktor Ujian CBT (Hak operasional teknis CBT)
   isProctorEnabled?: boolean; // Status Izin Akses Pengawas per Guru/GTK (diaktifkan/dinonaktifkan oleh Admin, Operator, atau Proktor)
@@ -1161,8 +1174,8 @@ export interface LitNumScheduleConfig {
 // KESISWAAN - PRESENSI SISWA (DATA CONTRACT & INTERFACES)
 // ==============================================================================
 
-// Status Presensi: 'H' (Hadir), 'S' (Sakit), 'I' (Izin), 'A' (Alpha)
-export type AttendanceStatusCode = 'H' | 'S' | 'I' | 'A';
+// Status Presensi: 'H' (Hadir), 'S' (Sakit), 'I' (Izin), 'A' (Alpha), 'T' (Terlambat)
+export type AttendanceStatusCode = 'H' | 'S' | 'I' | 'A' | 'T';
 
 export const ATTENDANCE_STATUS: Record<
   AttendanceStatusCode,
@@ -1196,6 +1209,13 @@ export const ATTENDANCE_STATUS: Record<
     border: 'border-rose-300',
     activeClass: 'bg-rose-600 text-white shadow-rose-600/30 ring-2 ring-rose-500',
   },
+  T: {
+    label: 'Terlambat',
+    badge: 'bg-orange-100 text-orange-800 border-orange-300',
+    color: 'orange',
+    border: 'border-orange-300',
+    activeClass: 'bg-orange-500 text-white shadow-orange-500/30 ring-2 ring-orange-400',
+  },
 };
 
 export interface DailyAttendanceRecord {
@@ -1204,17 +1224,98 @@ export interface DailyAttendanceRecord {
   noUrut?: number;
   nisn?: string;
   jenisKelamin?: 'L' | 'P';
-  status: AttendanceStatusCode; // H | S | I | A
+  status: AttendanceStatusCode; // H | S | I | A | T
   keterangan?: string; // Catatan tambahan (opsional)
+  updatedAt?: string;
 }
 
 export interface DailyClassAttendance {
-  id: string; // Format unik: YYYY-MM-DD_KELAS
+  id: string; // Format unik: YYYY-MM-DD_KELAS atau `${tahunAjaran}_${semester}_${tanggal}_${kelasId}`
   tanggal: string; // YYYY-MM-DD
   kelas: string;
+  kelasId?: string;
+  tahunAjaran?: string;
+  semester?: 'Ganjil' | 'Genap';
+  peranPenginput?: 'wali_kelas' | 'guru_bk' | 'kesiswaan' | 'admin' | 'kepala_sekolah';
   recordedBy: string;
+  recordedById?: string;
+  updatedBy?: string;
   updatedAt: string;
   records: DailyAttendanceRecord[];
+}
+
+// ==============================================================================
+// ABSENSI MATA PELAJARAN, JADWAL MENGAJAR & JURNAL MENGAJAR GURU
+// ==============================================================================
+
+export type HariMengajar = 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | 'Sabtu';
+
+export interface JadwalMengajarItem {
+  id: string;
+  tahunAjaran: string;
+  semester: 'Ganjil' | 'Genap';
+  guruId: string;
+  guruName: string;
+  mapelId: string;
+  mapelName: string;
+  kelasId: string;
+  kelasName: string;
+  hari: HariMengajar;
+  jamKe: string; // contoh: "1-2", "3-4", "5-6"
+  jamMulai?: string; // opsional: "07:15"
+  jamSelesai?: string; // opsional: "08:45"
+  updatedAt?: string;
+}
+
+export type TeacherPresenceValidationStatus = 'Hadir Mengajar' | 'Penugasan/Izin' | 'Tervalidasi';
+
+export interface JurnalMengajarRecord {
+  id: string; // Deterministik: `${tahunAjaranClean}_${semester}_${tanggal}_${kelasClean}_${mapelClean}_${jamKeClean}`
+  tahunAjaran: string;
+  semester: 'Ganjil' | 'Genap';
+  tanggal: string; // YYYY-MM-DD
+  hari: string;
+  kelasId: string;
+  kelasName: string;
+  mapelId: string;
+  mapelName: string;
+  guruId: string;
+  guruName: string;
+  jadwalId?: string;
+  jamKe: string;
+  pertemuanKe: number;
+  materiPokok: string;
+  catatanKhusus?: string;
+  statusValidasiGuru: TeacherPresenceValidationStatus;
+  totalSiswa?: number;
+  jumlahHadir?: number;
+  jumlahSakit?: number;
+  jumlahIzin?: number;
+  jumlahAlpha?: number;
+  jumlahTerlambat?: number;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface AbsensiMapelDetailRecord {
+  id: string; // Deterministik: `${jurnalId}__${siswaId}`
+  jurnalId: string;
+  tahunAjaran: string;
+  semester: 'Ganjil' | 'Genap';
+  tanggal: string; // YYYY-MM-DD
+  kelasId: string;
+  kelasName: string;
+  mapelId: string;
+  mapelName: string;
+  siswaId: string;
+  siswaNama: string;
+  nisn?: string;
+  noUrut?: number;
+  jenisKelamin?: 'L' | 'P';
+  status: AttendanceStatusCode; // H | S | I | A | T
+  keterangan?: string;
+  updatedAt: string;
 }
 
 export interface TPConfig {
@@ -1340,6 +1441,9 @@ export interface AppState {
   raportPendidikanDocs?: RaporPendidikanDoc[];
   litnumScheduleConfig?: LitNumScheduleConfig;
   dailyAttendances?: DailyClassAttendance[];
+  jadwalMengajar?: JadwalMengajarItem[];
+  jurnalMengajar?: JurnalMengajarRecord[];
+  absensiMapelDetails?: AbsensiMapelDetailRecord[];
   gradeRecapSheets?: SubjectGradeRecapSheet[];
   historicalLegers?: HistoricalLegerImportRecord[];
   notifications?: AppNotification[];

@@ -51,6 +51,10 @@ export const VIEW_TO_PATH_MAP: Record<string, string> = {
   'exam-management': '/manajemen-ujian',
   'litnum-management': '/manajemen-literasi-numerasi',
   'presensi-siswa': '/presensi-siswa',
+  'absensi-mapel': '/absensi-mapel',
+  'jurnal-mengajar': '/jurnal-mengajar',
+  'absensi-mapel-riwayat': '/absensi-mapel/riwayat',
+  'absensi-mapel-rekap': '/absensi-mapel/rekap',
   'kesiswaan': '/kesiswaan',
   'kesiswaan-dashboard': '/kesiswaan',
   'kesiswaan-ringkasan': '/kesiswaan',
@@ -198,7 +202,15 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/kesiswaan/rawan': 'kesiswaan-rawan',
   '/presensi': 'presensi-siswa',
   '/presensi-siswa': 'presensi-siswa',
+  '/presensi-siswa/mapel': 'absensi-mapel',
+  '/presensi-siswa/jurnal': 'absensi-mapel',
+  '/presensi-siswa/riwayat': 'absensi-mapel-riwayat',
+  '/presensi-siswa/rekap': 'absensi-mapel-rekap',
   '/absensi': 'presensi-siswa',
+  '/absensi-mapel': 'absensi-mapel',
+  '/jurnal-mengajar': 'absensi-mapel',
+  '/absensi-mapel/riwayat': 'absensi-mapel-riwayat',
+  '/absensi-mapel/rekap': 'absensi-mapel-rekap',
   '/manajemen-literasi-numerasi': 'litnum-management',
   '/dashboard': 'dashboard',
   '/koreksi-massal': 'mass-grading',
@@ -298,6 +310,12 @@ export interface AttendancePathRoleInput {
   isKepalaSekolah?: boolean;
   isTimKesiswaan?: boolean;
   isGuruMapel?: boolean;
+  isWaliKelas?: boolean;
+  isGuruBK?: boolean;
+  waliKelasId?: string | null;
+  waliKelasName?: string;
+  kelasBinaanIds?: string[];
+  mataPelajaran?: string[];
 }
 
 /**
@@ -305,7 +323,6 @@ export interface AttendancePathRoleInput {
  * - Admin & Operator
  * - Kepala Sekolah
  * - Guru Mapel yang sekaligus disetel Tim Kesiswaan (atau akun role kesiswaan)
- * Akun Guru Mapel biasa (tanpa setelan Kesiswaan/Admin/Operator) diarahkan ke /presensi-siswa.
  */
 export function canAccessKesiswaanPath(user?: AttendancePathRoleInput | null): boolean {
   if (!user) return false;
@@ -319,12 +336,32 @@ export function canAccessKesiswaanPath(user?: AttendancePathRoleInput | null): b
   return Boolean(isAdmin || isOperator || isKepsek || isKesiswaan);
 }
 
-export function getCanonicalAttendanceBasePath(user?: AttendancePathRoleInput | null): '/kesiswaan' | '/presensi-siswa' {
-  return canAccessKesiswaanPath(user) ? '/kesiswaan' : '/presensi-siswa';
+/**
+ * Menentukan apakah akun berhak mengakses Absensi Harian Siswa (Wali Kelas, Guru BK, Tim Kesiswaan, Admin/Operator, Kepala Sekolah).
+ */
+export function canAccessDailyAttendancePath(user?: AttendancePathRoleInput | null): boolean {
+  if (!user) return false;
+  if (canAccessKesiswaanPath(user)) return true;
+  const isWali = Boolean(user.isWaliKelas || user.roles?.includes('wali_kelas') || user.waliKelasId || user.waliKelasName);
+  const isBK = Boolean(
+    user.isGuruBK ||
+    user.roles?.includes('guru_bk') ||
+    user.roles?.includes('bk') ||
+    user.mataPelajaran?.some((m) => m.toLowerCase().includes('bimbingan konseling') || m.toLowerCase() === 'bk')
+  );
+  return Boolean(isWali || isBK);
 }
 
-export function getCanonicalAttendanceView(user?: AttendancePathRoleInput | null): 'kesiswaan' | 'presensi-siswa' {
-  return canAccessKesiswaanPath(user) ? 'kesiswaan' : 'presensi-siswa';
+export function getCanonicalAttendanceBasePath(user?: AttendancePathRoleInput | null): '/kesiswaan' | '/presensi-siswa' | '/absensi-mapel' {
+  if (canAccessKesiswaanPath(user)) return '/kesiswaan';
+  if (canAccessDailyAttendancePath(user)) return '/presensi-siswa';
+  return '/absensi-mapel';
+}
+
+export function getCanonicalAttendanceView(user?: AttendancePathRoleInput | null): 'kesiswaan' | 'kesiswaan-input' | 'absensi-mapel' {
+  if (canAccessKesiswaanPath(user)) return 'kesiswaan';
+  if (canAccessDailyAttendancePath(user)) return 'kesiswaan-input';
+  return 'absensi-mapel';
 }
 
 /**
@@ -373,12 +410,16 @@ export function getModuleFromPathname(pathname: string): AppModuleType {
     clean === '/kesiswaan' ||
     clean === '/presensi-siswa' ||
     clean === '/absensi' ||
+    clean === '/absensi-mapel' ||
+    clean === '/jurnal-mengajar' ||
     clean === '/presensi' ||
     clean === '/gtk/kesiswaan' ||
     clean === '/gtk/presensi-siswa' ||
     clean === '/admin/kesiswaan' ||
     clean === '/operator/kesiswaan' ||
-    clean.startsWith('/kesiswaan/')
+    clean.startsWith('/kesiswaan/') ||
+    clean.startsWith('/presensi-siswa/') ||
+    clean.startsWith('/absensi-mapel/')
   ) {
     return 'kesiswaan';
   }
@@ -508,13 +549,21 @@ export function getPathnameFromModule(
     return '/supervisi/dashboard';
   }
   if (module === 'kesiswaan') {
+    if (currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar') return '/absensi-mapel';
+    if (currentView === 'absensi-mapel-riwayat') return '/absensi-mapel/riwayat';
+    if (currentView === 'absensi-mapel-rekap') return '/absensi-mapel/rekap';
     if (user && !canAccessKesiswaanPath(user)) {
-      return '/presensi-siswa';
+      if (canAccessDailyAttendancePath(user)) {
+        if (currentView === 'kesiswaan-rekap') return '/kesiswaan/rekap';
+        if (currentView === 'kesiswaan-rawan') return '/kesiswaan/rawan';
+        return '/presensi-siswa';
+      }
+      return '/absensi-mapel';
     }
     if (!user && currentView === 'presensi-siswa') {
       return '/presensi-siswa';
     }
-    if (currentView === 'kesiswaan-input') return '/kesiswaan/input';
+    if (currentView === 'kesiswaan-input' || currentView === 'presensi-siswa') return '/kesiswaan/input';
     if (currentView === 'kesiswaan-rekap') return '/kesiswaan/rekap';
     if (currentView === 'kesiswaan-rawan') return '/kesiswaan/rawan';
     return '/kesiswaan';

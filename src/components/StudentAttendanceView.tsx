@@ -40,14 +40,23 @@ import {
   ShieldCheck,
   ShieldAlert,
   LayoutDashboard,
+  ClipboardList,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { cleanCanonicalClass } from '../utils/classHelper';
+import { cleanCanonicalClass, isClassMatch } from '../utils/classHelper';
 import { PaginationControls } from './PaginationControls';
 import { canAccessKesiswaanPath } from '../utils/urlRouter';
+import {
+  getUserAttendanceCapabilities,
+  getAccessibleDailyClasses,
+} from '../utils/attendanceAccessHelper';
+import {
+  findDailyAttendanceDoc,
+} from '../utils/integratedAttendanceService';
+import { SubjectJournalAttendanceTab } from './SubjectJournalAttendanceTab';
 
 // Helper to convert image URL to base64 for jsPDF
 async function getBase64Image(imageUrl: string): Promise<string | null> {
@@ -77,7 +86,14 @@ async function getBase64Image(imageUrl: string): Promise<string | null> {
 }
 
 export interface StudentAttendanceViewProps {
-  initialTab?: 'ringkasan' | 'input' | 'rekap' | 'rawan';
+  initialTab?:
+    | 'ringkasan'
+    | 'input'
+    | 'rekap'
+    | 'rawan'
+    | 'mapel-input'
+    | 'mapel-riwayat'
+    | 'mapel-rekap';
 }
 
 export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ initialTab = 'ringkasan' }) => {
@@ -92,25 +108,83 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
     showToast,
   } = useApp();
 
-  // Role Checks
-  const hasKesiswaanAccess = canAccessKesiswaanPath(currentUser);
-  const isTimKesiswaan = Boolean(currentUser?.isTimKesiswaan || currentUser?.role === 'kesiswaan' || currentUser?.roles?.includes('kesiswaan'));
-  const isPureGuruMapel = !hasKesiswaanAccess;
-  const isKepalaSekolah = Boolean(currentUser?.role === 'kepala_sekolah' || currentUser?.isKepalaSekolah);
+  // Multi-Role Capabilities (Wali Kelas, Guru BK, Guru Mapel, Kesiswaan, Admin, Kepsek)
+  const capabilities = useMemo(
+    () =>
+      getUserAttendanceCapabilities(
+        currentUser,
+        state.classes || [],
+        state.subjects || [],
+        state.jadwalMengajar || []
+      ),
+    [currentUser, state.classes, state.subjects, state.jadwalMengajar]
+  );
 
-  // Active Sub-Feature Tab: 'ringkasan' | 'input' | 'rekap' | 'rawan'
+  const accessibleDailyClasses = useMemo(
+    () => getAccessibleDailyClasses(currentUser, state.classes || [], state.students || []),
+    [currentUser, state.classes, state.students]
+  );
+
+  const accessibleDailyClassSet = useMemo(
+    () => new Set(accessibleDailyClasses.map((c) => cleanCanonicalClass(c.nama))),
+    [accessibleDailyClasses]
+  );
+
+  const hasKesiswaanAccess = canAccessKesiswaanPath(currentUser);
+  const isTimKesiswaan = capabilities.isTimKesiswaan;
+  const isPureGuruMapel =
+    !capabilities.canAccessDailyAttendance && capabilities.canAccessSubjectJournal;
+  const isKepalaSekolah = capabilities.isKepalaSekolah;
+
+  const isMapelInitialTab =
+    initialTab === 'mapel-input' ||
+    initialTab === 'mapel-riwayat' ||
+    initialTab === 'mapel-rekap';
+
+  const [workspaceMode, setWorkspaceMode] = useState<'harian' | 'mapel'>(() => {
+    if (isMapelInitialTab) return 'mapel';
+    if (!capabilities.canAccessDailyAttendance && capabilities.canAccessSubjectJournal) {
+      return 'mapel';
+    }
+    return 'harian';
+  });
+
+  const [mapelSubTab, setMapelSubTab] = useState<'input' | 'riwayat' | 'rekap'>(() => {
+    if (initialTab === 'mapel-riwayat') return 'riwayat';
+    if (initialTab === 'mapel-rekap') return 'rekap';
+    return 'input';
+  });
+
+  // Active Sub-Feature Tab for Daily Attendance: 'ringkasan' | 'input' | 'rekap' | 'rawan'
   const [activeTab, setActiveTab] = useState<'ringkasan' | 'input' | 'rekap' | 'rawan'>(() => {
-    if (isPureGuruMapel) return 'input';
-    return initialTab || 'ringkasan';
+    if (!isMapelInitialTab && initialTab) return initialTab;
+    if (!capabilities.canViewAllClassesDaily && capabilities.canAccessDailyAttendance) {
+      return 'input';
+    }
+    return 'ringkasan';
   });
 
   useEffect(() => {
-    if (isPureGuruMapel) {
-      setActiveTab('input');
+    if (initialTab === 'mapel-input' || initialTab === 'mapel-riwayat' || initialTab === 'mapel-rekap') {
+      setWorkspaceMode('mapel');
+      setMapelSubTab(
+        initialTab === 'mapel-riwayat'
+          ? 'riwayat'
+          : initialTab === 'mapel-rekap'
+          ? 'rekap'
+          : 'input'
+      );
+    } else if (isPureGuruMapel) {
+      setWorkspaceMode('mapel');
     } else if (initialTab) {
-      setActiveTab(initialTab);
+      setWorkspaceMode('harian');
+      if (!capabilities.canViewAllClassesDaily && initialTab === 'ringkasan') {
+        setActiveTab('input');
+      } else {
+        setActiveTab(initialTab);
+      }
     }
-  }, [initialTab, isPureGuruMapel]);
+  }, [initialTab, isPureGuruMapel, capabilities.canViewAllClassesDaily]);
 
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
@@ -120,12 +194,19 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedClass, setSelectedClass] = useState<string>(() => {
-    // If user is Wali Kelas, default to their class
-    if (currentUser?.isWaliKelas && currentUser?.waliKelasName) {
-      return currentUser.waliKelasName;
-    }
+    if (capabilities.waliKelasResolved?.nama) return capabilities.waliKelasResolved.nama;
+    if (accessibleDailyClasses[0]?.nama) return accessibleDailyClasses[0].nama;
     return state.classes?.[0]?.nama || 'X.1';
   });
+
+  useEffect(() => {
+    if (accessibleDailyClasses.length > 0) {
+      const stillAllowed = accessibleDailyClasses.some((c) => isClassMatch(c.nama, selectedClass));
+      if (!selectedClass || !stillAllowed) {
+        setSelectedClass(capabilities.waliKelasResolved?.nama || accessibleDailyClasses[0].nama);
+      }
+    }
+  }, [accessibleDailyClasses, capabilities.waliKelasResolved, selectedClass]);
 
   const [inputSearchQuery, setInputSearchQuery] = useState('');
   const [inputFilterStatus, setInputFilterStatus] = useState<'ALL' | AttendanceStatusCode | 'UNSET'>('ALL');
@@ -196,12 +277,13 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
   // Find existing DailyClassAttendance for selectedDate and selectedClass
   const existingAttendanceDoc = useMemo(() => {
-    const attendanceList = state.dailyAttendances || [];
-    const targetClean = cleanCanonicalClass(selectedClass);
-    return attendanceList.find(
-      (a) => a.tanggal === selectedDate && cleanCanonicalClass(a.kelas) === targetClean
+    return findDailyAttendanceDoc(
+      state.dailyAttendances,
+      selectedDate,
+      selectedClass,
+      state.classes || []
     );
-  }, [state.dailyAttendances, selectedDate, selectedClass]);
+  }, [state.dailyAttendances, selectedDate, selectedClass, state.classes]);
 
   // Sync currentRecords state whenever existing doc or student list changes
   useEffect(() => {
@@ -328,28 +410,34 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       });
 
       const cleanClassId = cleanCanonicalClass(selectedClass);
-      const docId = `${selectedDate}_${cleanClassId}`;
+      const docId = existingAttendanceDoc?.id || `${selectedDate}_${cleanClassId}`;
+      const resolvedClassObj = accessibleDailyClasses.find((c) => isClassMatch(c.nama, selectedClass));
 
-      const teacherMapelStr = currentUser?.mataPelajaran?.length ? ` (${currentUser.mataPelajaran.join(', ')})` : '';
-      const recordedByTitle = isPureGuruMapel
-        ? `${currentUser?.nama || 'Guru Mapel'}${teacherMapelStr}`
-        : currentUser?.nama || 'Petugas Kesiswaan';
+      const recordedByTitle = currentUser?.nama || 'Petugas Sekolah';
 
       const payload: DailyClassAttendance = {
         id: docId,
         tanggal: selectedDate,
         kelas: selectedClass,
-        recordedBy: recordedByTitle,
+        kelasId: resolvedClassObj?.id || cleanClassId,
+        tahunAjaran: state.schoolInfo?.tahunAjaranAktif || '2026/2027',
+        semester: state.schoolInfo?.semesterAktif || 'Ganjil',
+        peranPenginput: capabilities.primaryDailyRole,
+        recordedBy: existingAttendanceDoc?.recordedBy || recordedByTitle,
+        recordedById: existingAttendanceDoc?.recordedById || currentUser?.id,
+        updatedBy: recordedByTitle,
         updatedAt: new Date().toISOString(),
         records,
       };
 
-      await saveDailyAttendance(payload);
-      showToast(
-        'Presensi Disimpan & Tersinkron',
-        `Kehadiran kelas ${selectedClass} berhasil disimpan oleh ${recordedByTitle} dan otomatis terhubung secara real-time ke akun Kepala Sekolah.`,
-        'success'
-      );
+      const saved = await saveDailyAttendance(payload);
+      if (saved) {
+        showToast(
+          'Presensi Disimpan & Tersinkron',
+          `Kehadiran harian kelas ${selectedClass} (${selectedDate}) berhasil disimpan dan tersinkron ke dasbor BK & Kepala Sekolah.`,
+          'success'
+        );
+      }
     } catch (e) {
       showToast('Gagal Menyimpan', 'Terjadi kendala saat menyimpan presensi ke server.', 'error');
     } finally {
@@ -357,13 +445,17 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
     }
   };
 
-  // Quick stats summary for today (across all classes or recorded classes)
+  // Quick stats summary for today (scoped to accessibleDailyClasses for Wali Kelas / Guru BK)
   const todaySummary = useMemo(() => {
-    const attendances = (state.dailyAttendances || []).filter((a) => a.tanggal === todayStr);
+    const attendances = (state.dailyAttendances || []).filter((a) => {
+      if (a.tanggal !== todayStr) return false;
+      return capabilities.canViewAllClassesDaily || accessibleDailyClassSet.has(cleanCanonicalClass(a.kelas));
+    });
     let totalHadir = 0;
     let totalSakit = 0;
     let totalIzin = 0;
     let totalAlpha = 0;
+    let totalTerlambat = 0;
 
     attendances.forEach((doc) => {
       doc.records.forEach((r) => {
@@ -371,12 +463,15 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         else if (r.status === 'S') totalSakit++;
         else if (r.status === 'I') totalIzin++;
         else if (r.status === 'A') totalAlpha++;
+        else if (r.status === 'T') totalTerlambat++;
       });
     });
 
-    const totalTercatat = totalHadir + totalSakit + totalIzin + totalAlpha;
-    const totalSiswaSekolah = state.students?.length || 0;
-    const persenKehadiran = totalTercatat > 0 ? Math.round((totalHadir / totalTercatat) * 100) : 0;
+    const totalTercatat = totalHadir + totalSakit + totalIzin + totalAlpha + totalTerlambat;
+    const totalSiswaSekolah = capabilities.canViewAllClassesDaily
+      ? state.students?.length || 0
+      : (state.students || []).filter((s) => accessibleDailyClassSet.has(cleanCanonicalClass(s.kelas))).length;
+    const persenKehadiran = totalTercatat > 0 ? Math.round(((totalHadir + totalTerlambat) / totalTercatat) * 100) : 0;
 
     return {
       totalSiswaSekolah,
@@ -385,18 +480,21 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       totalSakit,
       totalIzin,
       totalAlpha,
+      totalTerlambat,
       persenKehadiran,
       kelasTercatatCount: attendances.length,
-      totalKelasCount: state.classes?.length || 0,
+      totalKelasCount: accessibleDailyClasses.length || state.classes?.length || 0,
     };
-  }, [state.dailyAttendances, state.students, state.classes, todayStr]);
+  }, [state.dailyAttendances, state.students, state.classes, todayStr, capabilities.canViewAllClassesDaily, accessibleDailyClassSet, accessibleDailyClasses]);
 
-  // At-Risk Students (Siswa Rawan Kehadiran: Alpha >= 3 or high absenteeism in recorded period)
+  // At-Risk Students (Siswa Rawan Kehadiran: Alpha >= 3 or Terlambat >= 4 or high absenteeism)
   const atRiskStudents = useMemo(() => {
-    const studentMap: Record<string, { student: Student; h: number; s: number; i: number; a: number }> = {};
+    const studentMap: Record<string, { student: Student; h: number; s: number; i: number; a: number; t: number }> = {};
 
     (state.students || []).forEach((s) => {
-      studentMap[s.id] = { student: s, h: 0, s: 0, i: 0, a: 0 };
+      if (capabilities.canViewAllClassesDaily || accessibleDailyClassSet.has(cleanCanonicalClass(s.kelas))) {
+        studentMap[s.id] = { student: s, h: 0, s: 0, i: 0, a: 0, t: 0 };
+      }
     });
 
     (state.dailyAttendances || []).forEach((doc) => {
@@ -406,18 +504,19 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           else if (r.status === 'S') studentMap[r.studentId].s++;
           else if (r.status === 'I') studentMap[r.studentId].i++;
           else if (r.status === 'A') studentMap[r.studentId].a++;
+          else if (r.status === 'T') studentMap[r.studentId].t++;
         }
       });
     });
 
     return Object.values(studentMap)
-      .filter((item) => item.a >= 3 || (item.a + item.s + item.i >= 5 && item.a >= 2))
-      .sort((a, b) => b.a - a.a || (b.s + b.i) - (a.s + a.i));
-  }, [state.students, state.dailyAttendances]);
+      .filter((item) => item.a >= 3 || item.t >= 4 || (item.a + item.s + item.i >= 5 && item.a >= 2))
+      .sort((a, b) => b.a - a.a || b.t - a.t || (b.s + b.i) - (a.s + a.i));
+  }, [state.students, state.dailyAttendances, capabilities.canViewAllClassesDaily, accessibleDailyClassSet]);
 
-  // Class by class breakdown for selected date or overall (Master Data Connected)
+  // Class by class breakdown for selected date (scoped by accessibleDailyClasses)
   const classBreakdown = useMemo(() => {
-    return (state.classes || []).map((cls) => {
+    return accessibleDailyClasses.map((cls) => {
       const targetClean = cleanCanonicalClass(cls.nama);
       const doc = (state.dailyAttendances || []).find(
         (a) => a.tanggal === selectedDate && cleanCanonicalClass(a.kelas) === targetClean
@@ -426,17 +525,18 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         (s) => cleanCanonicalClass(s.kelas) === targetClean
       ).length;
 
-      let h = 0, s = 0, i = 0, a = 0;
+      let h = 0, s = 0, i = 0, a = 0, t = 0;
       if (doc && doc.records) {
         doc.records.forEach((r) => {
           if (r.status === 'H') h++;
           else if (r.status === 'S') s++;
           else if (r.status === 'I') i++;
           else if (r.status === 'A') a++;
+          else if (r.status === 'T') t++;
         });
       }
-      const totalRec = h + s + i + a;
-      const pct = totalRec > 0 ? Math.round((h / totalRec) * 100) : 0;
+      const totalRec = h + s + i + a + t;
+      const pct = totalRec > 0 ? Math.round(((h + t) / totalRec) * 100) : 0;
 
       return {
         cls,
@@ -446,24 +546,26 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         s,
         i,
         a,
+        t,
         totalRec,
         pct,
       };
     });
-  }, [state.classes, state.students, state.dailyAttendances, selectedDate]);
+  }, [accessibleDailyClasses, state.students, state.dailyAttendances, selectedDate]);
 
-  // Rekapitulasi Aggregated Data (Linked to Master Data Siswa)
+  // Rekapitulasi Aggregated Data (Linked to Master Data Siswa & Scoped by Accessible Classes)
   const rekapData = useMemo(() => {
-    // 1. Filter daily attendances in range
     const filteredDocs = (state.dailyAttendances || []).filter((doc) => {
       const matchDate = doc.tanggal >= rekapStartDate && doc.tanggal <= rekapEndDate;
+      const isAllowed =
+        capabilities.canViewAllClassesDaily ||
+        accessibleDailyClassSet.has(cleanCanonicalClass(doc.kelas));
       const matchClass =
         rekapClassFilter === 'ALL' ||
         cleanCanonicalClass(doc.kelas) === cleanCanonicalClass(rekapClassFilter);
-      return matchDate && matchClass;
+      return matchDate && isAllowed && matchClass;
     });
 
-    // 2. Aggregate per student from Master Data
     const studentAggMap: Record<
       string,
       {
@@ -472,22 +574,25 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         s: number;
         i: number;
         a: number;
+        t: number;
         total: number;
         pct: number;
         datesRecorded: Set<string>;
       }
     > = {};
 
-    // Get relevant students from Master Data Siswa
     const relevantStudents = (state.students || []).filter((s) => {
+      const isAllowed =
+        capabilities.canViewAllClassesDaily ||
+        accessibleDailyClassSet.has(cleanCanonicalClass(s.kelas));
       const matchClass =
         rekapClassFilter === 'ALL' ||
         cleanCanonicalClass(s.kelas) === cleanCanonicalClass(rekapClassFilter);
       const matchSearch =
         !rekapSearchQuery ||
         s.nama.toLowerCase().includes(rekapSearchQuery.toLowerCase()) ||
-        s.nisn.toLowerCase().includes(rekapSearchQuery.toLowerCase());
-      return matchClass && matchSearch;
+        (s.nisn && s.nisn.toLowerCase().includes(rekapSearchQuery.toLowerCase()));
+      return isAllowed && matchClass && matchSearch;
     });
 
     relevantStudents.forEach((s) => {
@@ -497,6 +602,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         s: 0,
         i: 0,
         a: 0,
+        t: 0,
         total: 0,
         pct: 0,
         datesRecorded: new Set(),
@@ -511,14 +617,14 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           else if (r.status === 'S') studentAggMap[r.studentId].s++;
           else if (r.status === 'I') studentAggMap[r.studentId].i++;
           else if (r.status === 'A') studentAggMap[r.studentId].a++;
+          else if (r.status === 'T') studentAggMap[r.studentId].t++;
         }
       });
     });
 
-    // Compute totals and percentages (Starts at 0% if 0 recorded days)
     const list = Object.values(studentAggMap).map((item) => {
-      const total = item.h + item.s + item.i + item.a;
-      const pct = total > 0 ? Math.round((item.h / total) * 100) : 0;
+      const total = item.h + item.s + item.i + item.a + item.t;
+      const pct = total > 0 ? Math.round(((item.h + item.t) / total) * 100) : 0;
       return {
         ...item,
         total,
@@ -528,21 +634,21 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
     list.sort((a, b) => {
       if (a.student.kelas !== b.student.kelas) {
-        return a.student.kelas.localeCompare(b.student.kelas);
+        return a.student.kelas.localeCompare(b.student.kelas, 'id', { numeric: true });
       }
       return (a.student.noUrut || 0) - (b.student.noUrut || 0) || a.student.nama.localeCompare(b.student.nama);
     });
 
-    // Overview stats
-    let sumH = 0, sumS = 0, sumI = 0, sumA = 0;
+    let sumH = 0, sumS = 0, sumI = 0, sumA = 0, sumT = 0;
     list.forEach((l) => {
       sumH += l.h;
       sumS += l.s;
       sumI += l.i;
       sumA += l.a;
+      sumT += l.t;
     });
-    const grandTotal = sumH + sumS + sumI + sumA;
-    const avgPct = grandTotal > 0 ? Math.round((sumH / grandTotal) * 100) : 0;
+    const grandTotal = sumH + sumS + sumI + sumA + sumT;
+    const avgPct = grandTotal > 0 ? Math.round(((sumH + sumT) / grandTotal) * 100) : 0;
 
     const uniqueDates = new Set(filteredDocs.map((d) => d.tanggal));
 
@@ -553,10 +659,11 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       sumS,
       sumI,
       sumA,
+      sumT,
       grandTotal,
       avgPct,
     };
-  }, [state.dailyAttendances, state.students, rekapStartDate, rekapEndDate, rekapClassFilter, rekapSearchQuery]);
+  }, [state.dailyAttendances, state.students, rekapStartDate, rekapEndDate, rekapClassFilter, rekapSearchQuery, capabilities.canViewAllClassesDaily, accessibleDailyClassSet]);
 
   // Input Sheet Paginated List
   const filteredInputStudents = useMemo(() => {
@@ -610,7 +717,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       [`Tahun Ajaran: ${state.schoolInfo?.tahunAjaranAktif || '2026/2027'} · Semester ${state.schoolInfo?.semesterAktif || 'Ganjil'}`],
       [`Rentang Tanggal: ${rekapStartDate} s.d ${rekapEndDate} · Kelas: ${rekapClassFilter === 'ALL' ? 'Semua Kelas' : rekapClassFilter}`],
       [], // blank line
-      ['No', 'NISN', 'Nama Siswa', 'Kelas', 'L/P', 'Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alpha (A)', 'Total Hari', 'Persentase Kehadiran (%)', 'Status Ketuntasan Kehadiran'],
+      ['No', 'NISN', 'Nama Siswa', 'Kelas', 'L/P', 'Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alpha (A)', 'Terlambat (T)', 'Total Hari', 'Persentase Kehadiran (%)', 'Status Ketuntasan Kehadiran'],
     ];
 
     const dataRows = rekapData.list.map((item, idx) => [
@@ -623,6 +730,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       item.s,
       item.i,
       item.a,
+      item.t,
       item.total,
       `${item.pct}%`,
       item.pct >= 90 ? 'Sangat Baik' : item.pct >= 80 ? 'Baik' : item.pct >= 70 ? 'Cukup' : 'Perlu Pembinaan',
@@ -751,6 +859,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
         item.s,
         item.i,
         item.a,
+        item.t,
         item.total,
         `${item.pct}%`,
         item.pct >= 90 ? 'Sangat Baik' : item.pct >= 80 ? 'Baik' : item.pct >= 70 ? 'Cukup' : 'Perlu Perhatian',
@@ -766,10 +875,11 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
             { content: 'NAMA LENGKAP SISWA', styles: { halign: 'left' } },
             { content: 'KELAS', styles: { halign: 'center' } },
             { content: 'L/P', styles: { halign: 'center' } },
-            { content: 'HADIR (H)', styles: { halign: 'center' } },
-            { content: 'SAKIT (S)', styles: { halign: 'center' } },
-            { content: 'IZIN (I)', styles: { halign: 'center' } },
-            { content: 'ALPHA (A)', styles: { halign: 'center' } },
+            { content: 'H', styles: { halign: 'center' } },
+            { content: 'S', styles: { halign: 'center' } },
+            { content: 'I', styles: { halign: 'center' } },
+            { content: 'A', styles: { halign: 'center' } },
+            { content: 'T', styles: { halign: 'center' } },
             { content: 'TOTAL', styles: { halign: 'center' } },
             { content: '% HADIR', styles: { halign: 'center' } },
             { content: 'STATUS', styles: { halign: 'center' } },
@@ -792,18 +902,19 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           fontSize: 8.5,
         },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 10 },
-          1: { halign: 'center', cellWidth: 26 },
-          2: { cellWidth: 68, fontStyle: 'bold' },
-          3: { halign: 'center', cellWidth: 18 },
-          4: { halign: 'center', cellWidth: 12 },
-          5: { halign: 'center', cellWidth: 20 },
-          6: { halign: 'center', cellWidth: 18 },
-          7: { halign: 'center', cellWidth: 18 },
-          8: { halign: 'center', cellWidth: 18 },
-          9: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
-          10: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
-          11: { halign: 'center', cellWidth: 21 },
+          0: { halign: 'center', cellWidth: 9 },
+          1: { halign: 'center', cellWidth: 25 },
+          2: { cellWidth: 64, fontStyle: 'bold' },
+          3: { halign: 'center', cellWidth: 16 },
+          4: { halign: 'center', cellWidth: 11 },
+          5: { halign: 'center', cellWidth: 15 },
+          6: { halign: 'center', cellWidth: 15 },
+          7: { halign: 'center', cellWidth: 15 },
+          8: { halign: 'center', cellWidth: 15 },
+          9: { halign: 'center', cellWidth: 15 },
+          10: { halign: 'center', cellWidth: 17, fontStyle: 'bold' },
+          11: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+          12: { halign: 'center', cellWidth: 22 },
         },
         didDrawPage: () => {
           drawHeader(doc);
@@ -882,9 +993,110 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Top Integrated Workspace Bar: Role Badges + Unified Switcher (Harian vs Mapel) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:px-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-extrabold text-slate-900">
+              Absensi Terpadu &amp; Jurnal Mengajar
+            </h2>
+            {capabilities.activeRoleBadges.map((badge) => (
+              <span
+                key={badge}
+                className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10.5px] font-bold"
+              >
+                {badge}
+              </span>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {state.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'} &middot; TA{' '}
+            {state.schoolInfo?.tahunAjaranAktif || '2026/2027'} ({state.schoolInfo?.semesterAktif || 'Ganjil'})
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {capabilities.canAccessDailyAttendance && (
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('harian')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                workspaceMode === 'harian'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>
+                {capabilities.isGuruBK && !capabilities.canViewAllClassesDaily
+                  ? 'Absensi Harian & Pantauan BK'
+                  : capabilities.isWaliKelas && !capabilities.canViewAllClassesDaily
+                  ? `Absensi Harian Wali Kelas`
+                  : 'Absensi Harian & Kesiswaan'}
+              </span>
+            </button>
+          )}
+          {capabilities.canAccessSubjectJournal && (
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('mapel')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                workspaceMode === 'mapel'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Absensi Mapel &amp; Jurnal Mengajar</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Sub-Tabs for Harian Mode when user is Wali Kelas / Guru BK (not global Kesiswaan sidebar) */}
+      {workspaceMode === 'harian' && capabilities.canAccessDailyAttendance && !capabilities.canViewAllClassesDaily && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center gap-1.5 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab('input')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+              activeTab === 'input' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Input Absensi Harian ({accessibleDailyClasses.length} Kelas)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('rekap')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+              activeTab === 'rekap' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Rekap Kehadiran &amp; Ekspor
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('rawan')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'rawan' ? 'bg-rose-600 text-white' : 'text-rose-700 hover:bg-rose-50'
+            }`}
+          >
+            <span>Pantauan Siswa Rawan</span>
+            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold tabular-nums">
+              {atRiskStudents.length}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* MODULE 2 VIEW: ABSENSI MATA PELAJARAN & JURNAL MENGAJAR */}
+      {workspaceMode === 'mapel' && capabilities.canAccessSubjectJournal && (
+        <SubjectJournalAttendanceTab initialSubTab={mapelSubTab} />
+      )}
+
       {/* 1. Header Banner Modul Kesiswaan - Hanya Tampil di Dasbor / Beranda Absensi */}
-      {activeTab === 'ringkasan' && (
+      {workspaceMode === 'harian' && activeTab === 'ringkasan' && (
         <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 sm:p-8 shadow-xl border border-slate-800 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -970,7 +1182,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       {/* ==============================================================================
           SECTION 1: RINGKASAN KESISWAAN (METRIK UTAMA KEHADIRAN HARI INI)
           ============================================================================== */}
-      {activeTab === 'ringkasan' && (
+      {workspaceMode === 'harian' && activeTab === 'ringkasan' && (
         <div className="space-y-6">
           {/* Quick Metrics Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4">
@@ -1124,6 +1336,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                       <th className="py-2.5 px-3">Nama Siswa</th>
                       <th className="py-2.5 px-3">Kelas</th>
                       <th className="py-2.5 px-3 text-center">Alpha (A)</th>
+                      <th className="py-2.5 px-3 text-center">Terlambat (T)</th>
                       <th className="py-2.5 px-3 text-center">Sakit (S)</th>
                       <th className="py-2.5 px-3 text-center">Izin (I)</th>
                       <th className="py-2.5 px-3">Rekomendasi Tindak Lanjut</th>
@@ -1132,7 +1345,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {atRiskStudents.map((item) => (
-                      <tr key={item.student.id} className="hover:bg-rose-50/30 transition-colors">
+                      <tr key={item.student.id} className="hover:bg-rose-50/30 transition-colors tabular-nums">
                         <td className="py-3 px-3">
                           <span className="font-extrabold text-slate-900 block">{item.student.nama}</span>
                           <span className="text-[10px] text-slate-400 font-mono">NISN: {item.student.nisn || '-'}</span>
@@ -1147,11 +1360,16 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                             {item.a} Hari
                           </span>
                         </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-orange-50 text-orange-800 border border-orange-200">
+                            {item.t}x
+                          </span>
+                        </td>
                         <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.s}</td>
                         <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.i}</td>
                         <td className="py-3 px-3">
                           <span className="text-[11px] font-semibold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 inline-block">
-                            {item.a >= 5 ? 'Panggilan Orang Tua & Home Visit' : item.a >= 3 ? 'Konseling Khusus & Rujukan BK' : 'Peringatan Wali Kelas'}
+                            {item.a >= 5 ? 'Panggilan Orang Tua & Home Visit' : item.a >= 3 ? 'Konseling Khusus & Rujukan BK' : item.t >= 4 ? 'Pembinaan Kedisiplinan Keterlambatan (BK)' : 'Peringatan Wali Kelas'}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right">
@@ -1265,32 +1483,28 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       )}
 
       {/* ==============================================================================
-          SECTION 2: LEMBAR INPUT ABSENSI HARIAN PER KELAS (GURU MAPEL & KESISWAAN)
+          SECTION 2: LEMBAR INPUT ABSENSI HARIAN PER KELAS (WALI KELAS, BK, KESISWAAN)
           ============================================================================== */}
-      {activeTab === 'input' && (
+      {workspaceMode === 'harian' && activeTab === 'input' && (
         <div className="space-y-6">
-          {/* Role Notification Banner */}
-          {isPureGuruMapel && (
-            <div className="p-4 bg-gradient-to-r from-emerald-500/10 via-indigo-500/10 to-transparent border border-emerald-500/30 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950 font-semibold shadow-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div>
-                  <span className="font-black text-slate-900 block text-xs sm:text-sm">
-                    Hak Akses Presensi Guru Mata Pelajaran Aktif
-                  </span>
-                  <span className="text-[11px] text-slate-600">
-                    Silakan pilih rombel dan tandai kehadiran murid pada jam mengajar Anda. Setiap presensi yang disimpan otomatis terhubung langsung secara real-time ke akun Kepala Sekolah untuk monitoring akurat.
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 font-extrabold text-[11px] border border-emerald-300 flex items-center gap-1.5 shadow-2xs">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Terhubung ke Dasbor Kepsek</span>
+          {/* Role Notification Banner for Wali Kelas / Guru BK */}
+          {!capabilities.canViewAllClassesDaily && capabilities.canAccessDailyAttendance && (
+            <div className="p-4 bg-indigo-50/70 border border-indigo-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div>
+                <span className="font-bold text-slate-900 block text-xs sm:text-sm">
+                  {capabilities.isGuruBK
+                    ? `Mode Absensi Harian Guru BK (${accessibleDailyClasses.length} Kelas Binaan)`
+                    : `Mode Absensi Harian Wali Kelas ${capabilities.waliKelasResolved?.nama || selectedClass}`}
+                </span>
+                <span className="text-[11px] text-slate-600">
+                  Data yang Anda simpan menjadi referensi Cross-Check otomatis pada Absensi Mata Pelajaran Guru serta terhubung real-time ke Kepala Sekolah.
                 </span>
               </div>
+              {accessibleDailyClasses.length > 1 && (
+                <span className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-800 font-bold text-[11px] shrink-0">
+                  Switcher {accessibleDailyClasses.length} Rombel Aktif
+                </span>
+              )}
             </div>
           )}
 
@@ -1333,17 +1547,18 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                   />
                 </div>
 
-                {/* Class / Rombel Selector */}
+                {/* Class / Rombel Selector (Scoped by Accessible Classes) */}
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Pilihan Rombel / Kelas
+                    Pilihan Rombel / Kelas {accessibleDailyClasses.length === 1 ? '(Kelas Perwalian)' : ''}
                   </label>
                   <select
                     value={selectedClass}
                     onChange={(e) => setSelectedClass(e.target.value)}
-                    className="px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden min-w-[160px]"
+                    disabled={accessibleDailyClasses.length <= 1}
+                    className="px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden min-w-[160px] disabled:opacity-90"
                   >
-                    {(state.classes || []).map((cls) => (
+                    {accessibleDailyClasses.map((cls) => (
                       <option key={cls.id} value={cls.nama}>
                         {cls.nama} ({cls.fase || 'Fase E/F'})
                       </option>
@@ -1425,7 +1640,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
               {/* Status Filter Buttons */}
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold text-slate-600 flex-wrap">
-                {(['ALL', 'H', 'S', 'I', 'A', 'UNSET'] as const).map((code) => {
+                {(['ALL', 'H', 'S', 'I', 'A', 'T', 'UNSET'] as const).map((code) => {
                   const label =
                     code === 'ALL'
                       ? 'Semua'
@@ -1437,6 +1652,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                       ? 'Izin'
                       : code === 'A'
                       ? 'Alpha'
+                      : code === 'T'
+                      ? 'Terlambat'
                       : 'Belum Diisi (0)';
                   return (
                     <button
@@ -1458,17 +1675,18 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
             {/* Live Count Pill per Rombel */}
             {(() => {
-              let countH = 0, countS = 0, countI = 0, countA = 0, countUnset = 0;
+              let countH = 0, countS = 0, countI = 0, countA = 0, countT = 0, countUnset = 0;
               studentsInSelectedClass.forEach((s) => {
                 const st = currentRecords[s.id]?.status;
                 if (st === 'H') countH++;
                 else if (st === 'S') countS++;
                 else if (st === 'I') countI++;
                 else if (st === 'A') countA++;
+                else if (st === 'T') countT++;
                 else countUnset++;
               });
               return (
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status Input Rombel:</span>
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-extrabold">
@@ -1482,6 +1700,9 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     </span>
                     <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 font-extrabold">
                       Alpha: {countA}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-900 border border-orange-300 font-extrabold">
+                      Terlambat: {countT}
                     </span>
                     {countUnset > 0 && (
                       <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-300 font-extrabold">
@@ -1498,7 +1719,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     ) : (
                       <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Tersimpan di Cloud</span>
+                        <span>Mode Edit · Tersimpan ({existingAttendanceDoc.updatedBy || existingAttendanceDoc.recordedBy})</span>
                       </span>
                     )}
                   </div>
@@ -1581,9 +1802,9 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                             </span>
                           </td>
                           <td className="py-3 px-4 text-center">
-                            {/* Segmented Fast Toggle Button Group (H / S / I / A) */}
+                            {/* Segmented Fast Toggle Button Group (H / S / I / A / T) */}
                             <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
-                              {(['H', 'S', 'I', 'A'] as const).map((code) => {
+                              {(['H', 'S', 'I', 'A', 'T'] as const).map((code) => {
                                 const isActive = item.status === code;
                                 const config = ATTENDANCE_STATUS[code];
                                 return (
@@ -1591,7 +1812,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                     key={code}
                                     type="button"
                                     onClick={() => handleSetStudentStatus(student.id, code)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer active:scale-95 ${
+                                    className={`min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer active:scale-95 ${
                                       isActive
                                         ? config.activeClass
                                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -1599,8 +1820,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                     title={`Tandai ${config.label} (${code})`}
                                   >
                                     <span>{code}</span>
-                                    <span className="hidden sm:inline text-[10px] font-semibold ml-1">
-                                      {code === 'H' ? 'Hadir' : code === 'S' ? 'Sakit' : code === 'I' ? 'Izin' : 'Alpha'}
+                                    <span className="hidden xl:inline text-[10px] font-semibold ml-1">
+                                      {config.label}
                                     </span>
                                   </button>
                                 );
@@ -1620,11 +1841,13 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                   item.status === 'H'
                                     ? 'Keterangan opsional...'
                                     : item.status === 'S'
-                                    ? 'Misal: Demam / Surat dokter terlampir'
+                                    ? 'Misal: Demam / Surat dokter'
                                     : item.status === 'I'
                                     ? 'Misal: Acara keluarga / Lomba'
                                     : item.status === 'A'
                                     ? 'Misal: Tanpa kabar / bolos'
+                                    : item.status === 'T'
+                                    ? 'Misal: Terlambat 15 menit'
                                     : 'Pilih status terlebih dahulu...'
                                 }
                                 value={item.keterangan || ''}
@@ -1636,6 +1859,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                     ? 'border-blue-300 bg-blue-50/30 focus:ring-blue-500'
                                     : item.status === 'I'
                                     ? 'border-amber-300 bg-amber-50/30 focus:ring-amber-500'
+                                    : item.status === 'T'
+                                    ? 'border-orange-300 bg-orange-50/30 focus:ring-orange-500'
                                     : 'border-slate-200 bg-white focus:ring-indigo-500'
                                 }`}
                               />
@@ -1661,7 +1886,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
             {/* Bottom Bar: Tally & Fast Save Action */}
             <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold tabular-nums">
                 <span className="text-slate-500">Rekap Kelas {selectedClass}:</span>
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300">
                   Hadir: {Object.values(currentRecords).filter((r) => r.status === 'H').length}
@@ -1675,12 +1900,15 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                 <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 border border-rose-300">
                   Alpha: {Object.values(currentRecords).filter((r) => r.status === 'A').length}
                 </span>
+                <span className="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-800 border border-orange-300">
+                  Terlambat: {Object.values(currentRecords).filter((r) => r.status === 'T').length}
+                </span>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-300">
                   Belum Dipilih: {Object.values(currentRecords).filter((r) => !r.status).length}
                 </span>
                 <span className="text-slate-400">|</span>
                 <span className="text-slate-700">
-                  Total: {studentsInSelectedClass.length} Siswa (Master Data)
+                  Total: {studentsInSelectedClass.length} Siswa
                 </span>
               </div>
 
@@ -1710,7 +1938,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       {/* ==============================================================================
           SECTION 3: REKAPITULASI & LAPORAN SEMESTER (EKSPOR EXCEL & PDF)
           ============================================================================== */}
-      {activeTab === 'rekap' && (
+      {workspaceMode === 'harian' && activeTab === 'rekap' && (
         <div className="space-y-6">
           {/* Filter Panel & Preset Controls */}
           <div className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
@@ -1803,8 +2031,12 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     onChange={(e) => setRekapClassFilter(e.target.value)}
                     className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
                   >
-                    <option value="ALL">Semua Rombel (Seluruh Sekolah)</option>
-                    {(state.classes || []).map((cls) => (
+                    <option value="ALL">
+                      {capabilities.canViewAllClassesDaily
+                        ? 'Semua Rombel (Seluruh Sekolah)'
+                        : `Semua Kelas Akses (${accessibleDailyClasses.length} Rombel)`}
+                    </option>
+                    {accessibleDailyClasses.map((cls) => (
                       <option key={cls.id} value={cls.nama}>
                         {cls.nama}
                       </option>
@@ -1952,11 +2184,12 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     <th className="py-3 px-4">Nama Siswa</th>
                     <th className="py-3 px-3 w-20">Kelas</th>
                     <th className="py-3 px-3 w-12 text-center">L/P</th>
-                    <th className="py-3 px-3 text-center bg-emerald-50/60 text-emerald-900">H (Hadir)</th>
-                    <th className="py-3 px-3 text-center bg-blue-50/60 text-blue-900">S (Sakit)</th>
-                    <th className="py-3 px-3 text-center bg-amber-50/60 text-amber-900">I (Izin)</th>
-                    <th className="py-3 px-3 text-center bg-rose-50/60 text-rose-900">A (Alpha)</th>
-                    <th className="py-3 px-3 text-center">Total Hari</th>
+                    <th className="py-3 px-3 text-center bg-emerald-50/60 text-emerald-900">H</th>
+                    <th className="py-3 px-3 text-center bg-blue-50/60 text-blue-900">S</th>
+                    <th className="py-3 px-3 text-center bg-amber-50/60 text-amber-900">I</th>
+                    <th className="py-3 px-3 text-center bg-rose-50/60 text-rose-900">A</th>
+                    <th className="py-3 px-3 text-center bg-orange-50/60 text-orange-900">T</th>
+                    <th className="py-3 px-3 text-center">Total</th>
                     <th className="py-3 px-4 text-center">% Kehadiran</th>
                     <th className="py-3 px-4 text-center">Status</th>
                   </tr>
@@ -1964,7 +2197,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                 <tbody className="divide-y divide-slate-100">
                   {rekapData.list.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="py-10 text-center text-slate-500 font-medium">
+                      <td colSpan={13} className="py-10 text-center text-slate-500 font-medium">
                         Tidak ada data rekapitulasi presensi ditemukan untuk filter dan rentang waktu ini.
                       </td>
                     </tr>
@@ -1972,7 +2205,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     paginatedRekapList.map((item, idx) => {
                       const realIndex = (rekapPage - 1) * rekapPageSize + idx + 1;
                       return (
-                        <tr key={item.student.id} className="hover:bg-slate-50/60 transition-colors">
+                        <tr key={item.student.id} className="hover:bg-slate-50/60 transition-colors tabular-nums">
                           <td className="py-2.5 px-3 text-center font-bold text-slate-400">
                             {realIndex}
                           </td>
@@ -2001,6 +2234,9 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                           </td>
                           <td className="py-2.5 px-3 text-center font-extrabold text-rose-700 bg-rose-50/20">
                             {item.a}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold text-orange-700 bg-orange-50/20">
+                            {item.t}
                           </td>
                           <td className="py-2.5 px-3 text-center font-bold text-slate-700">
                             {item.total}
@@ -2090,7 +2326,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
       {/* ==============================================================================
           SECTION 4: DETEKSI DINI & SISWA RAWAN KEHADIRAN (PERHATIAN KHUSUS & BK)
           ============================================================================== */}
-      {activeTab === 'rawan' && (
+      {workspaceMode === 'harian' && activeTab === 'rawan' && (
         <div className="space-y-6">
           <div className="rounded-3xl bg-white border border-rose-200 p-6 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-rose-100 pb-4 mb-4">
@@ -2135,6 +2371,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                         <th className="py-3 px-4">Nama Siswa</th>
                         <th className="py-3 px-3 w-20">Kelas</th>
                         <th className="py-3 px-3 text-center bg-rose-50 text-rose-900">Alpha (A)</th>
+                        <th className="py-3 px-3 text-center bg-orange-50 text-orange-900">Terlambat (T)</th>
                         <th className="py-3 px-3 text-center">Sakit (S)</th>
                         <th className="py-3 px-3 text-center">Izin (I)</th>
                         <th className="py-3 px-4">Rekomendasi Tindak Lanjut</th>
@@ -2145,7 +2382,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                       {paginatedRawanList.map((item, idx) => {
                         const realIndex = (rawanPage - 1) * rawanPageSize + idx + 1;
                         return (
-                          <tr key={item.student.id} className="hover:bg-rose-50/30 transition-colors">
+                          <tr key={item.student.id} className="hover:bg-rose-50/30 transition-colors tabular-nums">
                             <td className="py-3 px-4 text-center font-bold text-slate-400">
                               {realIndex}
                             </td>
@@ -2163,11 +2400,16 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                                 {item.a} Hari
                               </span>
                             </td>
+                            <td className="py-3 px-3 text-center">
+                              <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-orange-50 text-orange-800 border border-orange-200">
+                                {item.t}x
+                              </span>
+                            </td>
                             <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.s}</td>
                             <td className="py-3 px-3 text-center text-slate-600 font-semibold">{item.i}</td>
                             <td className="py-3 px-3">
                               <span className="text-xs font-bold text-rose-900 block">
-                                {item.a >= 5 ? 'Panggilan Orang Tua & Home Visit' : item.a >= 3 ? 'Konseling Khusus & Rujukan BK' : 'Peringatan Wali Kelas'}
+                                {item.a >= 5 ? 'Panggilan Orang Tua & Home Visit' : item.a >= 3 ? 'Konseling Khusus & Rujukan BK' : item.t >= 4 ? 'Pembinaan Kedisiplinan Keterlambatan (BK)' : 'Peringatan Wali Kelas'}
                               </span>
                             </td>
                             <td className="py-3 px-4 text-right">

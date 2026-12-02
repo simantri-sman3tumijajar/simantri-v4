@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { AppState, SchoolInfo, Teacher, Assessment, Student, ClassItem, SubjectItem, TeacherFeedback, AppNotification, ArchivedState, BeritaAcaraItem, SupervisiCatatan, CalendarEvent, Announcement, AIStudioPromptItem, BKProfile, BKEmotionLog, BKReferral, BKCounselingLog, BKHabitLog, ExamTokenConfig, GradeExamToken, ExamSchedule, TeacherExamAssignment, StudentExamCredential, ExamManagementState, LitNumRecord, RaporPendidikanDoc, LitNumScheduleConfig } from '../types';
+import { AppState, SchoolInfo, Teacher, Assessment, Student, ClassItem, SubjectItem, TeacherFeedback, AppNotification, ArchivedState, BeritaAcaraItem, SupervisiCatatan, CalendarEvent, Announcement, AIStudioPromptItem, BKProfile, BKEmotionLog, BKReferral, BKCounselingLog, BKHabitLog, ExamTokenConfig, GradeExamToken, ExamSchedule, TeacherExamAssignment, StudentExamCredential, ExamManagementState, LitNumRecord, RaporPendidikanDoc, LitNumScheduleConfig, JadwalMengajarItem, JurnalMengajarRecord, AbsensiMapelDetailRecord } from '../types';
+import { canEditDailyClassAttendance, canEditSubjectJournal } from '../utils/attendanceAccessHelper';
 import { DEFAULT_CALENDAR_EVENTS } from '../data/defaultCalendarEvents';
 import { DEFAULT_ANNOUNCEMENTS } from '../data/defaultAnnouncements';
 import { DEFAULT_AISTUDIO_PROMPTS } from '../data/defaultAIStudioPrompts';
@@ -206,6 +207,15 @@ interface AppContextType {
   deleteDailyAttendance: (id: string) => Promise<boolean>;
   saveDailyAttendanceBatch: (attendances: import('../types').DailyClassAttendance[]) => Promise<boolean>;
   clearAllDailyAttendances: () => Promise<boolean>;
+  saveJadwalMengajar: (item: JadwalMengajarItem) => Promise<boolean>;
+  saveJadwalMengajarBatch: (items: JadwalMengajarItem[]) => Promise<boolean>;
+  deleteJadwalMengajar: (id: string) => Promise<boolean>;
+  saveJurnalWithAbsensiMapel: (params: {
+    jurnal: JurnalMengajarRecord;
+    details: AbsensiMapelDetailRecord[];
+    silent?: boolean;
+  }) => Promise<boolean>;
+  deleteJurnalMengajar: (jurnalId: string) => Promise<boolean>;
   saveGradeRecapSheet: (sheet: import('../types').SubjectGradeRecapSheet, silent?: boolean) => Promise<boolean>;
   upsertUnifiedExamGradesBatch: (params: {
     assessmentId?: string;
@@ -356,6 +366,9 @@ const defaultFallbackState: AppState = {
   raportPendidikanDocs: ((masterDb as any).raportPendidikanDocs || []) as RaporPendidikanDoc[],
   supervisiCatatanList: ((masterDb as any).supervisiCatatanList || []) as SupervisiCatatan[],
   dailyAttendances: [],
+  jadwalMengajar: ((masterDb as any).jadwalMengajar || []) as JadwalMengajarItem[],
+  jurnalMengajar: ((masterDb as any).jurnalMengajar || []) as JurnalMengajarRecord[],
+  absensiMapelDetails: ((masterDb as any).absensiMapelDetails || []) as AbsensiMapelDetailRecord[],
   deletedIds: ((masterDb as any).deletedIds || []) as string[],
 };
 
@@ -765,6 +778,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'bkCounselingLogs',
         'bkHabitLogs',
         'dailyAttendances',
+        'jadwalMengajar',
+        'jurnalMengajar',
+        'absensiMapelDetails',
         'gradeRecapSheets',
         'historicalLegers',
         'notifications',
@@ -851,9 +867,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     cloudRealtimeSyncEngine.updateSyncCursor(nowMs, targetVer);
 
     const getPriorityForSlice = (sl: StateSliceName) =>
-      sl === 'examManagement' || sl === 'dailyAttendances' || sl === 'schoolInfo'
+      sl === 'examManagement' ||
+      sl === 'dailyAttendances' ||
+      sl === 'jurnalMengajar' ||
+      sl === 'absensiMapelDetails' ||
+      sl === 'schoolInfo'
         ? 'CRITICAL'
-        : sl === 'assessments' || sl === 'gradeRecapSheets' || sl === 'teachers' || sl === 'students'
+        : sl === 'assessments' ||
+          sl === 'gradeRecapSheets' ||
+          sl === 'jadwalMengajar' ||
+          sl === 'teachers' ||
+          sl === 'students'
         ? 'HIGH'
         : 'NORMAL';
 
@@ -1416,6 +1440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (Array.isArray(s.classes) && s.classes.length > 0) ||
         (Array.isArray(s.teachers) && s.teachers.length > 1) ||
         (Array.isArray(s.dailyAttendances) && s.dailyAttendances.length > 0) ||
+        (Array.isArray(s.jurnalMengajar) && s.jurnalMengajar.length > 0) ||
         (Array.isArray(s.gradeRecapSheets) && s.gradeRecapSheets.length > 0)
       );
     };
@@ -6623,6 +6648,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cur = stateRef.current;
     if (!cur) return false;
 
+    if (currentUser && !canEditDailyClassAttendance(currentUser, attendance.kelasId || attendance.kelas, cur.classes || [])) {
+      showToast(
+        'Akses Ditolak',
+        `Akun Anda tidak memiliki penugasan Wali Kelas / Guru BK / Kesiswaan untuk kelas ${attendance.kelas}.`,
+        'error'
+      );
+      return false;
+    }
+
     const existing = cur.dailyAttendances || [];
     const index = existing.findIndex((a) => a.id === attendance.id);
     let updated: import('../types').DailyClassAttendance[];
@@ -6649,7 +6683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `Presensi kelas ${attendance.kelas} tanggal ${attendance.tanggal} berhasil disimpan & disinkronkan ke cloud.`,
       'success'
     );
-    await syncStateToServer(newState);
+    await syncStateToServer(newState, false, 'dailyAttendances');
     return true;
   };
 
@@ -6719,6 +6753,155 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Seluruh data presensi siswa telah berhasil direset menjadi 0. Siap dihubungkan dengan Master Data.',
       'info'
     );
+    await syncStateToServer(newState);
+    return true;
+  };
+
+  const saveJadwalMengajar = async (item: JadwalMengajarItem): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur) return false;
+    const existing = cur.jadwalMengajar || [];
+    const idx = existing.findIndex((j) => j.id === item.id);
+    const updatedItem = { ...item, updatedAt: new Date().toISOString() };
+    const updated = idx >= 0
+      ? existing.map((j, i) => (i === idx ? updatedItem : j))
+      : [updatedItem, ...existing];
+
+    const newState: AppState = {
+      ...cur,
+      version: (cur.version || 1) + 1,
+      jadwalMengajar: updated,
+    };
+    showToast('Jadwal Tersimpan', `Jadwal ${item.mapelName} (${item.kelasName}) berhasil disimpan.`, 'success');
+    await syncStateToServer(newState, false, 'jadwalMengajar');
+    return true;
+  };
+
+  const saveJadwalMengajarBatch = async (items: JadwalMengajarItem[]): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur || !items || items.length === 0) return false;
+    const map = new Map<string, JadwalMengajarItem>();
+    (cur.jadwalMengajar || []).forEach((j) => map.set(j.id, j));
+    const nowIso = new Date().toISOString();
+    items.forEach((it) => map.set(it.id, { ...it, updatedAt: nowIso }));
+
+    const newState: AppState = {
+      ...cur,
+      version: (cur.version || 1) + 1,
+      jadwalMengajar: Array.from(map.values()),
+    };
+    showToast('Jadwal Mengajar Diperbarui', `${items.length} entri jadwal mengajar telah disimpan.`, 'success');
+    await syncStateToServer(newState, false, 'jadwalMengajar');
+    return true;
+  };
+
+  const deleteJadwalMengajar = async (id: string): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur) return false;
+    const updated = (cur.jadwalMengajar || []).filter((j) => j.id !== id);
+    const deletedIds = Array.from(new Set([...(cur.deletedIds || []), id])).slice(-1000);
+    const newState: AppState = {
+      ...cur,
+      version: (cur.version || 1) + 1,
+      jadwalMengajar: updated,
+      deletedIds,
+    };
+    showToast('Jadwal Dihapus', 'Entri jadwal mengajar telah dihapus.', 'info');
+    await syncStateToServer(newState);
+    return true;
+  };
+
+  const saveJurnalWithAbsensiMapel = async (params: {
+    jurnal: JurnalMengajarRecord;
+    details: AbsensiMapelDetailRecord[];
+    silent?: boolean;
+  }): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur) return false;
+
+    if (!params.jurnal.materiPokok || !params.jurnal.materiPokok.trim()) {
+      showToast('Materi Pokok Wajib Diisi', 'Mohon isi Materi Pokok / Kompetensi Dasar sebelum menyimpan jurnal.', 'warning');
+      return false;
+    }
+
+    if (
+      currentUser &&
+      !canEditSubjectJournal(
+        currentUser,
+        params.jurnal.mapelId || params.jurnal.mapelName,
+        cur.subjects || [],
+        cur.jadwalMengajar || []
+      )
+    ) {
+      showToast('Akses Ditolak', `Anda tidak terdaftar sebagai pengampu mata pelajaran ${params.jurnal.mapelName}.`, 'error');
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const jurnalToSave: JurnalMengajarRecord = {
+      ...params.jurnal,
+      materiPokok: params.jurnal.materiPokok.trim(),
+      updatedAt: nowIso,
+      createdAt: params.jurnal.createdAt || nowIso,
+    };
+
+    const existingJournals = cur.jurnalMengajar || [];
+    const jIdx = existingJournals.findIndex((j) => j.id === jurnalToSave.id);
+    const updatedJournals =
+      jIdx >= 0
+        ? existingJournals.map((j, i) => (i === jIdx ? jurnalToSave : j))
+        : [jurnalToSave, ...existingJournals];
+
+    // Atomic replacement of student detail rows belonging to this jurnalId
+    const filteredDetails = (cur.absensiMapelDetails || []).filter(
+      (d) => d.jurnalId !== jurnalToSave.id
+    );
+    const cleanDetails = params.details.map((d) => ({
+      ...d,
+      id: `${jurnalToSave.id}__${d.siswaId}`,
+      jurnalId: jurnalToSave.id,
+      updatedAt: nowIso,
+    }));
+    const updatedDetails = [...cleanDetails, ...filteredDetails];
+
+    const newState: AppState = {
+      ...cur,
+      version: (cur.version || 1) + 1,
+      jurnalMengajar: updatedJournals,
+      absensiMapelDetails: updatedDetails,
+    };
+
+    if (!params.silent) {
+      showToast(
+        'Jurnal & Absensi Mapel Tersimpan',
+        `${jurnalToSave.mapelName} (${jurnalToSave.kelasName} · Jam ${jurnalToSave.jamKe}) berhasil disimpan ke cloud.`,
+        'success'
+      );
+    }
+    await syncStateToServer(newState);
+    return true;
+  };
+
+  const deleteJurnalMengajar = async (jurnalId: string): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur) return false;
+    const deletedDetailIds = (cur.absensiMapelDetails || [])
+      .filter((d) => d.jurnalId === jurnalId)
+      .map((d) => d.id);
+    const updatedJournals = (cur.jurnalMengajar || []).filter((j) => j.id !== jurnalId);
+    const updatedDetails = (cur.absensiMapelDetails || []).filter((d) => d.jurnalId !== jurnalId);
+    const deletedIds = Array.from(
+      new Set([...(cur.deletedIds || []), jurnalId, ...deletedDetailIds])
+    ).slice(-1000);
+
+    const newState: AppState = {
+      ...cur,
+      version: (cur.version || 1) + 1,
+      jurnalMengajar: updatedJournals,
+      absensiMapelDetails: updatedDetails,
+      deletedIds,
+    };
+    showToast('Jurnal Dihapus', 'Jurnal mengajar beserta rincian absensi sesi tersebut telah dihapus.', 'info');
     await syncStateToServer(newState);
     return true;
   };
@@ -7100,6 +7283,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteDailyAttendance,
         saveDailyAttendanceBatch,
         clearAllDailyAttendances,
+        saveJadwalMengajar,
+        saveJadwalMengajarBatch,
+        deleteJadwalMengajar,
+        saveJurnalWithAbsensiMapel,
+        deleteJurnalMengajar,
         saveGradeRecapSheet,
         upsertUnifiedExamGradesBatch,
         deleteGradeRecapSheet,

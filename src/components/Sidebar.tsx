@@ -53,7 +53,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive, canUserAccessSupervisorPortal } from '../types';
-import { canAccessKesiswaanPath } from '../utils/urlRouter';
+import { canAccessKesiswaanPath, AppModuleType } from '../utils/urlRouter';
+import { getUserAttendanceCapabilities } from '../utils/attendanceAccessHelper';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -119,15 +120,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   if (!currentUser) return null;
 
-  const isAdmin = currentUser.role === 'admin';
-  const isOperator = currentUser.role === 'operator';
-  const isKepalaSekolah = currentUser.role === 'kepala_sekolah';
-  const isGuruBK = Boolean(
-    currentUser.isGuruBK ||
-    currentUser.mataPelajaran?.some(
-      (m) => m.toLowerCase().includes('bimbingan konseling') || m.toLowerCase() === 'bk'
-    )
-  );
+  const liveCurrentUser = state?.teachers?.find((t) => t.id === currentUser.id) || currentUser;
+  const isAdmin = liveCurrentUser.role === 'admin' || Boolean(liveCurrentUser.isAdmin);
+  const isOperator = liveCurrentUser.role === 'operator' || Boolean(liveCurrentUser.isOperator);
+  const isKepalaSekolah = liveCurrentUser.role === 'kepala_sekolah' || Boolean(liveCurrentUser.isKepalaSekolah);
+  const attendanceCaps = getUserAttendanceCapabilities(liveCurrentUser, state?.classes || [], state?.subjects || []);
+  const isGuruBK = attendanceCaps.isGuruBK;
 
   const toggleCategory = (catKey: string) => {
     setExpandedCategories((prev) => ({
@@ -140,7 +138,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     viewId: string,
     examTab?: 'token' | 'credentials' | 'assignments' | 'schedules' | 'cards',
     litnumTab?: 'dashboard' | 'analytics' | 'bank_soal' | 'upload_rapor' | 'upload_googleform' | 'rekap',
-    supervisiTab?: 'ringkasan-eksekutif' | 'presensi-monitoring' | 'berita-acara' | 'guru-matrix' | 'asesmen-guru' | 'rekap-nilai' | 'bukti-otentik' | 'rapor-pendidikan' | 'bk-monitoring' | 'catatan'
+    supervisiTab?: 'ringkasan-eksekutif' | 'presensi-monitoring' | 'berita-acara' | 'guru-matrix' | 'asesmen-guru' | 'rekap-nilai' | 'bukti-otentik' | 'rapor-pendidikan' | 'bk-monitoring' | 'catatan',
+    moduleOverride?: AppModuleType
   ) => {
     if (viewId === 'settings-direct') {
       onOpenSettings();
@@ -172,6 +171,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setActiveSupervisiTab(supervisiTab);
     }
 
+    if (moduleOverride && moduleOverride !== selectedModule) {
+      setSelectedModule(moduleOverride);
+    }
+
     setCurrentView(viewId);
     onCloseMobile();
   };
@@ -191,6 +194,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     desc: string;
     icon: any;
     badge?: string;
+    moduleOverride?: AppModuleType;
     examTab?: 'token' | 'credentials' | 'assignments' | 'schedules' | 'cards';
     litnumTab?: 'dashboard' | 'analytics' | 'bank_soal' | 'upload_rapor' | 'upload_googleform' | 'rekap';
     supervisiTab?: 'ringkasan-eksekutif' | 'presensi-monitoring' | 'berita-acara' | 'guru-matrix' | 'asesmen-guru' | 'rekap-nilai' | 'bukti-otentik' | 'rapor-pendidikan' | 'bk-monitoring' | 'catatan';
@@ -470,7 +474,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
             {
               key: 'cat-3',
-              title: 'Administrasi Asesmen',
+              title: 'Administrasi Asesmen & Jurnal',
               icon: ClipboardCheck,
               items: [
                 {
@@ -480,6 +484,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   icon: ClipboardCheck,
                   badge: 'Resmi',
                 },
+                ...(attendanceCaps.canAccessSubjectJournal
+                  ? [
+                      {
+                        id: 'absensi-mapel',
+                        moduleOverride: 'kesiswaan' as AppModuleType,
+                        label: 'Absensi Mapel & Jurnal Mengajar',
+                        desc: 'Catat kehadiran siswa per mapel & materi pokok',
+                        icon: BookOpenCheck,
+                        badge: 'Terpadu',
+                      },
+                    ]
+                  : []),
               ],
             },
           ] as SidebarCategory[],
@@ -702,6 +718,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   desc: 'Laporan resmi ketercapaian layanan BK',
                   icon: FileText,
                   badge: 'Resmi',
+                },
+                {
+                  id: 'kesiswaan-input',
+                  moduleOverride: 'kesiswaan' as AppModuleType,
+                  label: 'Absensi Harian Kelas Binaan',
+                  desc: 'Input H/S/I/A/T & pantau siswa rawan Alpa',
+                  icon: UserCheck,
+                  badge: 'Absensi BK',
                 },
               ],
             },
@@ -936,72 +960,117 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
 
       case 'kesiswaan': {
-        const hasKesiswaanAccess = canAccessKesiswaanPath(currentUser);
-        if (!hasKesiswaanAccess) {
-          return {
-            title: 'Presensi Siswa',
-            subtitle: 'Layanan Absensi Harian Guru Mapel',
-            badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-            categories: [
+        const hasKesiswaanAccess = canAccessKesiswaanPath(liveCurrentUser);
+        const dailyBadge = hasKesiswaanAccess
+          ? 'Kesiswaan'
+          : attendanceCaps.isGuruBK && attendanceCaps.isWaliKelas
+          ? 'BK + Wali'
+          : attendanceCaps.isGuruBK
+          ? 'Guru BK'
+          : attendanceCaps.isWaliKelas
+          ? 'Wali Kelas'
+          : 'Harian';
+
+        const categories: SidebarCategory[] = [];
+
+        if (attendanceCaps.canAccessDailyAttendance) {
+          categories.push({
+            key: 'cat-1',
+            title: 'Absensi Harian & Kesiswaan',
+            icon: UserCheck,
+            items: [
+              ...(hasKesiswaanAccess
+                ? [
+                    {
+                      id: 'kesiswaan',
+                      label: '1. Dasbor Beranda Kesiswaan',
+                      desc: 'Ringkasan eksekutif, metrik harian & status rombel',
+                      icon: LayoutDashboard,
+                      badge: 'Beranda',
+                    },
+                  ]
+                : []),
               {
-                key: 'cat-1',
-                title: 'Presensi Harian Kelas',
-                icon: UserCheck,
-                items: [
-                  {
-                    id: 'presensi-siswa',
-                    label: 'Input Presensi Siswa',
-                    desc: 'Lembar absensi harian kelas (H/S/I/A) real-time',
-                    icon: CheckCircle2,
-                    badge: 'Guru Mapel',
-                  },
-                ],
+                id: 'kesiswaan-input',
+                label: 'Input Absensi Harian Kelas',
+                desc: 'Lembar absensi harian (H/S/I/A/T) per rombel',
+                icon: CheckCircle2,
+                badge: dailyBadge,
               },
-            ] as SidebarCategory[],
-          };
+              {
+                id: 'kesiswaan-rekap',
+                label: 'Rekapitulasi & Laporan Harian',
+                desc: 'Analisis kehadiran semester & ekspor Excel/PDF',
+                icon: FileSpreadsheet,
+                badge: 'Excel/PDF',
+              },
+              {
+                id: 'kesiswaan-rawan',
+                label: 'Siswa Rawan & Rujukan BK',
+                desc: 'Deteksi dini Alpha/Terlambat & tindak lanjut BK',
+                icon: ShieldAlert,
+                badge: 'Rujukan BK',
+              },
+            ],
+          });
+        }
+
+        if (attendanceCaps.canAccessSubjectJournal) {
+          categories.push({
+            key: 'cat-2',
+            title: 'Absensi Mapel & Jurnal Mengajar',
+            icon: BookOpenCheck,
+            items: [
+              {
+                id: 'absensi-mapel',
+                label: 'Input Absensi & Jurnal Mengajar',
+                desc: 'Jadwal hari ini, materi pokok & absensi per mapel',
+                icon: ClipboardCheck,
+                badge: 'Jurnal',
+              },
+              {
+                id: 'absensi-mapel-riwayat',
+                label: 'Riwayat Jurnal Mengajar',
+                desc: 'Arsip pertemuan, edit jurnal & ekspor Excel',
+                icon: Clock,
+                badge: `${(state.jurnalMengajar || []).length}`,
+              },
+              {
+                id: 'absensi-mapel-rekap',
+                label: 'Rekap Kehadiran 1 Semester',
+                desc: 'Persentase kehadiran per mapel, rombel & ekspor',
+                icon: FileSpreadsheet,
+                badge: 'Semester',
+              },
+            ],
+          });
+        }
+
+        if (categories.length === 0) {
+          categories.push({
+            key: 'cat-1',
+            title: 'Absensi Siswa',
+            icon: UserCheck,
+            items: [
+              {
+                id: 'absensi-mapel',
+                label: 'Absensi Mapel & Jurnal',
+                desc: 'Input absensi mata pelajaran',
+                icon: CheckCircle2,
+              },
+            ],
+          });
         }
 
         return {
-          title: 'Kesiswaan & Presensi',
-          subtitle: 'Pusat Kendali Kesiswaan SMAN 3 Tumijajar',
+          title: hasKesiswaanAccess ? 'Kesiswaan & Absensi Terpadu' : 'Absensi Terpadu Guru',
+          subtitle: attendanceCaps.canAccessDailyAttendance && attendanceCaps.canAccessSubjectJournal
+            ? 'Absensi Harian & Jurnal Mapel'
+            : attendanceCaps.canAccessDailyAttendance
+            ? 'Absensi Harian Wali Kelas / BK'
+            : 'Absensi Mapel & Jurnal Mengajar',
           badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-          categories: [
-            {
-              key: 'cat-1',
-              title: 'Layanan Kesiswaan & Presensi',
-              icon: UserCheck,
-              items: [
-                {
-                  id: 'kesiswaan',
-                  label: '1. Dasbor Beranda Kesiswaan',
-                  desc: 'Ringkasan eksekutif, metrik harian & status rombel',
-                  icon: LayoutDashboard,
-                  badge: 'Beranda',
-                },
-                {
-                  id: 'kesiswaan-input',
-                  label: '2. Input Absensi Harian Rombel',
-                  desc: 'Lembar absensi kelas (H/S/I/A) real-time ke Kepsek',
-                  icon: CheckCircle2,
-                  badge: 'Input',
-                },
-                {
-                  id: 'kesiswaan-rekap',
-                  label: '3. Rekapitulasi & Laporan',
-                  desc: 'Analisis kehadiran semester & ekspor Excel/PDF',
-                  icon: FileSpreadsheet,
-                  badge: 'Excel/PDF',
-                },
-                {
-                  id: 'kesiswaan-rawan',
-                  label: '4. Siswa Rawan & Perhatian Khusus',
-                  desc: 'Deteksi dini ketidakhadiran & rujukan BK Hebat',
-                  icon: ShieldAlert,
-                  badge: 'Rujukan BK',
-                },
-              ],
-            },
-          ] as SidebarCategory[],
+          categories,
         };
       }
 
@@ -1262,7 +1331,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         return (
                           <button
                             key={`${sub.id}-${sub.examTab || sub.litnumTab || sub.supervisiTab || sIdx}`}
-                            onClick={() => handleNavClick(sub.id, sub.examTab, sub.litnumTab, sub.supervisiTab)}
+                            onClick={() => handleNavClick(sub.id, sub.examTab, sub.litnumTab, sub.supervisiTab, sub.moduleOverride)}
                             className={`w-full flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs transition-all cursor-pointer group text-left ${
                               isSubActive
                                 ? 'bg-sky-600/35 text-sky-200 font-extrabold border-l-2 border-sky-400 pl-2 shadow-2xs'
