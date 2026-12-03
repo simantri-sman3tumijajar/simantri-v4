@@ -493,13 +493,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
         {/* Logos & School Title */}
         <div className="flex items-center justify-center gap-4 mb-4">
           <img
-            src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+            src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
             alt="Logo Provinsi Lampung"
             className="h-14 w-auto object-contain drop-shadow-md"
           />
           <div className="h-10 w-px bg-white/30" />
           <img
-            src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+            src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
             alt="Logo SMAN 3 Tumijajar"
             className="h-14 w-auto object-contain drop-shadow-md"
           />

@@ -1901,8 +1901,8 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
           <div className="text-center mb-6">
             <div className="flex items-center justify-center gap-4 mb-2">
               <OptimizedPicture
-                src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-                fallbackSrc="https://iili.io/n1vlpFS.png"
+                src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+                fallbackSrc="https://iili.io/onSxUHF.png"
                 alt="Logo Provinsi Lampung"
                 priority
                 sizes="(max-width: 640px) 48px, 56px"
@@ -1912,8 +1912,8 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
               />
               <div className="h-8 w-px bg-white/40" />
               <OptimizedPicture
-                src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-                fallbackSrc="https://iili.io/n1vlf2t.png"
+                src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+                fallbackSrc="https://iili.io/onSzezG.png"
                 alt="Logo SMAN 3 Tumijajar"
                 priority
                 sizes="(max-width: 640px) 48px, 56px"

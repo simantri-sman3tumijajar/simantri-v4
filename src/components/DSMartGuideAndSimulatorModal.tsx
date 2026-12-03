@@ -296,8 +296,8 @@ export const DSMartGuideAndSimulatorModal: React.FC<DSMartGuideAndSimulatorModal
                   {/* Kop Kartu */}
                   <div className="p-3 border-b-2 border-slate-800 flex items-center justify-between gap-2 bg-white">
                     <img
-                      src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-                      alt="Logo Sekolah (Kiri)"
+                      src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+                      alt="Logo Provinsi (Kiri)"
                       className="max-h-11 max-w-11 object-contain"
                     />
                     <div className="flex-1 text-center px-1">
@@ -312,8 +312,8 @@ export const DSMartGuideAndSimulatorModal: React.FC<DSMartGuideAndSimulatorModal
                       </p>
                     </div>
                     <img
-                      src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-                      alt="Logo Provinsi (Kanan)"
+                      src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+                      alt="Logo Sekolah (Kanan)"
                       className="max-h-11 max-w-11 object-contain"
                     />
                   </div>

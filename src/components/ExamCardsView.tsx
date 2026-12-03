@@ -460,7 +460,7 @@ export const ExamCardsView: React.FC = () => {
                   {/* Header / Kop Resmi Kartu ASAJ */}
                   <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2">
                     <img
-                      src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                      src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                       alt="Logo Prov"
                       className="h-9 w-9 object-contain shrink-0"
                     />
@@ -479,7 +479,7 @@ export const ExamCardsView: React.FC = () => {
                       </p>
                     </div>
                     <img
-                      src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                      src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                       alt="Logo Sekolah"
                       className="h-9 w-9 object-contain shrink-0"
                     />
@@ -640,13 +640,13 @@ export const ExamCardsView: React.FC = () => {
                   className="bg-white rounded-none border-2 border-slate-800 shadow-sm relative print-card-item print:border-slate-800 print:shadow-none print:break-inside-avoid print:page-break-inside-avoid overflow-hidden flex flex-col justify-between"
                   style={{ height: 'auto', paddingBottom: '12px', pageBreakInside: 'avoid', breakInside: 'avoid' }}
                 >
-                  {/* Top Kop Resmi D'SMART (Logo Sekolah di KIRI, Logo Provinsi di KANAN) */}
+                  {/* Top Kop Resmi D'SMART (Logo Provinsi di KIRI, Logo Sekolah di KANAN) */}
                   <div className="p-3 border-b-2 border-slate-800 flex items-center justify-between gap-2 bg-white">
-                    {/* Logo Sekolah di KIRI */}
+                    {/* Logo Provinsi di KIRI */}
                     <div className="w-12 h-12 flex items-center justify-center shrink-0">
                       <img
-                        src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-                        alt="Logo Sekolah"
+                        src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+                        alt="Logo Provinsi Lampung"
                         className="max-h-11 max-w-11 object-contain"
                       />
                     </div>
@@ -664,11 +664,11 @@ export const ExamCardsView: React.FC = () => {
                       </h4>
                     </div>
 
-                    {/* Logo Provinsi di KANAN */}
+                    {/* Logo Sekolah di KANAN */}
                     <div className="w-12 h-12 flex items-center justify-center shrink-0">
                       <img
-                        src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-                        alt="Logo Provinsi Lampung"
+                        src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+                        alt="Logo Sekolah"
                         className="max-h-11 max-w-11 object-contain"
                       />
                     </div>
@@ -792,7 +792,7 @@ export const ExamCardsView: React.FC = () => {
                   {/* Header / Kop Kartu Ujian Resmi */}
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                     <img
-                      src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                      src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                       alt="Logo Prov"
                       className="h-8 w-8 object-contain shrink-0"
                     />
@@ -808,7 +808,7 @@ export const ExamCardsView: React.FC = () => {
                       </p>
                     </div>
                     <img
-                      src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                      src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                       alt="Logo Sekolah"
                       className="h-8 w-8 object-contain shrink-0"
                     />

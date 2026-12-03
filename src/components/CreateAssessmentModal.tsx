@@ -158,6 +158,20 @@ export function addMinutesToTime(start: string, minutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+const EXTRACT_PROGRESS_STEPS: ProgressStep[] = [
+  { title: 'Membaca Dokumen & Gambar', description: 'Memvalidasi format berkas Word, Excel, PDF, atau foto soal' },
+  { title: 'Mengekstrak Soal & Kunci Jawaban', description: 'Mendeteksi soal Pilihan Ganda, Uraian, serta kunci jawabannya' },
+  { title: 'Memverifikasi Kelengkapan Butir', description: 'Menyesuaikan nomor urut, opsi A–E, dan skor rubrik penilaian' },
+  { title: 'Menampilkan ke Editor Soal', description: 'Mengisi formulir asesmen secara otomatis' },
+];
+
+const GENERATE_PROGRESS_STEPS: ProgressStep[] = [
+  { title: 'Memproses Materi Sumber', description: 'Menyiapkan topik, capaian pembelajaran, atau berkas bahan ajar' },
+  { title: 'Merancang Butir Soal dengan Gemini AI', description: 'Menyusun soal bermakna sesuai jenjang dan jenis asesmen' },
+  { title: 'Menyusun Kunci & Rubrik Skor', description: 'Melengkapi kunci jawaban dan pedoman penskoran' },
+  { title: 'Menampilkan ke Editor Soal', description: 'Menyiapkan draf soal agar siap ditinjau guru' },
+];
+
 export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   isOpen = true,
   initialData,
@@ -340,8 +354,20 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     }>
   >([]);
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
+  const [aiProgressMode, setAiProgressMode] = useState<'extract' | 'generate'>('extract');
   const [aiProgressPercent, setAiProgressPercent] = useState(10);
   const [aiActiveStepIndex, setAiActiveStepIndex] = useState(0);
+
+  useEffect(() => {
+    if (!isGeneratingAI) {
+      setAiActiveStepIndex(0);
+      return;
+    }
+    if (aiProgressPercent >= 90) setAiActiveStepIndex(3);
+    else if (aiProgressPercent >= 60) setAiActiveStepIndex(2);
+    else if (aiProgressPercent >= 30) setAiActiveStepIndex(1);
+    else setAiActiveStepIndex(0);
+  }, [isGeneratingAI, aiProgressPercent]);
   const [saving, setSaving] = useState(false);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(
     initialData?.studentIds || []
@@ -849,8 +875,13 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
 
   // Auto-generate using Gemini AI based on Deep Learning prompt
   const handleAIGenerate = async () => {
+    setAiProgressMode('generate');
     setIsGeneratingAI(true);
-    showToast('Menyusun Soal AI...', 'Gemini AI sedang merancang butir soal berdasarkan Pembelajaran Mendalam...', 'info');
+    setAiProgressPercent(18);
+    const progressTimer = setInterval(() => {
+      setAiProgressPercent((prev) => (prev < 88 ? prev + 6 : prev));
+    }, 350);
+    showToast('Menyusun Soal AI...', 'Gemini AI sedang merancang butir soal secara bertahap...', 'info');
 
     // If DSMART, populate the 50 HOTS questions across the 4 instruments instantly
     if (jenis === 'DSMART') {
@@ -885,10 +916,13 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       });
 
       const json = await res.json();
+      clearInterval(progressTimer);
+      setAiProgressPercent(100);
       if (res.ok && json.success && json.result) {
         const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
           successTitle: 'Soal Berhasil Dibuat!',
         });
+        await new Promise((r) => setTimeout(r, 200));
         if (mcqAdded + essayAdded === 0) {
           if (jenis === 'DSMART') {
             showToast('50 Soal DSMART Terpasang', "50 Soal Simulasi D'SMART Lampung telah terpasang presisi.", 'success');
@@ -904,6 +938,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         }
       }
     } catch (err: any) {
+      clearInterval(progressTimer);
       console.error('AI Gen Error:', err);
       if (jenis === 'DSMART') {
         showToast('50 Soal DSMART Terpasang', "50 Soal Simulasi D'SMART Lampung (Literasi, Numerasi, Pra Kampus, Karakter) telah terpasang presisi.", 'success');
@@ -911,7 +946,9 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         showToast('Gagal AI', 'Terjadi gangguan saat memanggil AI: ' + err.message, 'error');
       }
     } finally {
+      clearInterval(progressTimer);
       setIsGeneratingAI(false);
+      setAiProgressPercent(0);
     }
   };
 
@@ -997,7 +1034,12 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       return;
     }
 
+    setAiProgressMode('generate');
     setIsGeneratingAI(true);
+    setAiProgressPercent(18);
+    const progressTimer = setInterval(() => {
+      setAiProgressPercent((prev) => (prev < 88 ? prev + 6 : prev));
+    }, 350);
     showToast('Menganalisis Multi-Berkas...', 'Gemini AI sedang membaca seluruh materi sumber dan merancang butir soal...', 'info');
 
     try {
@@ -1015,10 +1057,13 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       });
 
       const json = await res.json();
+      clearInterval(progressTimer);
+      setAiProgressPercent(100);
       if (res.ok && json.success && json.result) {
         const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
           successTitle: 'Soal Berhasil Dirancang!',
         });
+        await new Promise((r) => setTimeout(r, 200));
         if (mcqAdded + essayAdded === 0) {
           showToast('Soal Belum Terbentuk', 'Server AI tidak mengembalikan daftar soal dari materi tersebut.', 'warning');
         }
@@ -1026,9 +1071,12 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         showToast('Gagal Merancang Soal', json.message || 'Respons AI tidak lengkap.', 'error');
       }
     } catch (err: any) {
+      clearInterval(progressTimer);
       showToast('Gagal AI', 'Terjadi kesalahan AI: ' + err.message, 'error');
     } finally {
+      clearInterval(progressTimer);
       setIsGeneratingAI(false);
+      setAiProgressPercent(0);
     }
   };
 
@@ -1037,6 +1085,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setAiProgressMode('extract');
     setIsGeneratingAI(true);
     setAiProgressPercent(25);
 
@@ -1199,6 +1248,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   };
 
   const handleWebRtcImageReceived = async (base64Image: string) => {
+    setAiProgressMode('extract');
     setIsGeneratingAI(true);
     setAiProgressPercent(25);
 
@@ -1275,6 +1325,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
+    setAiProgressMode('extract');
     setIsGeneratingAI(true);
     setAiProgressPercent(25);
 
@@ -3280,10 +3331,12 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
       {/* Visual AI Progress Bar */}
       <AIProgressBar
         isOpen={isGeneratingAI}
-        title={promptTopic ? 'Menyusun Soal Berbasis Deep Learning' : 'Mengekstrak Soal & Rubrik Asesmen'}
-        subtitle={`Memproses data ${jenis} ${mataPelajaran} dengan Gemini AI Vision Ultra-Tinggi...`}
+        title={aiProgressMode === 'generate' ? 'Menyusun Soal Asesmen' : 'Membaca Soal & Kunci Jawaban'}
+        subtitle={`Memproses data ${jenis} ${mataPelajaran || ''} secara bertahap...`}
+        steps={aiProgressMode === 'generate' ? GENERATE_PROGRESS_STEPS : EXTRACT_PROGRESS_STEPS}
+        activeStepIndex={aiActiveStepIndex}
         progressPercent={aiProgressPercent}
-        estimatedSeconds={5}
+        estimatedSeconds={6}
       />
 
       <CrossDeviceUploadModal

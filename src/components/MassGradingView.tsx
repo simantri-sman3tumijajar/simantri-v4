@@ -74,10 +74,10 @@ import {
 } from '../utils/unifiedGradeSync';
 
 const GRADING_STEPS: ProgressStep[] = [
-  { title: 'Memindai Citra Lembar Jawaban', description: 'Memproses citra resolusi ultra-tinggi dan menangani kondisi tulisan gelap/miring' },
-  { title: 'Menghubungkan ke Gemini AI Vision', description: 'Mengirim citra lembar jawaban ke mesin pemroses AI' },
-  { title: 'Evaluasi Butir Soal & Kunci Jawaban', description: 'Menghitung skor tiap butir soal sesuai bobot rubrik asesmen' },
-  { title: 'Menyusun Narasi Capaian Kompetensi', description: 'Merumuskan narasi hasil belajar otomatis untuk rapor' },
+  { title: 'Memeriksa Citra Lembar Jawaban', description: 'Menyiapkan kualitas foto lembar jawaban agar tulisan terbaca jelas' },
+  { title: 'Membaca Jawaban dengan Gemini AI Vision', description: 'Mengekstrak jawaban tulisan tangan siswa pada setiap lembar' },
+  { title: 'Mencocokkan Rubrik & Menghitung Skor', description: 'Menilai setiap butir soal sesuai kunci dan bobot asesmen' },
+  { title: 'Menyusun Catatan Capaian & Menyimpan Nilai', description: 'Menyimpan nilai akhir dan ringkasan capaian siswa secara otomatis' },
 ];
 
 // Memoized individual student list item to prevent full list re-renders on search/click
@@ -314,7 +314,6 @@ export const MassGradingView: React.FC = () => {
   const [gradingActiveStepIndex, setGradingActiveStepIndex] = useState(0);
   const [gradingResult, setGradingResult] = useState<any | null>(null);
   const [isWebrtcModalOpen, setIsWebrtcModalOpen] = useState(false);
-  const [incomingWebrtcLjkBatch, setIncomingWebrtcLjkBatch] = useState<{ id: number; images: string[] } | null>(null);
   const recentWebrtcSigRef = useRef<Map<string, number>>(new Map());
   const [draftSavedTime, setDraftSavedTime] = useState<string | null>(null);
   const [isProofModalOpen, setIsProofModalOpen] = useState(false);
@@ -763,7 +762,12 @@ export const MassGradingView: React.FC = () => {
 
   const isPaperOrMcqMode = useMemo(() => {
     if (!activeAssessment) return false;
-    return activeExamMethod === 'PAPER' || activeAssessment.jenis === 'ASAS';
+    return (
+      activeExamMethod === 'PAPER' ||
+      activeAssessment.jenis === 'ASAS' ||
+      activeAssessment.jenis === 'ASAJ' ||
+      (activeAssessment.jenis !== 'ASTS' && (activeAssessment.mcqQuestions?.length ?? 0) > 0)
+    );
   }, [activeAssessment, activeExamMethod]);
   const isPaperOrMcqModeRef = useRef(isPaperOrMcqMode);
   isPaperOrMcqModeRef.current = isPaperOrMcqMode;
@@ -2288,13 +2292,13 @@ export const MassGradingView: React.FC = () => {
     });
     if (imagesArr.length === 0) return;
 
-    // In Paper / ASAS MCQ mode, route WebRTC photos directly to Mode B: Scanner LJK AI Vision
-    if (isPaperOrMcqModeRef.current) {
+    // Foto via WebRTC hanya digunakan khusus untuk ASTS (Esai). Pilihan Ganda hanya menggunakan input abjad A-E.
+    const currentAsmCheck = activeAssessmentRef.current;
+    if (isPaperOrMcqModeRef.current || !currentAsmCheck || currentAsmCheck.jenis !== 'ASTS') {
       setIsWebrtcModalOpen(false);
-      setIncomingWebrtcLjkBatch({ id: now, images: imagesArr });
       showToast(
-        'Foto LJK Diterima via WebRTC',
-        `Menerima ${imagesArr.length} foto LJK dari HP secara real-time untuk dipindai OMR AI Vision.`,
+        'Khusus Asesmen ASTS',
+        'Scan foto via WebRTC hanya tersedia untuk koreksi esai ASTS. Pilihan Ganda menggunakan input abjad A–E.',
         'info'
       );
       return;
@@ -2441,7 +2445,7 @@ export const MassGradingView: React.FC = () => {
     setIsGrading(true);
     showToast(
       'AI Vision Bekerja...',
-      `Membaca & menggabungkan ${capturedImages.length} lembar jawaban siswa dengan ketajaman ultra-tinggi...`,
+      `Membaca ${capturedImages.length} lembar jawaban siswa secara bertahap...`,
       'info'
     );
 
@@ -2842,7 +2846,7 @@ export const MassGradingView: React.FC = () => {
               )}
               {isPaperOrMcqMode && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-300 border border-sky-400/30">
-                  {activeExamMethod === 'PAPER' ? 'Mode Kertas (PAPER)' : 'ASAS PG'}: Kunci {activeMasterKeyString.length} Soal • Bobot {masterBobotDraft}
+                  {activeExamMethod === 'PAPER' ? 'Mode Kertas (Input A–E)' : `Pilihan Ganda ${activeAssessment.jenis} (Input A–E)`}: Kunci {activeMasterKeyString.length} Soal • Bobot {masterBobotDraft}
                 </span>
               )}
             </div>
@@ -3275,7 +3279,10 @@ export const MassGradingView: React.FC = () => {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-xs">
-                          {activeExamMethod === 'PAPER' ? 'Koreksi Cepat Mode Kertas (Paper-Based)' : 'Pemeriksaan Pilihan Ganda ASAS'}: {activeAssessment.mataPelajaran}
+                          {activeExamMethod === 'PAPER'
+                            ? 'Koreksi Cepat Mode Kertas (Input Abjad A–E)'
+                            : `Pemeriksaan Pilihan Ganda ${activeAssessment.jenis} (Input Abjad A–E)`}
+                          : {activeAssessment.mataPelajaran}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-200 text-sky-900 border border-sky-300">
                           {activeMasterKeyString.length} Soal (Opsi A-E, - / X Kosong)
@@ -3431,7 +3438,7 @@ export const MassGradingView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Dual-Mode Koreksi Pilihan Ganda Kertas: Dikte/Ketik Cepat & Scanner LJK AI Vision */}
+                  {/* Input Abjad A–E Pilihan Ganda (Tanpa Scan Foto / WebRTC) */}
                   <PaperMcqDualModePanel
                     activeAssessment={activeAssessment}
                     classStudents={classStudents}
@@ -3445,11 +3452,6 @@ export const MassGradingView: React.FC = () => {
                     onSaveSingleStudentPaper={handleSaveSingleStudentPaper}
                     onJumpToNextUngraded={handleJumpToNextUngraded}
                     showToast={showToast}
-                    mobileScannerStatus={mobileScannerStatus}
-                    mobileScannerChannels={mobileScannerChannels}
-                    onOpenWebrtcModal={() => setIsWebrtcModalOpen(true)}
-                    incomingWebrtcLjkBatch={incomingWebrtcLjkBatch}
-                    onConsumeWebrtcLjkBatch={() => setIncomingWebrtcLjkBatch(null)}
                   />
 
                   {/* Strip Sandingan Langsung Huruf Demi Huruf (Kunci di Atas, Siswa di Bawah) */}
@@ -4959,19 +4961,17 @@ export const MassGradingView: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <CrossDeviceUploadModal
-        isOpen={isWebrtcModalOpen}
-        onClose={() => setIsWebrtcModalOpen(false)}
-        onImageReceived={handleWebRtcImageReceived}
-        onImagesReceived={handleWebRtcImagesReceived}
-        isLjkMode={isPaperOrMcqMode}
-        title={isPaperOrMcqMode ? 'Scan & Upload Foto LJK via HP (WebRTC)' : 'Ambil Foto Lembar Jawaban via HP'}
-        subtitle={
-          isPaperOrMcqMode
-            ? 'Potret LJK siswa dari kamera HP iPhone/Android — foto langsung masuk ke Scanner LJK AI Vision'
-            : `Kirim lembar jawaban langsung ke akun ${selectedStudent?.nama || 'Siswa'}`
-        }
-      />
+      {activeAssessment?.jenis === 'ASTS' && !isPaperOrMcqMode && (
+        <CrossDeviceUploadModal
+          isOpen={isWebrtcModalOpen}
+          onClose={() => setIsWebrtcModalOpen(false)}
+          onImageReceived={handleWebRtcImageReceived}
+          onImagesReceived={handleWebRtcImagesReceived}
+          isLjkMode={false}
+          title="Ambil Foto Lembar Jawaban ASTS via HP"
+          subtitle={`Kirim lembar jawaban langsung ke akun ${selectedStudent?.nama || 'Siswa'}`}
+        />
+      )}
 
       {/* Lightbox / Full-size photo viewer modal */}
       <AnimatePresence>

@@ -459,12 +459,12 @@ export const ExamAttendanceView: React.FC = () => {
                 key={pageIdx}
                 className="dsmart-f4-page bg-white p-6 sm:p-10 border-2 border-slate-300 shadow-md print:border-none print:shadow-none print:p-0 print:m-0 space-y-4 text-slate-900 rounded-3xl print:rounded-none"
               >
-                {/* Kop Resmi (Logo Sekolah Kiri, Logo Provinsi Kanan) Persis Gambar 4 */}
+                {/* Kop Resmi (Logo Provinsi Kiri, Logo Sekolah Kanan) */}
                 <div className="flex items-center justify-between border-b-2 border-slate-800 pb-3 gap-3">
                   <div className="w-16 h-16 flex items-center justify-center shrink-0">
                     <img
-                      src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-                      alt="Logo Sekolah"
+                      src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+                      alt="Logo Provinsi Lampung"
                       className="max-h-16 max-w-16 object-contain"
                     />
                   </div>
@@ -483,8 +483,8 @@ export const ExamAttendanceView: React.FC = () => {
 
                   <div className="w-16 h-16 flex items-center justify-center shrink-0">
                     <img
-                      src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-                      alt="Logo Provinsi Lampung"
+                      src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+                      alt="Logo Sekolah"
                       className="max-h-16 max-w-16 object-contain"
                     />
                   </div>
@@ -612,7 +612,7 @@ export const ExamAttendanceView: React.FC = () => {
         <div className="bg-white p-8 sm:p-12 rounded-3xl border border-slate-300 shadow-sm print:border-none print:shadow-none print:p-0 print:m-0 space-y-6 text-slate-900">
           <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3 gap-4">
             <img
-              src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+              src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
               alt="Logo Provinsi"
               className="h-16 w-auto object-contain"
             />
@@ -631,7 +631,7 @@ export const ExamAttendanceView: React.FC = () => {
               </p>
             </div>
             <img
-              src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+              src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
               alt="Logo Sekolah"
               className="h-16 w-auto object-contain"
             />

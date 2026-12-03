@@ -281,7 +281,7 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
           <div className="border-b-2 border-black pb-4 text-center relative">
             <div className="flex items-center justify-between mb-2">
               <img
-                src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                 alt="Logo Provinsi"
                 className="w-18 h-16 sm:w-22 sm:h-20 object-fill scale-x-110"
               />
@@ -300,7 +300,7 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
                 </p>
               </div>
               <img
-                src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                 alt="Logo Sekolah"
                 className="w-16 h-16 sm:w-20 sm:h-20 object-contain"
               />

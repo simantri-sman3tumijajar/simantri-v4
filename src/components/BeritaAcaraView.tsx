@@ -40,6 +40,14 @@ import { motion, AnimatePresence } from 'motion/react';
 import { exportBeritaAcaraPDF } from '../utils/pdfExport';
 import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
 import { parseExamFileClient, parseBeritaAcaraTextDeterministic } from '../utils/examDocumentParser';
+import { AIProgressBar, ProgressStep } from './AIProgressBar';
+
+const BERITA_ACARA_STEPS: ProgressStep[] = [
+  { title: 'Membaca Berkas & Foto', description: 'Menyiapkan dokumen Word, PDF, atau lembar foto Berita Acara' },
+  { title: 'Ekstraksi Identitas & Pengawas', description: 'Mengenali mata pelajaran, kelas/ruang, waktu, serta nama pengawas' },
+  { title: 'Rekap Kehadiran Siswa', description: 'Menghitung peserta hadir, tidak hadir, dan tanda tangan siswa' },
+  { title: 'Mengisi Formulir Berita Acara', description: 'Menampilkan hasil pembacaan agar siap diperiksa dan disimpan' },
+];
 
 export const BeritaAcaraView: React.FC = () => {
   const { state, currentUser, saveBeritaAcara, deleteBeritaAcara, showToast } = useApp();
@@ -59,6 +67,8 @@ export const BeritaAcaraView: React.FC = () => {
   const [uploadTab, setUploadTab] = useState<'LAPTOP' | 'HP' | 'MANUAL'>('LAPTOP');
   const [isParsing, setIsParsing] = useState(false);
   const [parsingStep, setParsingStep] = useState('');
+  const [parsingProgress, setParsingProgress] = useState(0);
+  const [parsingStepIndex, setParsingStepIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Form State
@@ -232,6 +242,16 @@ export const BeritaAcaraView: React.FC = () => {
 
     setIsParsing(true);
     setParsingStep(`Membaca ${fileList.length} berkas/foto berita acara...`);
+    setParsingProgress(18);
+    setParsingStepIndex(0);
+    const baTimer = setInterval(() => {
+      setParsingProgress((prev) => {
+        const next = prev < 90 ? prev + 6 : prev;
+        if (next >= 65) setParsingStepIndex(2);
+        else if (next >= 32) setParsingStepIndex(1);
+        return next;
+      });
+    }, 300);
 
     const defaultType = (formData.assessmentType === 'ASAS' ? 'ASAS' : 'ASTS') as 'ASTS' | 'ASAS';
 
@@ -369,9 +389,13 @@ export const BeritaAcaraView: React.FC = () => {
         setUploadTab('MANUAL');
       }
     } catch (err: any) {
+      clearInterval(baTimer);
       showToast('Gagal Membaca Berkas', err.message || 'Silakan periksa format file atau lengkapi form secara manual.', 'warning');
       setUploadTab('MANUAL');
     } finally {
+      clearInterval(baTimer);
+      setParsingProgress(100);
+      setParsingStepIndex(3);
       setIsParsing(false);
       if (e.target) e.target.value = '';
     }
@@ -1024,11 +1048,20 @@ export const BeritaAcaraView: React.FC = () => {
                     </div>
 
                     {isParsing && (
-                      <div className="p-4 bg-indigo-950 text-indigo-100 rounded-2xl flex items-center gap-3 animate-pulse border border-indigo-800">
+                      <div className="p-4 bg-indigo-950 text-indigo-100 rounded-2xl flex items-center gap-3 border border-indigo-800">
                         <Loader2 className="w-5 h-5 animate-spin text-amber-400 shrink-0" />
                         <span className="text-xs font-semibold">{parsingStep}</span>
                       </div>
                     )}
+                    <AIProgressBar
+                      isOpen={isParsing}
+                      title="Membaca Berita Acara Ujian"
+                      subtitle={parsingStep || 'Mengekstrak rincian berita acara dan daftar hadir siswa...'}
+                      steps={BERITA_ACARA_STEPS}
+                      activeStepIndex={parsingStepIndex}
+                      progressPercent={parsingProgress}
+                      estimatedSeconds={6}
+                    />
                   </div>
                 )}
 
@@ -1651,7 +1684,7 @@ export const BeritaAcaraView: React.FC = () => {
                   {/* Kop Surat SMAN 3 Tumijajar */}
                   <div className="border-b-4 border-double border-slate-900 pb-3 flex items-start justify-between gap-4">
                     <img
-                      src={state.schoolInfo.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                      src={state.schoolInfo.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                       alt="Logo Provinsi"
                       className="w-19 h-20 object-fill shrink-0 scale-x-110"
                     />
@@ -1673,7 +1706,7 @@ export const BeritaAcaraView: React.FC = () => {
                       </p>
                     </div>
                     <img
-                      src={state.schoolInfo.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                      src={state.schoolInfo.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                       alt="Logo Sekolah"
                       className="w-16 h-20 object-contain shrink-0"
                     />

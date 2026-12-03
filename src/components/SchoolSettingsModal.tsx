@@ -43,13 +43,13 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
     tahunAjaranAktif: '2026/2027',
     semesterAktif: 'Ganjil',
     kktpDefault: 75,
-    logoProvinsiUrl: 'https://iili.io/n1vlpFS.png',
-    logoSekolahUrl: 'https://iili.io/n1vlf2t.png',
+    logoProvinsiUrl: 'https://iili.io/onSxUHF.png',
+    logoSekolahUrl: 'https://iili.io/onSzezG.png',
     logoSekolahScale: 100,
     judulKartuUjian: 'KARTU PESERTA CBT PENILAIAN AKHIR SEMESTER',
     qrCodeKartuUrl: '/assets/aistudio/qrcode_418827645_7ba7937bdf054b28b6338ffef90d2af0_6687b52d.png',
   });
-  const [logoPreview, setLogoPreview] = useState<string>('https://iili.io/n1vlf2t.png');
+  const [logoPreview, setLogoPreview] = useState<string>('https://iili.io/onSzezG.png');
   const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
   const [qrPreview, setQrPreview] = useState<string>('/assets/aistudio/qrcode_418827645_7ba7937bdf054b28b6338ffef90d2af0_6687b52d.png');
   const [saving, setSaving] = useState(false);
@@ -72,7 +72,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
         judulKartuUjian: state.schoolInfo.judulKartuUjian || 'KARTU PESERTA CBT PENILAIAN AKHIR SEMESTER',
         qrCodeKartuUrl: state.schoolInfo.qrCodeKartuUrl || '/assets/aistudio/qrcode_418827645_7ba7937bdf054b28b6338ffef90d2af0_6687b52d.png',
       });
-      setLogoPreview(state.schoolInfo.logoSekolahUrl || 'https://iili.io/n1vlf2t.png');
+      setLogoPreview(state.schoolInfo.logoSekolahUrl || 'https://iili.io/onSzezG.png');
       setSignaturePreview(state.schoolInfo.tandaTanganKepsekUrl || null);
       setQrPreview(state.schoolInfo.qrCodeKartuUrl || '/assets/aistudio/qrcode_418827645_7ba7937bdf054b28b6338ffef90d2af0_6687b52d.png');
 

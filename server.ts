@@ -169,8 +169,8 @@ const getInitialState = () => {
       tahunAjaranAktif: '2026/2027',
       semesterAktif: 'Ganjil',
       kktpDefault: 75,
-      logoProvinsiUrl: 'https://iili.io/n1vlpFS.png',
-      logoSekolahUrl: 'https://iili.io/n1vlf2t.png',
+      logoProvinsiUrl: 'https://iili.io/onSxUHF.png',
+      logoSekolahUrl: 'https://iili.io/onSzezG.png',
       logoSekolahScale: 100,
       googleDriveFolderUrl: '',
     },
@@ -593,6 +593,17 @@ function sanitizeDBState(db: any) {
     });
 
     db.teachers = Array.from(teacherMap.values());
+  }
+
+  // Upgrade legacy Kop Surat logos automatically to official Provinsi (kiri) & Sekolah (kanan) URLs
+  if (db.schoolInfo && typeof db.schoolInfo === 'object') {
+    const legacyLogoRe = /(n1vlpFS|n1vlf2t|nl0FZGe|nl02Et1)/i;
+    if (!db.schoolInfo.logoProvinsiUrl || legacyLogoRe.test(String(db.schoolInfo.logoProvinsiUrl))) {
+      db.schoolInfo.logoProvinsiUrl = 'https://iili.io/onSxUHF.png';
+    }
+    if (!db.schoolInfo.logoSekolahUrl || legacyLogoRe.test(String(db.schoolInfo.logoSekolahUrl))) {
+      db.schoolInfo.logoSekolahUrl = 'https://iili.io/onSzezG.png';
+    }
   }
 
   return db;
@@ -2949,13 +2960,62 @@ app.post('/api/system/cleanup', (req: Request, res: Response) => {
   }
 });
 
-// 5d. Robust Multi-Model Tiered Fallback Engine with Jittered Retry
+// 5d. Robust Multi-Model Tiered Fallback Engine & Vision Input Helpers
 const FALLBACK_MODELS = [
-  'gemini-2.5-flash',
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
 ];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function extractMimeAndBase64(rawInput: string, fallbackMime = 'image/jpeg'): { mimeType: string; data: string } {
+  const trimmed = String(rawInput || '').trim();
+  const uriMatch = trimmed.match(/^data:([^;]+);base64,([\s\S]*)$/i);
+  if (uriMatch) {
+    let detectedMime = (uriMatch[1] || fallbackMime).trim().toLowerCase();
+    if (detectedMime === 'image/jpg') detectedMime = 'image/jpeg';
+    if (!detectedMime || detectedMime === 'application/octet-stream') detectedMime = fallbackMime || 'image/jpeg';
+    return {
+      mimeType: detectedMime,
+      data: (uriMatch[2] || '').replace(/\s+/g, ''),
+    };
+  }
+  let cleanFallback = (fallbackMime || 'image/jpeg').trim().toLowerCase();
+  if (cleanFallback === 'image/jpg') cleanFallback = 'image/jpeg';
+  if (!cleanFallback || cleanFallback === 'application/octet-stream') cleanFallback = 'image/jpeg';
+  return {
+    mimeType: cleanFallback,
+    data: trimmed.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, ''),
+  };
+}
+
+function safeParseGeminiJson<T>(rawText: string | undefined, fallback: T): T {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  if (!cleaned) return fallback;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const objStart = cleaned.indexOf('{');
+    const arrStart = cleaned.indexOf('[');
+    let candidate = '';
+    if (arrStart !== -1 && (objStart === -1 || arrStart < objStart)) {
+      const arrEnd = cleaned.lastIndexOf(']');
+      if (arrEnd > arrStart) candidate = cleaned.slice(arrStart, arrEnd + 1);
+    } else if (objStart !== -1) {
+      const objEnd = cleaned.lastIndexOf('}');
+      if (objEnd > objStart) candidate = cleaned.slice(objStart, objEnd + 1);
+    }
+    if (candidate) {
+      try {
+        return JSON.parse(candidate) as T;
+      } catch {}
+    }
+    return fallback;
+  }
+}
 
 async function generateContentWithFallback(options: {
   contents: any;
@@ -3044,7 +3104,10 @@ app.post('/api/gemini/ocr-students', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Gambar / dokumen belum dipilih.' });
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+    const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(imageBase64, mimeType);
+    if (!cleanBase64) {
+      return res.status(400).json({ success: false, message: 'Data gambar / dokumen tidak valid.' });
+    }
 
     const prompt = `Anda adalah Pakar OCR AI Vision Ultra-Tinggi Spesialis Dokumen & Absensi Sekolah SMAN 3 Tumijajar.
 Tugas Anda mengekstrak seluruh baris data siswa dari foto lembar daftar hadir / absensi / buku induk siswa / cetakan tabel kelas.
@@ -3054,21 +3117,22 @@ PANDUAN PEMBACAAN TULISAN TANGAN & DOKUMEN FOTO PONSEL:
    - Bacalah dengan cermat setiap huruf dan kata nama siswa persis APA ADANYA sesuai tulisan di dokumen/foto.
    - DILARANG KERAS mengganti atau menebak nama siswa yang tidak umum menjadi nama lain. Salin ejaan asli apa adanya.
    - Normalkan kontras secara internal dan bedakan antara goresan tinta dengan bayangan kamera atau lipatan kertas kusut.
-3. KELENGKAPAN KOLOM:
+2. KELENGKAPAN KOLOM:
    - noUrut: nomor urut 1, 2, 3...
    - nisn: 10 digit NISN jika tertera, atau biarkan string kosong jika tidak ada kolom NISN.
    - nama: nama lengkap siswa dalam HURUF KAPITAL (Uppercase).
    - jenisKelamin: "L" (Laki-laki) atau "P" (Perempuan).
    - kelas: nama kelas (default: "${targetKelas}").
 
-Kembalikan seluruh baris siswa yang terdeteksi dalam format JSON Array terstruktur yang valid.`;
+Kembalikan seluruh baris siswa yang terdeteksi dalam format JSON Array terstruktur yang valid tanpa melewatkan satu baris pun.`;
 
     const { response } = await generateContentWithFallback({
+      preferredModel: 'gemini-4-hydrogen',
       contents: {
         parts: [
           {
             inlineData: {
-              mimeType: mimeType,
+              mimeType: resolvedMime,
               data: cleanBase64,
             },
           },
@@ -3076,6 +3140,7 @@ Kembalikan seluruh baris siswa yang terdeteksi dalam format JSON Array terstrukt
         ],
       },
       config: {
+        systemInstruction: 'Ekstrak daftar siswa dari dokumen/foto secara akurat, urut, dan verbatim tanpa mengarang data.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.ARRAY,
@@ -3094,7 +3159,18 @@ Kembalikan seluruh baris siswa yang terdeteksi dalam format JSON Array terstrukt
       },
     });
 
-    const parsed = JSON.parse(response.text?.trim() || '[]');
+    const parsedRaw = safeParseGeminiJson<any[]>(response.text, []);
+    const parsed = Array.isArray(parsedRaw)
+      ? parsedRaw
+          .filter((row) => row && String(row.nama || '').trim().length > 0)
+          .map((row, idx) => ({
+            noUrut: Number(row.noUrut) || idx + 1,
+            nisn: String(row.nisn || '').trim(),
+            nama: String(row.nama || '').trim().toUpperCase(),
+            jenisKelamin: String(row.jenisKelamin || 'L').trim().toUpperCase().startsWith('P') ? 'P' : 'L',
+            kelas: String(row.kelas || targetKelas).trim(),
+          }))
+      : [];
     res.json({ success: true, students: parsed, rawCount: parsed.length });
   } catch (err: any) {
     console.error('Gemini OCR students error:', err);
@@ -3120,17 +3196,14 @@ app.post('/api/gemini/parse-answer-key', async (req: Request, res: Response) => 
 
     for (const imgData of imageList) {
       if (!imgData) continue;
-      // Extract data URI mimeType if embedded
-      const uriMimeMatch = imgData.match(/^data:([^;]+);base64,/i);
-      const itemMime = uriMimeMatch?.[1] || mimeType;
+      const { mimeType: itemMime, data: cleanBase64 } = extractMimeAndBase64(imgData, mimeType);
       const docExtract = await extractOfficeOrTextFromBase64(imgData, itemMime, fileName);
       if (docExtract.handledAsDocumentText) {
         if (docExtract.extractedText) docTextChunks.push(docExtract.extractedText);
         if (docExtract.deterministicResult) {
           deterministicFallback = docExtract.deterministicResult;
         }
-      } else {
-        const cleanBase64 = imgData.replace(/^data:[^;]+;base64,/, '');
+      } else if (cleanBase64) {
         parts.push({
           inlineData: {
             mimeType: itemMime,
@@ -3221,7 +3294,7 @@ Kembalikan JSON terstruktur berisi \`mcqQuestions\` (array, kosong [] jika tidak
       },
     });
 
-    const parsed = JSON.parse(response.text?.trim() || '{}');
+    const parsed = safeParseGeminiJson<any>(response.text, {});
     const finalResult = {
       ...parsed,
       mcqQuestions:
@@ -3327,7 +3400,7 @@ PANDUAN PENYUSUNAN PEMBAHASAN:
           { text: detailSoalText },
         ],
       },
-      preferredModel: 'gemini-3.8-flash',
+      preferredModel: 'gemini-4-hydrogen',
     });
 
     const explanation = response.text?.trim() || '';
@@ -3498,10 +3571,13 @@ app.post('/api/gemini/generate-from-materials', async (req: Request, res: Respon
           });
         }
         if (mat.contentBase64) {
-          const uriMime = mat.contentBase64.match(/^data:([^;]+);base64,/i)?.[1];
+          const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(
+            mat.contentBase64,
+            mat.mimeType || 'image/jpeg'
+          );
           const docExtract = await extractOfficeOrTextFromBase64(
             mat.contentBase64,
-            mat.mimeType || uriMime || '',
+            resolvedMime,
             mat.name || ''
           );
           if (docExtract.handledAsDocumentText) {
@@ -3510,11 +3586,10 @@ app.post('/api/gemini/generate-from-materials', async (req: Request, res: Respon
                 text: `--- EKSTRAK DOKUMEN #${idx + 1}: ${mat.name || 'Dokumen'} ---\n${docExtract.extractedText}`,
               });
             }
-          } else {
-            const cleanBase64 = mat.contentBase64.replace(/^data:[^;]+;base64,/, '');
+          } else if (cleanBase64) {
             parts.push({
               inlineData: {
-                mimeType: mat.mimeType || uriMime || 'image/jpeg',
+                mimeType: resolvedMime,
                 data: cleanBase64,
               },
             });
@@ -3578,7 +3653,7 @@ Kembalikan JSON berstruktur resmi.`;
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       return res.json({ success: true, result: parsed });
     } else if (examType === 'DSMART') {
       // Simulasi D'SMART Lampung (50 Soal PG HOTS)
@@ -3677,7 +3752,7 @@ Generate all 50 questions step-by-step from Item 1 to Item 50. Kembalikan JSON b
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       return res.json({ success: true, result: parsed });
     } else {
       // ASAS Pilihan Ganda (A-E)
@@ -3738,7 +3813,7 @@ Kembalikan JSON berstruktur resmi.`;
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       return res.json({ success: true, result: parsed });
     }
   } catch (err: any) {
@@ -3784,7 +3859,7 @@ app.post('/api/gemini/parse-berita-acara', async (req: Request, res: Response) =
 
       if (fMime.includes('wordprocessingml') || fMime.includes('docx') || fMime.includes('msword')) {
         try {
-          const cleanBase64 = fData.replace(/^data:[^;]+;base64,/, '');
+          const { data: cleanBase64 } = extractMimeAndBase64(fData, fMime);
           const buffer = Buffer.from(cleanBase64, 'base64');
           const result = await mammoth.extractRawText({ buffer });
           extractedDocxText += `\n--- [File DOCX: ${fItem.fileName || 'Doc'}] ---\n` + (result.value || '');
@@ -3792,13 +3867,15 @@ app.post('/api/gemini/parse-berita-acara', async (req: Request, res: Response) =
           console.warn('Mammoth docx extraction warning:', mErr);
         }
       } else {
-        const cleanBase64 = fData.replace(/^data:[^;]+;base64,/, '');
-        parts.push({
-          inlineData: {
-            mimeType: fMime === 'application/pdf' ? 'application/pdf' : fMime,
-            data: cleanBase64,
-          },
-        });
+        const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(fData, fMime);
+        if (cleanBase64) {
+          parts.push({
+            inlineData: {
+              mimeType: resolvedMime,
+              data: cleanBase64,
+            },
+          });
+        }
       }
     }
 
@@ -3908,7 +3985,7 @@ Kembalikan seluruh data dalam format JSON Object yang presisi.`;
       },
     });
 
-    const parsed = JSON.parse(response.text?.trim() || '{}');
+    const parsed = safeParseGeminiJson<any>(response.text, {});
 
     // Post-process alignment
     if (parsed.daftarSiswaDetail && Array.isArray(parsed.daftarSiswaDetail)) {
@@ -3958,6 +4035,7 @@ app.post('/api/gemini/parse-exam', async (req: Request, res: Response) => {
     const {
       rawText = '',
       imageBase64,
+      imagesBase64,
       mimeType = 'image/jpeg',
       fileName = '',
       examType = 'ASTS',
@@ -3967,15 +4045,20 @@ app.post('/api/gemini/parse-exam', async (req: Request, res: Response) => {
     const parts: any[] = [];
     let combinedRawText = rawText || '';
 
-    if (imageBase64) {
-      const uriMime = imageBase64.match(/^data:([^;]+);base64,/i)?.[1];
-      const effectiveMime = mimeType || uriMime || 'image/jpeg';
-      const docExtract = await extractOfficeOrTextFromBase64(imageBase64, effectiveMime, fileName);
+    const rawFilesList: string[] = Array.isArray(imagesBase64) && imagesBase64.length > 0
+      ? imagesBase64
+      : imageBase64 ? [imageBase64] : [];
+
+    for (const fileItem of rawFilesList) {
+      if (!fileItem) continue;
+      const { mimeType: effectiveMime, data: cleanBase64 } = extractMimeAndBase64(fileItem, mimeType);
+      const docExtract = await extractOfficeOrTextFromBase64(fileItem, effectiveMime, fileName);
       if (docExtract.handledAsDocumentText) {
         combinedRawText = [combinedRawText, docExtract.extractedText].filter(Boolean).join('\n\n');
-        deterministicFallback = docExtract.deterministicResult || null;
-      } else {
-        const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+        if (!deterministicFallback && docExtract.deterministicResult) {
+          deterministicFallback = docExtract.deterministicResult;
+        }
+      } else if (cleanBase64) {
         parts.push({
           inlineData: {
             mimeType: effectiveMime,
@@ -4041,7 +4124,7 @@ Generate all 50 questions step-by-step from Item 1 to Item 50. Kembalikan JSON b
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       return res.json({ success: true, result: parsed });
     } else {
       const targetCount = Number(targetQuestionCount) || (examType === 'ASTS' ? 10 : 25);
@@ -4145,7 +4228,7 @@ Kembalikan JSON berstruktur lengkap.`;
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       // Merge with deterministic parse fallback so neither PG nor Essay nor Keys can be dropped
       const aiMcq = Array.isArray(parsed?.mcqQuestions) ? parsed.mcqQuestions : [];
       const aiEssay = Array.isArray(parsed?.essayRubrik) ? parsed.essayRubrik : [];
@@ -4363,18 +4446,19 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     const currentSubject = (mataPelajaran || mapel || '').trim();
 
     const parts: any[] = [];
-    
-    // Process single or multiple uploaded image pages
+
+    // Process single or multiple uploaded image/PDF pages with exact MIME normalization
     const imageList: string[] = Array.isArray(imagesBase64) && imagesBase64.length > 0
       ? imagesBase64
       : imageBase64 ? [imageBase64] : [];
 
     imageList.forEach((imgData) => {
-      if (imgData) {
-        const cleanBase64 = imgData.replace(/^data:[^;]+;base64,/, '');
+      if (!imgData) return;
+      const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(imgData, 'image/jpeg');
+      if (cleanBase64) {
         parts.push({
           inlineData: {
-            mimeType: 'image/jpeg',
+            mimeType: resolvedMime,
             data: cleanBase64,
           },
         });
@@ -4384,14 +4468,16 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     // Attach reference image keys if present in rubrikOrKeys
     if (Array.isArray(rubrikOrKeys)) {
       rubrikOrKeys.forEach((item: any) => {
-        if (item.kunciGambarUrl && typeof item.kunciGambarUrl === 'string' && item.kunciGambarUrl.startsWith('data:image')) {
-          const cleanRefBase64 = item.kunciGambarUrl.replace(/^data:[^;]+;base64,/, '');
-          parts.push({
-            inlineData: {
-              mimeType: 'image/jpeg',
-              data: cleanRefBase64,
-            },
-          });
+        if (item?.kunciGambarUrl && typeof item.kunciGambarUrl === 'string' && item.kunciGambarUrl.startsWith('data:')) {
+          const { mimeType: refMime, data: cleanRefBase64 } = extractMimeAndBase64(item.kunciGambarUrl, 'image/jpeg');
+          if (cleanRefBase64) {
+            parts.push({
+              inlineData: {
+                mimeType: refMime,
+                data: cleanRefBase64,
+              },
+            });
+          }
         }
       });
     }
@@ -4453,8 +4539,10 @@ Kembalikan dalam format JSON.`;
       parts.push({ text: prompt });
 
       const { response } = await generateContentWithFallback({
+        preferredModel: 'gemini-4-hydrogen',
         contents: { parts },
         config: {
+          systemInstruction: 'Anda adalah korektor AI Vision presisi tinggi. Baca setiap lembar foto dari halaman 1 hingga akhir, transkripsikan tulisan tangan siswa apa adanya secara verbatim, dan pastikan jumlah serta nomor itemScores sesuai rubrik.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -4485,8 +4573,17 @@ Kembalikan dalam format JSON.`;
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
-      const rawScore = parsed.nilaiMurni || parsed.nilaiAkhir || 0;
+      const parsed = safeParseGeminiJson<any>(response.text, {});
+      // Reconcile raw score accurately from itemScores if rubrikOrKeys totals are available
+      let computedRawFromItems: number | null = null;
+      if (Array.isArray(parsed.itemScores) && parsed.itemScores.length > 0 && Array.isArray(rubrikOrKeys) && rubrikOrKeys.length > 0) {
+        const totalMax = rubrikOrKeys.reduce((acc: number, r: any) => acc + (Number(r.skorMaks) || 0), 0);
+        const totalGot = parsed.itemScores.reduce((acc: number, it: any) => acc + Math.max(0, Number(it.skor) || 0), 0);
+        if (totalMax > 0) {
+          computedRawFromItems = Math.min(100, Math.round((totalGot / totalMax) * 100));
+        }
+      }
+      const rawScore = computedRawFromItems ?? Number(parsed.nilaiMurni ?? parsed.nilaiAkhir ?? 0);
       const isAiDetected = parsed.aiDetected || false;
       const aiProb = parsed.aiProbability || 0;
       const appliedPenaltyPercent = (enableAiDetection && isAiDetected) ? Number(aiPenaltyPercent) : 0;
@@ -4546,8 +4643,10 @@ Kembalikan dalam JSON.`;
       parts.push({ text: prompt });
 
       const { response } = await generateContentWithFallback({
+        preferredModel: 'gemini-4-hydrogen',
         contents: { parts },
         config: {
+          systemInstruction: 'Baca pilihan jawaban siswa secara verbatim tanpa mengubah atau mencocokkan ke kunci secara paksa.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -4576,7 +4675,7 @@ Kembalikan dalam JSON.`;
         },
       });
 
-      const parsed = JSON.parse(response.text?.trim() || '{}');
+      const parsed = safeParseGeminiJson<any>(response.text, {});
       const totalItems = Array.isArray(rubrikOrKeys) && rubrikOrKeys.length > 0
         ? rubrikOrKeys.length
         : Array.isArray(parsed.studentAnswers)
@@ -4635,7 +4734,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
     }
 
     const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 40)));
-    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+    const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(imageBase64, mimeType);
 
     const jawabanProperties: Record<string, any> = {};
     for (let i = 1; i <= activeCount; i++) {
@@ -4643,7 +4742,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
     }
 
     const systemInstruction =
-      'Anda adalah mesin pembaca OMR (Optical Mark Recognition) berpresisi tinggi untuk Lembar Jawaban Komputer (LJK) ASAS. Baca kolom jawaban secara vertikal per blok (1-10, 11-20, 21-30, 31-40, 41-50) dengan sangat teliti agar tidak terjadi pergeseran nomor baris. Abaikan bagian MATA PELAJARAN sepenuhnya. Masukkan nomor soal ke dalam array `nomor_meragukan` jika ada bekas hapusan tebal, arsiran sangat tipis, atau jawaban ganda.';
+      'Anda adalah mesin pembaca OMR (Optical Mark Recognition) berpresisi tinggi untuk Lembar Jawaban Komputer (LJK). Baca kolom jawaban secara vertikal per blok (1-10, 11-20, 21-30, 31-40, 41-50) dengan sangat teliti agar tidak terjadi pergeseran nomor baris. Abaikan bagian MATA PELAJARAN sepenuhnya. Masukkan nomor soal ke dalam array `nomor_meragukan` jika ada bekas hapusan tebal, arsiran sangat tipis, atau jawaban ganda.';
 
     const prompt = `Pindai dan ekstrak seluruh isi Lembar Jawaban Komputer (LJK) pilihan ganda pada foto ini dengan ketelitian tinggi:
 
@@ -4677,12 +4776,12 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
    - Jumlah soal sesi aktif saat ini adalah ${activeCount} soal: kembalikan tepat nomor "1" s.d. "${activeCount}" pada objek "jawaban"${activeCount <= 40 ? ' (abaikan nomor 41-50)' : ''}.`;
 
     const { response, usedModel } = await generateContentWithFallback({
-      preferredModel: 'gemini-2.5-flash',
+      preferredModel: 'gemini-4-hydrogen',
       contents: {
         parts: [
           {
             inlineData: {
-              mimeType: mimeType || 'image/jpeg',
+              mimeType: resolvedMime,
               data: cleanBase64,
             },
           },
@@ -4691,7 +4790,6 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
       },
       config: {
         systemInstruction,
-        temperature: 0,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -4717,8 +4815,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
       },
     });
 
-    const rawText = (response.text || '{}').trim();
-    const parsed = JSON.parse(rawText);
+    const parsed = safeParseGeminiJson<any>(response.text, {});
 
     const normalizedJawaban: Record<string, 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA'> = {};
     const meragukanSet = new Set<number>(
@@ -4800,7 +4897,7 @@ Kembalikan dalam JSON terstruktur.`;
 
     const { response } = await generateContentWithFallback({
       contents: { parts: [{ text: prompt }] },
-      preferredModel: 'gemini-2.5-flash',
+      preferredModel: 'gemini-4-hydrogen',
       config: {
         responseMimeType: 'application/json',
         responseSchema: {
@@ -4842,7 +4939,7 @@ Kembalikan dalam JSON terstruktur.`;
       },
     });
 
-    const parsed = JSON.parse(response.text?.trim() || '{}');
+    const parsed = safeParseGeminiJson<any>(response.text, {});
     return res.json({ success: true, result: parsed });
   } catch (err: any) {
     console.error('Gemini synthesize feedback error:', err);
@@ -4850,91 +4947,6 @@ Kembalikan dalam JSON terstruktur.`;
       success: false,
       message: 'Gagal menyintesis masukan dengan AI: ' + (err.message || 'Error koneksi'),
     });
-  }
-});
-
-// 9. Gemini AI Auto-Generate Penjelasan Jawaban (CBT & LitNum)
-app.post('/api/gemini/generate-explanation', async (req: Request, res: Response) => {
-  try {
-    const {
-      soal = '',
-      modelSoal = 'PG',
-      pilihan = {},
-      kunci = '',
-      kunciMulti = [],
-      matrixRows = [],
-      matchingPairs = [],
-      shortAnswerKey = '',
-      stimulusText = '',
-      subjectName = 'Umum',
-      domainLitNum,
-    } = req.body || {};
-
-    let formattedOptions = '';
-    if (modelSoal === 'PG' || modelSoal === 'PG_KOMPLEKS' || modelSoal === 'BS') {
-      formattedOptions = Object.entries(pilihan || {})
-        .filter(([k, v]) => Boolean(v))
-        .map(([k, v]) => `${k}. ${v}`)
-        .join('\n');
-    } else if (modelSoal === 'MATRIX_TF') {
-      formattedOptions = (matrixRows || [])
-        .map((r: any, idx: number) => `Pernyataan ${idx + 1}: "${r.pernyataan || r.statement}" -> Kunci: ${r.kunci || r.correctChoice}`)
-        .join('\n');
-    } else if (modelSoal === 'MENJODOHKAN') {
-      formattedOptions = (matchingPairs || [])
-        .map((p: any, idx: number) => `Pasangan ${idx + 1}: "${p.premis || p.premise}" <-> "${p.jawaban || p.response}"`)
-        .join('\n');
-    } else if (modelSoal === 'ISIAN_SINGKAT') {
-      formattedOptions = `Kunci Isian Singkat: "${shortAnswerKey || kunci}"`;
-    }
-
-    const effectiveKey =
-      modelSoal === 'PG_KOMPLEKS' && Array.isArray(kunciMulti) && kunciMulti.length > 0
-        ? kunciMulti.join(', ')
-        : kunci || shortAnswerKey || '-';
-
-    const prompt = `Anda adalah Guru Penguji Senior & Pakar Penilaian Asesmen SMAN 3 Tumijajar berbasis Kurikulum Merdeka dan Pembelajaran Mendalam (Deep Learning).
-Tugas Anda adalah menyusun "Penjelasan & Pembahasan Jawaban" yang sangat akurat, mendalam, bernalar kritis, dan selaras penuh dengan stimulus serta butir soal berikut:
-
-MATA PELAJARAN / DOMAIN: ${subjectName}${domainLitNum ? ` (${domainLitNum.toUpperCase()})` : ''}
-MODEL SOAL: ${modelSoal}
-${stimulusText ? `WACANA / STIMULUS BACAAN:\n${stimulusText}\n` : ''}
-BUTIR SOAL:
-${soal}
-
-OPSI JAWABAN / ELEMEN:
-${formattedOptions}
-
-KUNCI JAWABAN RESMI:
-${effectiveKey}
-
-PETUNJUK PENYUSUNAN PEMBAHASAN:
-1. Jelaskan konsep dasar/inti materi dan analisis stimulus yang mendasari soal.
-2. Jelaskan secara lugas dan argumentatif mengapa kunci jawaban (${effectiveKey}) adalah jawaban yang benar.
-3. Untuk soal pilihan ganda, jelaskan secara ringkas mengapa pilihan pengecoh lainnya kurang tepat atau salah.
-4. Gunakan Bahasa Indonesia akademis, komunikatif, runtut, dan mudah dipahami siswa SMA.
-5. Jangan gunakan format JSON, langsung berikan teks pembahasan utuh siap pakai.`;
-
-    let explanationText = '';
-    if (geminiApiKey) {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: prompt,
-      });
-      explanationText = response.text?.trim() || '';
-    }
-
-    if (!explanationText) {
-      // High-quality contextual fallback
-      explanationText = `Kunci jawaban yang tepat adalah ${effectiveKey}. Berdasarkan analisis materi ${subjectName}, butir soal ini menguji pemahaman konseptual dan penalaran mendalam terkait stimulus yang disajikan. Jawaban ${effectiveKey} selaras dengan fakta dan prinsip pembelajaran yang diujikan, sedangkan opsi alternatif lainnya belum memenuhi kriteria ketepatan konsep yang dipersyaratkan.`;
-    }
-
-    return res.json({ success: true, explanation: explanationText });
-  } catch (err: any) {
-    console.error('Gemini generate explanation error:', err);
-    // Intelligent fallback so UI never blocks
-    const fallbackText = `Berdasarkan analisis butir soal, kunci jawaban yang tepat adalah ${req.body?.kunci || 'pilihan yang ditetapkan'}. Pembahasan menekankan pada pemahaman konsep dan telaah kritis terhadap stimulus bacaan yang disajikan.`;
-    return res.json({ success: true, explanation: fallbackText });
   }
 });
 

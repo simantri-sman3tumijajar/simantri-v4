@@ -99,7 +99,7 @@ export const AdminDeveloperHub: React.FC = () => {
   const [editInstruction, setEditInstruction] = useState<string>(
     selectedPrompt?.systemInstruction || ''
   );
-  const [editModel, setEditModel] = useState<string>(selectedPrompt?.model || 'gemini-2.5-flash');
+  const [editModel, setEditModel] = useState<string>(selectedPrompt?.model || 'gemini-4-hydrogen');
   const [editTemp, setEditTemp] = useState<number>(selectedPrompt?.temperature ?? 0.2);
   const [editTopP, setEditTopP] = useState<number>(selectedPrompt?.topP ?? 0.95);
   const [copied, setCopied] = useState<boolean>(false);
@@ -108,7 +108,7 @@ export const AdminDeveloperHub: React.FC = () => {
   const [isAddPromptModalOpen, setIsAddPromptModalOpen] = useState<boolean>(false);
   const [newPromptName, setNewPromptName] = useState<string>('');
   const [newPromptCategory, setNewPromptCategory] = useState<string>('peserta_didik');
-  const [newPromptModel, setNewPromptModel] = useState<string>('gemini-2.5-flash');
+  const [newPromptModel, setNewPromptModel] = useState<string>('gemini-4-hydrogen');
   const [newPromptInstruction, setNewPromptInstruction] = useState<string>('');
 
   // Sync edit state when selected prompt changes
@@ -510,9 +510,8 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                     onChange={(e) => setEditModel(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                   >
-                    <option value="gemini-2.5-flash">Gemini 2.5 Flash (Sangat Cepat)</option>
-                    <option value="gemini-2.5-pro">Gemini 2.5 Pro (Penalaran Tinggi)</option>
-                    <option value="gemini-1.5-flash">Gemini 1.5 Flash (Legacy)</option>
+                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cepat &amp; Presisi)</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ringan &amp; Hemat)</option>
                   </select>
                 </div>
 
@@ -1269,9 +1268,8 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                       onChange={(e) => setNewPromptModel(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
-                      <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                      <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
-                      <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                      <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cepat &amp; Presisi)</option>
+                      <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ringan &amp; Hemat)</option>
                     </select>
                   </div>
                 </div>

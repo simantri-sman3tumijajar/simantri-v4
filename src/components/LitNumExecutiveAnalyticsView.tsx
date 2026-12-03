@@ -49,12 +49,14 @@ import {
   exportExecutiveLitNumPdfReport,
   exportExecutiveLitNumExcelReport,
   LitNumCategory,
+  LitNumDomainFilter,
 } from '../utils/litnumExecutiveEngine';
 import { TablePagination } from './TablePagination';
 
 export const LitNumExecutiveAnalyticsView: React.FC = () => {
-  const { state, currentUser, showToast } = useApp();
+  const { state, showToast } = useApp();
 
+  const [activeDomain, setActiveDomain] = useState<LitNumDomainFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTingkat, setSelectedTingkat] = useState<string>('ALL');
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
@@ -86,9 +88,12 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     );
   }, [state?.litnumRecords, state?.assessments, state?.students, kktpThreshold]);
 
-  // Apply filters
+  // Apply filters (including active domain separation)
   const filteredProfiles = useMemo(() => {
     return rawProfiles.filter((p) => {
+      if (activeDomain === 'literasi' && p.literasiScore === null) return false;
+      if (activeDomain === 'numerasi' && p.numerasiScore === null) return false;
+
       // Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -113,20 +118,33 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         if (p.primarySource !== selectedSource) return false;
       }
 
-      // Capaian Filter
+      // Capaian Filter (domain-aware)
       if (selectedCapaian !== 'ALL') {
+        const domainScore =
+          activeDomain === 'literasi'
+            ? p.literasiScore
+            : activeDomain === 'numerasi'
+            ? p.numerasiScore
+            : p.combinedAverage;
+        const domainCap =
+          activeDomain === 'literasi'
+            ? p.capaianLiterasi
+            : activeDomain === 'numerasi'
+            ? p.capaianNumerasi
+            : p.overallCapaian;
+
         if (selectedCapaian === 'TUNTAS') {
-          if (!p.isTuntas) return false;
+          if (domainScore === null || domainScore < kktpThreshold) return false;
         } else if (selectedCapaian === 'BELUM_TUNTAS') {
-          if (p.isTuntas || p.combinedAverage === null) return false;
+          if (domainScore === null || domainScore >= kktpThreshold) return false;
         } else {
-          if (p.overallCapaian !== selectedCapaian) return false;
+          if (domainCap !== selectedCapaian) return false;
         }
       }
 
       return true;
     });
-  }, [rawProfiles, searchQuery, selectedTingkat, selectedClass, selectedSource, selectedCapaian]);
+  }, [rawProfiles, activeDomain, searchQuery, selectedTingkat, selectedClass, selectedSource, selectedCapaian, kktpThreshold]);
 
   // Sort profiles
   const sortedProfiles = useMemo(() => {
@@ -247,15 +265,54 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     };
   }, [filteredProfiles, rawProfiles.length, initialStats, kktpThreshold]);
 
-  // Chart 1: Donut Chart Data for 4 Kemendikbudristek Spectrum
+  // Chart 1: Donut Chart Data for active domain (Literasi, Numerasi, or Gabungan)
+  const domainCounts = useMemo(() => {
+    if (activeDomain === 'literasi') {
+      const { mahir, cakap, dasar, intervensi } = activeStats.literasiCategories;
+      const tot = mahir + cakap + dasar + intervensi;
+      const pct = (n: number) => (tot > 0 ? Math.round((n / tot) * 100) : 0);
+      return {
+        testedCount: tot,
+        mahirCount: mahir,
+        mahirPercent: pct(mahir),
+        cakapCount: cakap,
+        cakapPercent: pct(cakap),
+        dasarCount: dasar,
+        dasarPercent: pct(dasar),
+        intervensiCount: intervensi,
+        intervensiPercent: pct(intervensi),
+      };
+    }
+    if (activeDomain === 'numerasi') {
+      const { mahir, cakap, dasar, intervensi } = activeStats.numerasiCategories;
+      const tot = mahir + cakap + dasar + intervensi;
+      const pct = (n: number) => (tot > 0 ? Math.round((n / tot) * 100) : 0);
+      return {
+        testedCount: tot,
+        mahirCount: mahir,
+        mahirPercent: pct(mahir),
+        cakapCount: cakap,
+        cakapPercent: pct(cakap),
+        dasarCount: dasar,
+        dasarPercent: pct(dasar),
+        intervensiCount: intervensi,
+        intervensiPercent: pct(intervensi),
+      };
+    }
+    return {
+      testedCount: activeStats.totalTestedStudents,
+      ...activeStats.categoryDistribution,
+    };
+  }, [activeDomain, activeStats]);
+
   const pieSpectrumData = useMemo(() => {
     return [
-      { name: 'Mahir (85-100)', value: activeStats.categoryDistribution.mahirCount, color: '#4f46e5' }, // Indigo-600
-      { name: 'Cakap (70-84)', value: activeStats.categoryDistribution.cakapCount, color: '#0ea5e9' }, // Sky-500
-      { name: 'Dasar (40-69)', value: activeStats.categoryDistribution.dasarCount, color: '#f59e0b' }, // Amber-500
-      { name: 'Perlu Intervensi (<40)', value: activeStats.categoryDistribution.intervensiCount, color: '#ef4444' }, // Rose-500
+      { name: 'Mahir (85-100)', value: domainCounts.mahirCount, color: '#4f46e5' },
+      { name: 'Cakap (70-84)', value: domainCounts.cakapCount, color: '#0ea5e9' },
+      { name: 'Dasar (40-69)', value: domainCounts.dasarCount, color: '#f59e0b' },
+      { name: 'Perlu Intervensi (<40)', value: domainCounts.intervensiCount, color: '#ef4444' },
     ].filter((item) => item.value > 0);
-  }, [activeStats]);
+  }, [domainCounts]);
 
   // Chart 2: Per-Class Bar Chart Data
   const barClassData = useMemo(() => {
@@ -297,27 +354,43 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     setCurrentPage(1);
   };
 
-  // Export handlers
-  const handleExportPDF = async () => {
-    showToast('Menyiapkan Laporan PDF', 'Mengolah berkas PDF F4 resmi untuk pelaporan Kepala Sekolah...', 'info');
+  // Export handlers (supporting separated Literasi, Numerasi, or Gabungan)
+  const handleExportPDF = async (domain: LitNumDomainFilter = activeDomain) => {
+    const label = domain === 'literasi' ? 'Literasi' : domain === 'numerasi' ? 'Numerasi' : 'Literasi & Numerasi';
+    showToast(`Menyiapkan PDF ${label}`, 'Mengolah laporan PDF ukuran F4...', 'info');
     try {
       const filterDesc = selectedClass !== 'ALL'
         ? `Kelas ${selectedClass}`
         : selectedTingkat !== 'ALL'
         ? `Tingkat ${selectedTingkat}`
-        : 'Seluruh Rombel Sekolah';
-      await exportExecutiveLitNumPdfReport(filteredProfiles, activeStats, state?.schoolInfo, filterDesc);
-      showToast('Laporan PDF Siap', 'Berkas PDF F4 Laporan LitNum resmi berhasil diunduh.', 'success');
+        : 'Seluruh Kelas';
+      const baseList = domain === activeDomain ? filteredProfiles : rawProfiles.filter((p) => {
+        if (selectedTingkat !== 'ALL' && p.tingkat !== selectedTingkat) return false;
+        if (selectedClass !== 'ALL' && p.kelas !== selectedClass) return false;
+        if (domain === 'literasi') return p.literasiScore !== null;
+        if (domain === 'numerasi') return p.numerasiScore !== null;
+        return true;
+      });
+      await exportExecutiveLitNumPdfReport(baseList, initialStats, state?.schoolInfo, filterDesc, domain);
+      showToast(`PDF ${label} Siap`, `Laporan ${label} berhasil diunduh.`, 'success');
     } catch (err) {
       console.error('PDF Export Error:', err);
       showToast('Gagal Mengunduh PDF', 'Terjadi kesalahan saat memproses laporan PDF.', 'error');
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = (domain: LitNumDomainFilter = activeDomain) => {
+    const label = domain === 'literasi' ? 'Literasi' : domain === 'numerasi' ? 'Numerasi' : 'Literasi & Numerasi';
     try {
-      exportExecutiveLitNumExcelReport(filteredProfiles, activeStats, state?.schoolInfo);
-      showToast('Ekspor Excel Berhasil', 'Berkas Excel 3 Sheet (Siswa, Statistik, & Rombel) berhasil diunduh.', 'success');
+      const baseList = domain === activeDomain ? filteredProfiles : rawProfiles.filter((p) => {
+        if (selectedTingkat !== 'ALL' && p.tingkat !== selectedTingkat) return false;
+        if (selectedClass !== 'ALL' && p.kelas !== selectedClass) return false;
+        if (domain === 'literasi') return p.literasiScore !== null;
+        if (domain === 'numerasi') return p.numerasiScore !== null;
+        return true;
+      });
+      exportExecutiveLitNumExcelReport(baseList, initialStats, state?.schoolInfo, domain);
+      showToast(`Excel ${label} Berhasil`, `File Excel laporan ${label} berhasil diunduh.`, 'success');
     } catch (err) {
       console.error('Excel Export Error:', err);
       showToast('Gagal Mengunduh Excel', 'Terjadi kesalahan saat membuat file spreadsheet.', 'error');
@@ -344,16 +417,16 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     switch (source) {
       case 'multi_source_synced':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200" title="Sinkronisasi ganda: Hasil gabungan CBT SiMantri dan Upload Excel">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200" title="Data dari CBT SiMantri dan Upload Excel">
             <Sparkles className="w-2.5 h-2.5 text-purple-600" />
-            <span>Dual Sync</span>
+            <span>CBT &amp; Excel</span>
           </span>
         );
       case 'google_form_excel':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200" title="Sumber dari unggahan file Excel Google Form">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200" title="Sumber dari unggahan file Excel">
             <Layers className="w-2.5 h-2.5 text-amber-600" />
-            <span>Excel Form</span>
+            <span>Upload Excel</span>
           </span>
         );
       default:
@@ -368,146 +441,267 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* 1. EXECUTIVE HEADER BANNER */}
+      {/* 1. HEADER BANNER & SEPARATED EXPORT CONTROLS */}
       <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-xl relative overflow-hidden border border-indigo-800/50">
         <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
           <Award className="w-64 h-64 text-indigo-300" />
         </div>
 
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-3xl">
+        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-slate-950 uppercase tracking-wide flex items-center gap-1.5 shadow-xs">
                 <Award className="w-3.5 h-3.5 text-slate-950" />
-                <span>Pusat Kendali Analitik LitNum Eksekutif</span>
+                <span>Analisis Literasi &amp; Numerasi</span>
               </span>
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-indigo-200 border border-white/20">
                 {state?.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'}
               </span>
               <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-500 text-white flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>Sinkronisasi Ganda Aktif</span>
+                <span>CBT &amp; Excel Terhubung</span>
               </span>
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Dashboard Analisis Literasi &amp; Numerasi
+              {activeDomain === 'literasi'
+                ? 'Laporan Khusus Literasi Siswa'
+                : activeDomain === 'numerasi'
+                ? 'Laporan Khusus Numerasi Siswa'
+                : 'Laporan Analisis Literasi & Numerasi'}
             </h2>
 
             <p className="text-xs sm:text-sm text-indigo-200/90 leading-relaxed font-medium">
-              Sistem analitik terpadu untuk memantau sebaran capaian spektrum siswa (Mahir, Cakap, Dasar, Intervensi),
-              menggabungkan data real-time CBT SiMantri dengan impor multi-file spreadsheet tanpa duplikasi, serta
-              menghasilkan laporan pertanggungjawaban resmi F4 kepada Kepala Sekolah.
+              Pantau dan unduh laporan hasil Literasi dan Numerasi secara terpisah atau gabungan. Data otomatis tergabung dari CBT SiMantri dan file Excel.
             </p>
           </div>
 
-          {/* Action Buttons: Export PDF & Excel */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleExportPDF}
-              className="px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-500/25 flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Cetak Laporan PDF Resmi (F4)</span>
-            </button>
+          {/* Separated Export Actions: PDF & Excel per Domain */}
+          <div className="flex flex-col gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-indigo-200 mr-1 flex items-center gap-1">
+                <Printer className="w-3.5 h-3.5" /> PDF Resmi:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleExportPDF('literasi')}
+                className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              >
+                PDF Literasi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportPDF('numerasi')}
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              >
+                PDF Numerasi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportPDF('all')}
+                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer whitespace-nowrap"
+              >
+                PDF Gabungan
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-emerald-600/25 flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Unduh Format Excel (.xlsx)</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-emerald-200 mr-1 flex items-center gap-1">
+                <Download className="w-3.5 h-3.5" /> File Excel:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleExportExcel('literasi')}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              >
+                Excel Literasi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportExcel('numerasi')}
+                className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              >
+                Excel Numerasi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportExcel('all')}
+                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer whitespace-nowrap"
+              >
+                Excel Gabungan
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 2. STATISTIC SUMMARY CARDS (EXECUTIVE OVERVIEW) */}
+      {/* 1B. DOMAIN SEPARATION SWITCHER (GABUNGAN vs LITERASI vs NUMERASI) */}
+      <div className="p-2 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center gap-2">
+        <span className="text-xs font-extrabold text-slate-500 px-2">Tampilkan Data:</span>
+        <button
+          type="button"
+          onClick={() => { setActiveDomain('all'); setCurrentPage(1); }}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+            activeDomain === 'all'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Semua (Gabungan)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setActiveDomain('literasi'); setCurrentPage(1); }}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+            activeDomain === 'literasi'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Khusus Literasi</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setActiveDomain('numerasi'); setCurrentPage(1); }}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+            activeDomain === 'numerasi'
+              ? 'bg-teal-600 text-white shadow-sm'
+              : 'bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200'
+          }`}
+        >
+          <Calculator className="w-3.5 h-3.5" />
+          <span>Khusus Numerasi</span>
+        </button>
+      </div>
+
+      {/* 2. STATISTIC SUMMARY CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Peserta & Partisipasi */}
+        {/* Card 1: Total Peserta */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-50 rounded-full blur-2xl group-hover:bg-indigo-100 transition-all pointer-events-none" />
           <div className="flex items-start justify-between">
             <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">Total Peserta Terdata</span>
-              <h3 className="text-3xl font-black text-slate-900 mt-1 font-mono">{activeStats.totalTestedStudents}</h3>
-              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">dari {activeStats.totalRegisteredStudents} siswa terdaftar</span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
+                {activeDomain === 'literasi'
+                  ? 'Peserta Literasi'
+                  : activeDomain === 'numerasi'
+                  ? 'Peserta Numerasi'
+                  : 'Total Peserta Terdata'}
+              </span>
+              <h3 className="text-3xl font-black text-slate-900 mt-1 font-mono">{domainCounts.testedCount}</h3>
+              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">dari {rawProfiles.length} siswa terdaftar</span>
             </div>
             <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs">
               <Users className="w-6 h-6" />
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Tingkat Partisipasi:</span>
+            <span className="text-slate-600 font-medium">Partisipasi:</span>
             <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
-              {activeStats.participationRate}%
+              {rawProfiles.length > 0 ? Math.round((domainCounts.testedCount / rawProfiles.length) * 100) : 0}%
             </span>
           </div>
         </div>
 
-        {/* Card 2: Rata-Rata Skor Literasi */}
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-sky-50 rounded-full blur-2xl group-hover:bg-sky-100 transition-all pointer-events-none" />
-          <div className="flex items-start justify-between">
-            <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-sky-700 block">Rerata Skor Literasi</span>
-              <h3 className="text-3xl font-black text-sky-900 mt-1 font-mono">{activeStats.avgLiterasiScore}</h3>
-              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                Predikat: <strong>{activeStats.avgLiterasiScore >= 70 ? 'Cakap / Mahir' : 'Dasar'}</strong>
+        {/* Card 2: Literasi (shown in all or literasi mode) */}
+        {activeDomain !== 'numerasi' && (
+          <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-sky-700 block">Rata-rata Literasi</span>
+                <h3 className="text-3xl font-black text-sky-900 mt-1 font-mono">{activeStats.avgLiterasiScore}</h3>
+                <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                  Kategori: <strong>{activeStats.avgLiterasiScore >= 85 ? 'Mahir' : activeStats.avgLiterasiScore >= 70 ? 'Cakap' : 'Dasar'}</strong>
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs">
+                <BookOpen className="w-6 h-6" />
+              </div>
+            </div>
+            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
+              <span className="font-mono font-black text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
+                {activeStats.literasiCategories.mahir + activeStats.literasiCategories.cakap} Siswa
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs">
-              <BookOpen className="w-6 h-6" />
-            </div>
           </div>
-          <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
-            <span className="font-mono font-black text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
-              {activeStats.literasiCategories.mahir + activeStats.literasiCategories.cakap} Siswa
-            </span>
-          </div>
-        </div>
+        )}
 
-        {/* Card 3: Rata-Rata Skor Numerasi */}
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-teal-50 rounded-full blur-2xl group-hover:bg-teal-100 transition-all pointer-events-none" />
-          <div className="flex items-start justify-between">
-            <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 block">Rerata Skor Numerasi</span>
-              <h3 className="text-3xl font-black text-teal-900 mt-1 font-mono">{activeStats.avgNumerasiScore}</h3>
-              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                Predikat: <strong>{activeStats.avgNumerasiScore >= 70 ? 'Cakap / Mahir' : 'Dasar'}</strong>
+        {/* Card 3: Numerasi (shown in all or numerasi mode) */}
+        {activeDomain !== 'literasi' && (
+          <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 block">Rata-rata Numerasi</span>
+                <h3 className="text-3xl font-black text-teal-900 mt-1 font-mono">{activeStats.avgNumerasiScore}</h3>
+                <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                  Kategori: <strong>{activeStats.avgNumerasiScore >= 85 ? 'Mahir' : activeStats.avgNumerasiScore >= 70 ? 'Cakap' : 'Dasar'}</strong>
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 shadow-2xs">
+                <Calculator className="w-6 h-6" />
+              </div>
+            </div>
+            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
+              <span className="font-mono font-black text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+                {activeStats.numerasiCategories.mahir + activeStats.numerasiCategories.cakap} Siswa
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 shadow-2xs">
-              <Calculator className="w-6 h-6" />
+          </div>
+        )}
+
+        {/* Single-domain extra card: Mahir + Cakap % when focused on one domain */}
+        {activeDomain !== 'all' && (
+          <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-indigo-700 block">Mencapai Kompetensi (&ge;70)</span>
+                <h3 className="text-3xl font-black text-indigo-900 mt-1 font-mono">
+                  {domainCounts.mahirPercent + domainCounts.cakapPercent}%
+                </h3>
+                <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                  {domainCounts.mahirCount + domainCounts.cakapCount} siswa (Mahir + Cakap)
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs">
+                <Award className="w-6 h-6" />
+              </div>
+            </div>
+            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">Perlu Pendampingan (&lt;70):</span>
+              <span className="font-mono font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                {domainCounts.dasarCount + domainCounts.intervensiCount} Siswa
+              </span>
             </div>
           </div>
-          <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
-            <span className="font-mono font-black text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-              {activeStats.numerasiCategories.mahir + activeStats.numerasiCategories.cakap} Siswa
-            </span>
-          </div>
-        </div>
+        )}
 
         {/* Card 4: Persentase Ketuntasan KKTP */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-50 rounded-full blur-2xl group-hover:bg-emerald-100 transition-all pointer-events-none" />
           <div className="flex items-start justify-between">
             <div>
               <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">Ketuntasan (KKTP {kktpThreshold})</span>
-              <h3 className="text-3xl font-black text-emerald-700 mt-1 font-mono">{activeStats.passingRate}%</h3>
-              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">Rata-rata Gabungan: {activeStats.overallAverageScore}</span>
+              <h3 className="text-3xl font-black text-emerald-700 mt-1 font-mono">
+                {activeDomain === 'literasi'
+                  ? (filteredProfiles.length > 0 ? Math.round((filteredProfiles.filter((p) => (p.literasiScore ?? 0) >= kktpThreshold).length / filteredProfiles.length) * 100) : 0)
+                  : activeDomain === 'numerasi'
+                  ? (filteredProfiles.length > 0 ? Math.round((filteredProfiles.filter((p) => (p.numerasiScore ?? 0) >= kktpThreshold).length / filteredProfiles.length) * 100) : 0)
+                  : activeStats.passingRate}%
+              </h3>
+              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                {activeDomain === 'all'
+                  ? `Rata-rata Gabungan: ${activeStats.overallAverageScore}`
+                  : `Nilai Minimum: ${kktpThreshold}`}
+              </span>
             </div>
             <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 shadow-2xs">
               <TrendingUp className="w-6 h-6" />
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Ambang Batas KKTP:</span>
+            <span className="text-slate-600 font-medium">Batas Nilai KKTP:</span>
             <div className="flex items-center gap-1 font-mono font-bold text-slate-800">
               <input
                 type="number"
@@ -524,50 +718,54 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. DUAL SOURCE RECONCILIATION BADGE BANNER */}
+      {/* 3. SOURCE SUMMARY BANNER */}
       <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/80 border border-indigo-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0 shadow-xs">
             <Database className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="font-extrabold text-slate-900">Rekonsiliasi Sumber Data Terpadu (Anti-Duplikasi)</h4>
+            <h4 className="font-extrabold text-slate-900">Penggabungan Data Otomatis (CBT &amp; Excel)</h4>
             <p className="text-[11.5px] text-slate-600 leading-snug">
-              Seluruh data diintegrasikan otomatis berdasarkan NISN, NIS, dan nama resmi siswa:
+              Data siswa digabungkan otomatis tanpa duplikasi:
               {' '}<strong>{activeStats.sourceMetrics.cbtOnlyCount}</strong> dari CBT SiMantri,
-              {' '}<strong>{activeStats.sourceMetrics.excelOnlyCount}</strong> dari G-Form Excel,
-              {' '}dan <strong>{activeStats.sourceMetrics.dualSyncedCount}</strong> tersinkronisasi multi-sumber.
+              {' '}<strong>{activeStats.sourceMetrics.excelOnlyCount}</strong> dari Excel,
+              {' '}dan <strong>{activeStats.sourceMetrics.dualSyncedCount}</strong> memiliki keduanya.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white text-indigo-900 border border-indigo-200 shadow-2xs">
-            {filteredProfiles.length} Siswa Terfilter
+            {filteredProfiles.length} Siswa Ditampilkan
           </span>
         </div>
       </div>
 
-      {/* 4. INTERACTIVE VISUALIZATION SECTION (BAR CHART & PIE / DONUT CHART) */}
+      {/* 4. INTERACTIVE VISUALIZATION SECTION */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Bar Chart (Per Class Comparison or Spectrum Comparison) - 2 Cols */}
+        {/* Left: Bar Chart */}
         <div className="lg:col-span-2 p-5 sm:p-6 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4 text-indigo-600" />
-                  <span>Komparasi Nilai Literasi vs Numerasi per Rombel</span>
-                </h3>
-              </div>
+              <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-indigo-600" />
+                <span>
+                  {activeDomain === 'literasi'
+                    ? 'Rata-rata Nilai Literasi per Kelas'
+                    : activeDomain === 'numerasi'
+                    ? 'Rata-rata Nilai Numerasi per Kelas'
+                    : 'Perbandingan Nilai Literasi vs Numerasi per Kelas'}
+                </span>
+              </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Distribusi nilai rata-rata berdasarkan kelas yang aktif terfilter.
+                Nilai rata-rata kelas berdasarkan data yang sedang dipilih.
               </p>
             </div>
 
             <div className="flex items-center gap-1.5 text-xs">
               <span className="px-2.5 py-1 rounded-lg font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {barClassData.length} Rombel
+                {barClassData.length} Kelas
               </span>
             </div>
           </div>
@@ -594,23 +792,33 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                     formatter={(val: any, name: any) => [`${val} Poin`, name]}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                  <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} barSize={18} />
-                  <Bar dataKey="Numerasi" fill="#0ea5e9" radius={[6, 6, 0, 0]} barSize={18} />
+                  {activeDomain !== 'numerasi' && (
+                    <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 18 : 26} />
+                  )}
+                  {activeDomain !== 'literasi' && (
+                    <Bar dataKey="Numerasi" fill="#0d9488" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 18 : 26} />
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
         </div>
 
-        {/* Right: Pie/Donut Chart for 4-Spectrum Kemendikbudristek - 1 Col */}
+        {/* Right: Pie/Donut Chart for 4-Spectrum */}
         <div className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-4 flex flex-col justify-between">
           <div className="border-b border-slate-100 pb-3">
             <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-1.5">
               <Award className="w-4 h-4 text-amber-500" />
-              <span>Proporsi Capaian Kemendikbud</span>
+              <span>
+                {activeDomain === 'literasi'
+                  ? 'Sebaran Kategori Literasi'
+                  : activeDomain === 'numerasi'
+                  ? 'Sebaran Kategori Numerasi'
+                  : 'Sebaran Kategori Gabungan'}
+              </span>
             </h3>
             <p className="text-xs text-slate-500 font-medium">
-              4 Spektrum: Mahir, Cakap, Dasar, dan Intervensi.
+              4 Kategori: Mahir, Cakap, Dasar, dan Intervensi.
             </p>
           </div>
 
@@ -648,9 +856,9 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             )}
 
             {/* Center Label for Donut */}
-            {activeStats.totalTestedStudents > 0 && (
+            {domainCounts.testedCount > 0 && (
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-2xl font-black text-slate-900 font-mono leading-none">{activeStats.totalTestedStudents}</span>
+                <span className="text-2xl font-black text-slate-900 font-mono leading-none">{domainCounts.testedCount}</span>
                 <span className="text-[10px] text-slate-500 uppercase font-bold mt-0.5">Siswa Tes</span>
               </div>
             )}
@@ -662,7 +870,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
               <div>
                 <span className="font-bold text-indigo-950 block text-[11px]">Mahir (85-100)</span>
-                <span className="text-[10.5px] font-mono font-bold text-indigo-700">{activeStats.categoryDistribution.mahirCount} ({activeStats.categoryDistribution.mahirPercent}%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-indigo-700">{domainCounts.mahirCount} ({domainCounts.mahirPercent}%)</span>
               </div>
             </div>
 
@@ -670,7 +878,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0" />
               <div>
                 <span className="font-bold text-sky-950 block text-[11px]">Cakap (70-84)</span>
-                <span className="text-[10.5px] font-mono font-bold text-sky-700">{activeStats.categoryDistribution.cakapCount} ({activeStats.categoryDistribution.cakapPercent}%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-sky-700">{domainCounts.cakapCount} ({domainCounts.cakapPercent}%)</span>
               </div>
             </div>
 
@@ -678,7 +886,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
               <div>
                 <span className="font-bold text-amber-950 block text-[11px]">Dasar (40-69)</span>
-                <span className="text-[10.5px] font-mono font-bold text-amber-700">{activeStats.categoryDistribution.dasarCount} ({activeStats.categoryDistribution.dasarPercent}%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-amber-700">{domainCounts.dasarCount} ({domainCounts.dasarPercent}%)</span>
               </div>
             </div>
 
@@ -686,7 +894,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
               <div>
                 <span className="font-bold text-rose-950 block text-[11px]">Intervensi (&lt;40)</span>
-                <span className="text-[10.5px] font-mono font-bold text-rose-700">{activeStats.categoryDistribution.intervensiCount} ({activeStats.categoryDistribution.intervensiPercent}%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-rose-700">{domainCounts.intervensiCount} ({domainCounts.intervensiPercent}%)</span>
               </div>
             </div>
           </div>
@@ -796,8 +1004,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             <option value="ALL">Semua Status Capaian</option>
             <option value="TUNTAS">Tuntas KKTP (&gt;= {kktpThreshold})</option>
             <option value="BELUM_TUNTAS">Belum Tuntas (&lt; {kktpThreshold})</option>
-            <option value="Mahir">Mahir (90-100)</option>
-            <option value="Cakap">Cakap (70-89)</option>
+            <option value="Mahir">Mahir (85-100)</option>
+            <option value="Cakap">Cakap (70-84)</option>
             <option value="Dasar">Dasar (40-69)</option>
             <option value="Perlu Intervensi Khusus">Perlu Intervensi Khusus (&lt;40)</option>
           </select>
@@ -868,33 +1076,39 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                     <ArrowUpDown className="w-3 h-3 text-slate-400" />
                   </div>
                 </th>
-                <th
-                  onClick={() => handleSort('literasi')}
-                  className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Skor Lit</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('numerasi')}
-                  className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Skor Num</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('combined')}
-                  className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Rata2</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
+                {activeDomain !== 'numerasi' && (
+                  <th
+                    onClick={() => handleSort('literasi')}
+                    className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
+                  >
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Skor Lit</span>
+                      <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                    </div>
+                  </th>
+                )}
+                {activeDomain !== 'literasi' && (
+                  <th
+                    onClick={() => handleSort('numerasi')}
+                    className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
+                  >
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Skor Num</span>
+                      <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                    </div>
+                  </th>
+                )}
+                {activeDomain === 'all' && (
+                  <th
+                    onClick={() => handleSort('combined')}
+                    className="p-3 w-24 text-center cursor-pointer hover:bg-slate-200/70 transition-colors"
+                  >
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Rata2</span>
+                      <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                    </div>
+                  </th>
+                )}
                 <th className="p-3 w-36 text-center">Status Capaian</th>
                 <th className="p-3 w-28 text-center">Ketuntasan</th>
                 <th className="p-3 w-32">Sumber Data</th>
@@ -905,12 +1119,26 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               {paginatedProfiles.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="p-8 text-center text-slate-400 font-medium">
-                    Tidak ditemukan data hasil LitNum yang sesuai kriteria pencarian dan filter aktif.
+                    Tidak ditemukan data hasil yang sesuai kriteria pencarian dan filter aktif.
                   </td>
                 </tr>
               ) : (
                 paginatedProfiles.map((p, idx) => {
                   const itemIndex = isAll ? idx + 1 : (currentPage - 1) * pageSize + idx + 1;
+                  const activeCap =
+                    activeDomain === 'literasi'
+                      ? p.capaianLiterasi
+                      : activeDomain === 'numerasi'
+                      ? p.capaianNumerasi
+                      : p.overallCapaian;
+                  const activeScore =
+                    activeDomain === 'literasi'
+                      ? p.literasiScore
+                      : activeDomain === 'numerasi'
+                      ? p.numerasiScore
+                      : p.combinedAverage;
+                  const isDomainTuntas = activeScore !== null && activeScore >= kktpThreshold;
+
                   return (
                     <tr key={p.studentId} className="hover:bg-slate-50/80 transition-colors">
                       <td className="p-3 text-center font-mono text-slate-400 font-bold">{itemIndex}</td>
@@ -923,39 +1151,45 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                         <span className="text-[10.5px] text-slate-500 font-medium">{p.jurusan}</span>
                       </td>
                       <td className="p-3 font-bold text-slate-700 font-mono">{p.kelas}</td>
+                      {activeDomain !== 'numerasi' && (
+                        <td className="p-3 text-center">
+                          {p.literasiScore !== null ? (
+                            <span className={`font-mono font-black text-sm ${p.literasiScore >= 70 ? 'text-indigo-700' : p.literasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
+                              {p.literasiScore}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 font-mono">-</span>
+                          )}
+                        </td>
+                      )}
+                      {activeDomain !== 'literasi' && (
+                        <td className="p-3 text-center">
+                          {p.numerasiScore !== null ? (
+                            <span className={`font-mono font-black text-sm ${p.numerasiScore >= 70 ? 'text-teal-700' : p.numerasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
+                              {p.numerasiScore}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 font-mono">-</span>
+                          )}
+                        </td>
+                      )}
+                      {activeDomain === 'all' && (
+                        <td className="p-3 text-center">
+                          {p.combinedAverage !== null ? (
+                            <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
+                              {p.combinedAverage}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 font-mono">-</span>
+                          )}
+                        </td>
+                      )}
                       <td className="p-3 text-center">
-                        {p.literasiScore !== null ? (
-                          <span className={`font-mono font-black text-sm ${p.literasiScore >= 70 ? 'text-indigo-700' : p.literasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
-                            {p.literasiScore}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300 font-mono">-</span>
-                        )}
+                        {renderCapaianBadge(activeCap)}
                       </td>
                       <td className="p-3 text-center">
-                        {p.numerasiScore !== null ? (
-                          <span className={`font-mono font-black text-sm ${p.numerasiScore >= 70 ? 'text-teal-700' : p.numerasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
-                            {p.numerasiScore}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300 font-mono">-</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-center">
-                        {p.combinedAverage !== null ? (
-                          <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
-                            {p.combinedAverage}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300 font-mono">-</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-center">
-                        {renderCapaianBadge(p.overallCapaian)}
-                      </td>
-                      <td className="p-3 text-center">
-                        {p.combinedAverage !== null ? (
-                          p.isTuntas ? (
+                        {activeScore !== null ? (
+                          isDomainTuntas ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                               <Check className="w-3 h-3 text-emerald-600" />
                               <span>TUNTAS</span>

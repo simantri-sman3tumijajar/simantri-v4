@@ -169,7 +169,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
               <div className="border-b-2 border-black pb-2 text-center relative">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <img
-                    src={schoolInfo.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                    src={schoolInfo.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                     alt="Logo Provinsi"
                     className="h-16 w-18 sm:w-20 object-fill shrink-0 scale-x-110"
                   />
@@ -188,7 +188,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                     </div>
                   </div>
                   <img
-                    src={schoolInfo.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                    src={schoolInfo.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                     alt="Logo Sekolah"
                     className="h-16 w-auto object-contain shrink-0"
                   />

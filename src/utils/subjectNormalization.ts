@@ -215,8 +215,24 @@ export function normalizeStateSubjects(
     };
   });
 
+  // 6. Auto-upgrade legacy Kop Surat logos in schoolInfo if still pointing to old URLs
+  let updatedSchoolInfo = state.schoolInfo;
+  if (updatedSchoolInfo && typeof updatedSchoolInfo === 'object') {
+    const legacyLogoRe = /(n1vlpFS|n1vlf2t|nl0FZGe|nl02Et1)/i;
+    const needProvUpgrade = !updatedSchoolInfo.logoProvinsiUrl || legacyLogoRe.test(updatedSchoolInfo.logoProvinsiUrl);
+    const needSekolahUpgrade = !updatedSchoolInfo.logoSekolahUrl || legacyLogoRe.test(updatedSchoolInfo.logoSekolahUrl);
+    if (needProvUpgrade || needSekolahUpgrade) {
+      updatedSchoolInfo = {
+        ...updatedSchoolInfo,
+        ...(needProvUpgrade ? { logoProvinsiUrl: 'https://iili.io/onSxUHF.png' } : {}),
+        ...(needSekolahUpgrade ? { logoSekolahUrl: 'https://iili.io/onSzezG.png' } : {}),
+      };
+    }
+  }
+
   return {
     ...state,
+    schoolInfo: updatedSchoolInfo,
     subjects: finalSubjects,
     teachers: updatedTeachers,
     assessments: updatedAssessments,

@@ -232,14 +232,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           categories: [
             {
               key: 'cat-dashboard',
-              title: 'Dashboard Utama Eksekutif',
+              title: 'Ringkasan Utama',
               icon: LayoutDashboard,
               items: [
                 {
                   id: 'supervisi-dashboard',
                   supervisiTab: 'ringkasan-eksekutif',
                   label: 'Dashboard Utama Supervisi',
-                  desc: 'Pusat komando eksekutif, KPI & ringkasan seluruh supervisi 360°',
+                  desc: 'Ringkasan pantauan belajar, nilai, & laporan sekolah',
                   icon: LayoutDashboard,
                   badge: 'Utama',
                 },
@@ -350,7 +350,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           categories: [
             {
               key: 'cat-dashboard',
-              title: 'Dasbor & Ringkasan Eksekutif',
+              title: 'Ringkasan Nilai',
               icon: LayoutDashboard,
               items: [
                 {
@@ -560,7 +560,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'manajemen-data':
         return {
           title: 'Master Data Sekolah',
-          subtitle: 'Pangkalan Data & Tata Kelola',
+          subtitle: 'Data Utama & Pengaturan',
           badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
           categories: [
             {
@@ -579,7 +579,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
             {
               key: 'cat-1',
-              title: 'Pangkalan Data Utama',
+              title: 'Data Pokok Sekolah',
               icon: FolderCog,
               items: [
                 {
@@ -1153,8 +1153,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white p-1 border border-slate-700 flex items-center justify-center shadow-md shrink-0">
               <OptimizedPicture
-                src={state.schoolInfo?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-                fallbackSrc="https://iili.io/n1vlf2t.png"
+                src={state.schoolInfo?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+                fallbackSrc="https://iili.io/onSzezG.png"
                 alt={state.schoolInfo?.namaSekolah || 'Logo Sekolah'}
                 priority
                 sizes="40px"

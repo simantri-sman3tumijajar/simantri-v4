@@ -2516,17 +2516,17 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/20 border border-white/30 text-white backdrop-blur-xs flex items-center gap-1.5 shadow-2xs">
                       <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
-                      <span>SUPERVISI EKSEKUTIF KEPALA SEKOLAH</span>
+                      <span>PANTAUAN KEPALA SEKOLAH</span>
                     </span>
                     <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400 text-slate-950 shadow-md">
-                      RAPOR PENDIDIKAN &amp; ESTIMASI {estimation2026.targetYear}
+                      RAPOR PENDIDIKAN &amp; PERKIRAAN {estimation2026.targetYear}
                     </span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    Audit Rapor Pendidikan &amp; Proyeksi Mutu Kemendikdasmen {estimation2026.targetYear}
+                    Ringkasan Rapor Pendidikan &amp; Perkiraan Nilai {estimation2026.targetYear}
                   </h2>
                   <p className="text-xs text-amber-100/90 leading-relaxed font-medium">
-                    Pantau dokumen resmi RAPOR-PBD multi-tahun, progres riil literasi &amp; numerasi siswa via CBT maupun Excel terkini, serta estimasi triangulasi capaian rapor tahun {estimation2026.targetYear}.
+                    Pantau laporan Rapor Pendidikan sekolah, perkembangan hasil belajar Literasi &amp; Numerasi siswa dari CBT dan unggahan Excel, serta perkiraan capaian tahun {estimation2026.targetYear}.
                   </p>
                 </div>
 
@@ -2613,9 +2613,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               }`}
             >
               <TrendingUp className="w-4 h-4" />
-              <span>Estimasi Proyeksi {estimation2026.targetYear} &amp; Real-Time</span>
+              <span>Perkiraan Rapor {estimation2026.targetYear}</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-amber-400 text-slate-950 font-black">
-                Triangulasi
+                Otomatis
               </span>
             </button>
 
@@ -2629,7 +2629,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               }`}
             >
               <Layers className="w-4 h-4" />
-              <span>Indikator Mutu &amp; Spektrum</span>
+              <span>Daftar Indikator Rapor</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-slate-200 text-slate-800 font-bold">
                 {activeRaporDoc?.indicators?.length || 0}
               </span>
@@ -2652,10 +2652,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             </button>
           </div>
 
-          {/* 3. SUB-TAB CONTENT: ESTIMASI 2026 */}
+          {/* 3. SUB-TAB CONTENT: ESTIMASI */}
           {raporActiveSubTab === 'estimasi2026' && (
             <div className="space-y-6">
-              {/* Executive Methodology Callout */}
+              {/* Methodology Callout */}
               <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-300 text-amber-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="p-2.5 bg-amber-500 text-slate-950 rounded-xl shrink-0 mt-0.5 shadow-2xs">
@@ -2663,10 +2663,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   </div>
                   <div>
                     <h4 className="font-extrabold text-xs uppercase tracking-wide text-amber-950">
-                      Metodologi Triangulasi Prediktif Rapor Pendidikan {estimation2026.targetYear}
+                      Cara Hitung Perkiraan Rapor Pendidikan {estimation2026.targetYear}
                     </h4>
                     <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
-                      Proyeksi {estimation2026.targetYear} menggabungkan otomatis: (1) Baseline Rapor Pendidikan resmi ({estimation2026.baselineYear}), (2) Capaian terkini {estimation2026.totalStudentsEvaluated} siswa dari CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount} skor) &amp; Upload Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount} skor), dan (3) Kaidah resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84).
+                      Perkiraan {estimation2026.targetYear} menggabungkan otomatis: (1) Data Rapor Pendidikan sebelumnya ({estimation2026.baselineYear}), (2) Nilai terbaru {estimation2026.totalStudentsEvaluated} siswa dari CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount} nilai) &amp; Upload Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount} nilai), dan (3) Aturan resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84).
                     </p>
                   </div>
                 </div>
@@ -2725,10 +2725,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Spektrum Kemahiran 4 Tier */}
+                  {/* Sebaran Kemampuan 4 Kategori */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between text-xs font-bold text-slate-700">
-                      <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
+                      <span>Perkiraan Sebaran Kemampuan Siswa {estimation2026.targetYear}:</span>
                       <span className="text-indigo-700 font-mono">100% Total Siswa</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -2813,10 +2813,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Spektrum Kemahiran 4 Tier */}
+                  {/* Sebaran Kemampuan 4 Kategori */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between text-xs font-bold text-slate-700">
-                      <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
+                      <span>Perkiraan Sebaran Kemampuan Siswa {estimation2026.targetYear}:</span>
                       <span className="text-teal-700 font-mono">100% Total Siswa</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -2863,10 +2863,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <div>
                     <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
                       <Users className="w-5 h-5 text-indigo-600" />
-                      <span>Rincian Evaluasi Berdasarkan Fase Belajar (Kohort Siswa)</span>
+                      <span>Rincian Hasil Berdasarkan Tingkat Kelas</span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Pemetaan ketuntasan literasi &amp; numerasi per jenjang untuk supervisi terarah Kepala Sekolah.
+                      Perbandingan capaian Literasi &amp; Numerasi untuk Kelas X, XI, dan XII.
                     </p>
                   </div>
                 </div>
@@ -2913,10 +2913,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <div>
                     <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
                       <Sliders className="w-5 h-5 text-amber-600" />
-                      <span>Matriks Skenario Intervensi Mutu {estimation2026.targetYear} (Simulasi Eksekutif)</span>
+                      <span>Simulasi Target Peningkatan Rapor {estimation2026.targetYear}</span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Pilih skenario kebijakan untuk melihat proyeksi skor mutu bila intervensi sekolah ditingkatkan.
+                      Pilih skenario program sekolah untuk melihat perkiraan kenaikan skor Literasi dan Numerasi.
                     </p>
                   </div>
                 </div>
@@ -3244,12 +3244,12 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             </div>
           </div>
 
-          {/* 2. Visualisasi Spektrum Emosi EMC2 Siswa */}
+          {/* 2. Visualisasi Suasana Hati Siswa */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight flex items-center gap-2">
-                  <span>Spektrum Suasana Hati Harian Murid (Metode EMC2)</span>
+                  <span>Grafik Suasana Hati Harian Murid</span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-900">
                     Live Check-in
                   </span>

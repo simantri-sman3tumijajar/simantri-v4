@@ -67,13 +67,13 @@ export const UserSyncLoadingModal: React.FC<UserSyncLoadingModalProps> = ({
         {/* Top Header Logo & Badges */}
         <div className="flex items-center justify-center gap-3 mb-5">
           <img
-            src="https://iili.io/n1vlpFS.png"
+            src="https://iili.io/onSxUHF.png"
             alt="Logo Provinsi"
             className="h-10 w-auto object-contain drop-shadow-2xs"
           />
           <div className="h-6 w-px bg-slate-200" />
           <img
-            src="https://iili.io/n1vlf2t.png"
+            src="https://iili.io/onSzezG.png"
             alt="Logo SMAN 3 Tumijajar"
             className="h-10 w-auto object-contain drop-shadow-2xs"
           />

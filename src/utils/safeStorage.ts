@@ -28,10 +28,10 @@ export function cleanStateForLocalStorage(state: AppState): AppState {
   const cleanSchoolInfo = state.schoolInfo ? { ...state.schoolInfo } : undefined;
   if (cleanSchoolInfo) {
     if (cleanSchoolInfo.logoSekolahUrl && cleanSchoolInfo.logoSekolahUrl.length > 30000) {
-      cleanSchoolInfo.logoSekolahUrl = 'https://iili.io/nl02Et1.png';
+      cleanSchoolInfo.logoSekolahUrl = 'https://iili.io/onSzezG.png';
     }
     if (cleanSchoolInfo.logoProvinsiUrl && cleanSchoolInfo.logoProvinsiUrl.length > 30000) {
-      cleanSchoolInfo.logoProvinsiUrl = 'https://iili.io/nl0FZGe.png';
+      cleanSchoolInfo.logoProvinsiUrl = 'https://iili.io/onSxUHF.png';
     }
   }
 

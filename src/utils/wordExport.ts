@@ -59,8 +59,11 @@ function triggerDownload(blob: Blob, filename: string) {
 
 // Generate Official Kop Surat HTML
 function generateOfficialKopHTML(schoolInfo: SchoolInfo, logoProvBase64: string | null, logoSekolahBase64: string | null): string {
-  const logoProvSrc = logoProvBase64 || schoolInfo.logoProvinsiUrl || 'https://iili.io/nl0FZGe.png';
-  const logoSekolahSrc = logoSekolahBase64 || schoolInfo.logoSekolahUrl || 'https://iili.io/nl02Et1.png';
+  const legacyLogoRe = /(n1vlpFS|n1vlf2t|nl0FZGe|nl02Et1)/i;
+  const cleanProv = schoolInfo.logoProvinsiUrl && !legacyLogoRe.test(schoolInfo.logoProvinsiUrl) ? schoolInfo.logoProvinsiUrl : '';
+  const cleanSekolah = schoolInfo.logoSekolahUrl && !legacyLogoRe.test(schoolInfo.logoSekolahUrl) ? schoolInfo.logoSekolahUrl : '';
+  const logoProvSrc = logoProvBase64 || cleanProv || 'https://iili.io/onSxUHF.png';
+  const logoSekolahSrc = logoSekolahBase64 || cleanSekolah || 'https://iili.io/onSzezG.png';
 
   return `
     <table class="kop-table" style="width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border: none; margin-bottom: 2px;">
@@ -782,8 +785,8 @@ export async function exportAuthenticProofWord(
     alamat: 'Tiyuh Makarti Suku 3, Kec. Tumijajar, Kab. Tulang Bawang Barat, Lampung Kode Pos 34794',
     email: 'smantitumijajar@gmail.com',
     website: 'https://sman3tumijajar.sch.id',
-    logoProvinsiUrl: 'https://iili.io/nl0FZGe.png',
-    logoSekolahUrl: 'https://iili.io/nl02Et1.png',
+    logoProvinsiUrl: 'https://iili.io/onSxUHF.png',
+    logoSekolahUrl: 'https://iili.io/onSzezG.png',
   } as SchoolInfo);
 
   const logoProvBase64 = await getBase64ImageFromUrl(school.logoProvinsiUrl);

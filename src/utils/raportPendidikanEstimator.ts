@@ -618,8 +618,8 @@ export function calculateNextYearRaporPendidikanEstimation(
   // What-if Scenarios for School Planning
   const scenarios: ScenarioSimulationResult[] = [
     {
-      scenarioName: `1. Skenario Tren Empiris Terkini (${targetYear})`,
-      description: 'Proyeksi otomatis berdasarkan gabungan baseline Rapor Pendidikan terbaru dan hasil CBT + upload Excel siswa terkini.',
+      scenarioName: `1. Perkiraan Berdasarkan Data Terkini (${targetYear})`,
+      description: 'Perkiraan otomatis dari gabungan Rapor Pendidikan terbaru dan hasil CBT + upload Excel siswa terkini.',
       projectedLitCompetencePercent: litProjectedCompetence,
       projectedLitScore: litProjectedScore,
       projectedNumCompetencePercent: numProjectedCompetence,

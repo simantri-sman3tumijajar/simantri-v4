@@ -71,8 +71,17 @@ import {
   DAY_NAMES
 } from '../utils/litnumScheduleHelper';
 import { LitNumExecutiveAnalyticsView } from './LitNumExecutiveAnalyticsView';
+import { exportLitNumRekapPdfReport } from '../utils/litnumExecutiveEngine';
 import { TablePagination } from './TablePagination';
 import { parseExamFileClient } from '../utils/examDocumentParser';
+import { AIProgressBar, ProgressStep } from './AIProgressBar';
+
+const LITNUM_BANK_STEPS: ProgressStep[] = [
+  { title: 'Membaca Berkas Soal', description: 'Membuka file Word, Excel, PDF, atau gambar yang dipilih' },
+  { title: 'Mendeteksi Soal & Wacana', description: 'Mengenali wacana bacaan, soal PG, serta soal uraian' },
+  { title: 'Mengekstrak Kunci & Skor', description: 'Menyelaraskan kunci jawaban dan bobot setiap nomor' },
+  { title: 'Menampilkan ke Bank Soal LitNum', description: 'Memasang hasil pembacaan ke editor siap terbit' },
+];
 
 export const LitNumManagementView: React.FC = () => {
   const {
@@ -216,10 +225,11 @@ export const LitNumManagementView: React.FC = () => {
   const [editingQuestionIndex, setEditingQuestionIndex] = useState<number | null>(null);
   const [activeFormulaTarget, setActiveFormulaTarget] = useState<'soal' | 'penjelasan' | 'pilihan_A' | 'pilihan_B' | 'pilihan_C' | 'pilihan_D' | 'pilihan_E'>('soal');
 
-  // Filter states for rekap
+  // Filter states for rekap & estimator domain focus
   const [rekapFilterClass, setRekapFilterClass] = useState<string>('SEMUA');
   const [rekapFilterType, setRekapFilterType] = useState<'SEMUA' | 'literasi' | 'numerasi'>('SEMUA');
   const [rekapSearchText, setRekapSearchText] = useState<string>('');
+  const [estimatorDomainFocus, setEstimatorDomainFocus] = useState<'all' | 'literasi' | 'numerasi'>('all');
 
   // Pagination states for rekap (Default: 10 per halaman)
   const [rekapCurrentPage, setRekapCurrentPage] = useState<number>(1);
@@ -482,16 +492,35 @@ export const LitNumManagementView: React.FC = () => {
 
   // Upload Word/Excel/PDF/Photo questions + answer keys into LitNum Bank Soal
   const [isUploadingLitNumBank, setIsUploadingLitNumBank] = useState(false);
+  const [litNumBankProgress, setLitNumBankProgress] = useState(0);
+  const [litNumBankStepIndex, setLitNumBankStepIndex] = useState(0);
 
   const handleLitNumBankFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploadingLitNumBank(true);
+    setLitNumBankProgress(15);
+    setLitNumBankStepIndex(0);
+
+    const progressTimer = setInterval(() => {
+      setLitNumBankProgress((prev) => {
+        const next = prev < 88 ? prev + 7 : prev;
+        if (next >= 65) setLitNumBankStepIndex(2);
+        else if (next >= 32) setLitNumBankStepIndex(1);
+        return next;
+      });
+    }, 300);
+
     try {
       const clientParsed = await parseExamFileClient(file);
       let finalResult: any = clientParsed.parsed;
 
+      const hasDeterministicQuestions =
+        (finalResult?.mcqQuestions?.length ?? 0) + (finalResult?.essayRubrik?.length ?? 0) > 0;
+
       if (clientParsed.needsVisionAiOnly) {
+        setLitNumBankProgress(45);
+        setLitNumBankStepIndex(1);
         const base64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onloadend = () => resolve((reader.result as string) || '');
@@ -515,7 +544,31 @@ export const LitNumManagementView: React.FC = () => {
           showToast('Gagal Membaca Berkas', json.message || 'Gunakan file Word (.docx/.doc) atau Excel (.xlsx) agar pembacaan instan.', 'error');
           return;
         }
+      } else if (!hasDeterministicQuestions && clientParsed.extractedText && clientParsed.extractedText.trim().length > 20) {
+        setLitNumBankProgress(50);
+        setLitNumBankStepIndex(1);
+        try {
+          const res = await fetch('/api/gemini/parse-exam', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              rawText: clientParsed.extractedText,
+              fileName: file.name,
+              mimeType: file.type || 'text/plain',
+              examType: 'DSMART',
+            }),
+          });
+          const json = await res.json().catch(() => ({ success: false }));
+          if (res.ok && json.success && json.result) {
+            finalResult = json.result;
+          }
+        } catch {
+          // Keep empty fallback
+        }
       }
+
+      setLitNumBankProgress(80);
+      setLitNumBankStepIndex(2);
 
       const domainVal: 'literasi' | 'numerasi' = selectedDay === 'selasa' ? 'literasi' : 'numerasi';
       const parsedMcq: MCQQuestionItem[] = Array.isArray(finalResult?.mcqQuestions)
@@ -553,12 +606,17 @@ export const LitNumManagementView: React.FC = () => {
           }))
         : [];
 
+      clearInterval(progressTimer);
+      setLitNumBankProgress(100);
+      setLitNumBankStepIndex(3);
+
       const combined = [...parsedMcq, ...parsedEssayAsUraian];
       if (combined.length > 0) {
         setQuestions(combined);
         if (Array.isArray(finalResult?.readingPassages) && finalResult.readingPassages.length > 0) {
           setReadingPassages(finalResult.readingPassages);
         }
+        await new Promise((r) => setTimeout(r, 200));
         showToast(
           'Bank Soal LitNum Terbaca!',
           `Berhasil mengekstrak ${parsedMcq.length} soal PG & ${parsedEssayAsUraian.length} soal Uraian beserta kunci jawaban dari ${file.name}.`,
@@ -568,9 +626,13 @@ export const LitNumManagementView: React.FC = () => {
         showToast('Tidak Ada Soal Terbaca', 'Tidak ditemukan butir soal bernomor di dalam file tersebut.', 'warning');
       }
     } catch (err: any) {
+      clearInterval(progressTimer);
       showToast('Gagal Mengunggah Soal', err?.message || 'Terjadi kesalahan membaca dokumen.', 'error');
     } finally {
+      clearInterval(progressTimer);
       setIsUploadingLitNumBank(false);
+      setLitNumBankProgress(0);
+      setLitNumBankStepIndex(0);
       e.target.value = '';
     }
   };
@@ -729,7 +791,7 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-slate-950 uppercase tracking-wide flex items-center gap-1.5 shadow-xs">
                     <Sparkles className="w-3.5 h-3.5 text-slate-950" />
-                    <span>DASHBOARD RINGKASAN EXECUTIVE</span>
+                    <span>RINGKASAN LITERASI &amp; NUMERASI</span>
                   </span>
                   <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-indigo-200 border border-white/20">
                     SMAN 3 Tumijajar
@@ -742,10 +804,10 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
 
                 <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                  Ringkasan Pangkalan Data Literasi &amp; Numerasi
+                  Ringkasan Data Literasi &amp; Numerasi
                 </h2>
                 <p className="text-xs sm:text-sm text-indigo-200 max-w-2xl font-medium leading-relaxed">
-                  Pusat kendali eksekutif menyajikan ringkasan indikator Rapor Pendidikan Kemendikdasmen RI, hasil CBT siswa terakumulasi, status bank soal, dan proyeksi skor mutu sekolah.
+                  Menampilkan ringkasan Rapor Pendidikan, hasil tes CBT &amp; Excel, status bank soal, dan perkiraan capaian tahun berikutnya secara terpisah untuk Literasi dan Numerasi.
                 </p>
               </div>
 
@@ -1019,7 +1081,7 @@ export const LitNumManagementView: React.FC = () => {
           {/* Quick Module Launchpad Grid */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-              <h3 className="font-black text-slate-900 text-base">Peluncur Modul &amp; Akses Fitur Manajemen</h3>
+              <h3 className="font-black text-slate-900 text-base">Menu Cepat Literasi &amp; Numerasi</h3>
               <span className="text-xs text-slate-500 font-medium">SMAN 3 Tumijajar</span>
             </div>
 
@@ -1032,12 +1094,12 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
                   <BookOpen className="w-5 h-5" />
                 </div>
-                <h4 className="font-black text-sm text-slate-900">Olah Bank Soal &amp; Penjadwalan</h4>
+                <h4 className="font-black text-sm text-slate-900">Kelola Bank Soal &amp; Jadwal</h4>
                 <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                  Susun butir soal Pilihan Ganda &amp; Wacana bertingkat, kelola jadwal otomatis Selasa (Literasi) &amp; Rabu (Numerasi).
+                  Susun soal dan wacana, serta atur jadwal otomatis hari Selasa (Literasi) &amp; Rabu (Numerasi).
                 </p>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 pt-1">
-                  <span>Buka Editor Bank Soal</span>
+                  <span>Buka Bank Soal</span>
                   <ChevronRight className="w-4 h-4" />
                 </span>
               </div>
@@ -1050,12 +1112,12 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
                   <TrendingUp className="w-5 h-5" />
                 </div>
-                <h4 className="font-black text-sm text-slate-900">Proyeksi &amp; Simulasi Rapor {estimation2026.targetYear}</h4>
+                <h4 className="font-black text-sm text-slate-900">Analisis &amp; Estimasi Rapor {estimation2026.targetYear}</h4>
                 <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                  Visualisasi grafik capaian, simulasi estimasi skor mutu {estimation2026.targetYear} otomatis dari CBT &amp; Excel, dan sakelar jadwal.
+                  Lihat grafik hasil Literasi &amp; Numerasi terpisah, perkiraan Rapor {estimation2026.targetYear} otomatis dari CBT &amp; Excel, dan pengaturan jadwal.
                 </p>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 pt-1">
-                  <span>Lihat Proyeksi {estimation2026.targetYear}</span>
+                  <span>Lihat Analisis {estimation2026.targetYear}</span>
                   <ChevronRight className="w-4 h-4" />
                 </span>
               </div>
@@ -1070,7 +1132,7 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
                 <h4 className="font-black text-sm text-slate-900">Rekapitulasi Data Hasil Siswa</h4>
                 <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                  Pangkalan rekam data siswa terakumulasi, bebas data ganda, filter per rombel, dan ekspor ke Excel.
+                  Rekap nilai siswa per kelas tanpa data ganda, lengkap dengan unduhan PDF &amp; Excel Literasi/Numerasi terpisah.
                 </p>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 pt-1">
                   <span>Buka Rekap Data Siswa</span>
@@ -1137,7 +1199,7 @@ export const LitNumManagementView: React.FC = () => {
                 }`}
               >
                 <TrendingUp className="w-4 h-4" />
-                <span>Dasbor Visual Interaktif &amp; Laporan Eksekutif</span>
+                <span>Grafik &amp; Laporan Literasi / Numerasi</span>
               </button>
 
               <button
@@ -1438,7 +1500,7 @@ export const LitNumManagementView: React.FC = () => {
               <div className="space-y-0.5">
                 <span className="font-extrabold text-purple-950 flex items-center gap-1.5">
                   <Cpu className="w-4 h-4 text-purple-700" />
-                  <span>Mode Simulasi Proktor / Bypass Jadwal Hari (Testing)</span>
+                  <span>Mode Uji Coba Proktor (Buka Jadwal Kapan Saja)</span>
                 </span>
                 <p className="text-[11px] text-purple-800">
                   Aktifkan ini jika ingin menguji coba pengerjaan CBT di luar hari Selasa/Rabu untuk memastikan soal siap dikerjakan.
@@ -1495,7 +1557,7 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full text-[10.5px] font-black uppercase tracking-wider bg-amber-200 text-amber-950 border border-amber-300 flex items-center gap-1.5">
                     <Activity className="w-3.5 h-3.5 text-amber-800" />
-                    <span>ESTIMASI ANALITIK INTERNAL SEKOLAH (PREDIKTIF {estimation2026.targetYear})</span>
+                    <span>PERKIRAAN RAPOR PENDIDIKAN TAHUN {estimation2026.targetYear}</span>
                   </span>
                   <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-white text-slate-800 border border-amber-200 shadow-2xs">
                     {estimation2026.totalStudentsEvaluated} Siswa Unik • {estimation2026.totalTestsEvaluated} Hasil Terbaru
@@ -1503,17 +1565,17 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
                 <h3 className="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2.5">
                   <Award className="w-7 h-7 text-amber-600 shrink-0" />
-                  <span>Proyeksi Estimasi Rapor Pendidikan {state?.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'} {estimation2026.targetYear}</span>
+                  <span>Estimasi Rapor Pendidikan {state?.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'} Tahun {estimation2026.targetYear}</span>
                 </h3>
                 <p className="text-xs text-slate-600 font-medium leading-relaxed max-w-3xl">
-                  Estimasi ketercapaian literasi &amp; numerasi Rapor Pendidikan tahun {estimation2026.targetYear} sesuai kaidah resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84), dihitung otomatis dari Rapor resmi terbaru ({estimation2026.baselineYear}) serta hasil tes siswa terkini via CBT maupun unggahan Excel.
+                  Perkiraan capaian literasi &amp; numerasi tahun {estimation2026.targetYear} sesuai aturan Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84), dihitung otomatis dari Rapor tahun {estimation2026.baselineYear} serta hasil tes terbaru siswa via CBT maupun Excel.
                 </p>
               </div>
 
               <div className="flex flex-col sm:flex-row lg:flex-col gap-2 shrink-0">
                 <div className="px-4 py-2.5 bg-white rounded-2xl border border-amber-300 shadow-2xs text-xs text-amber-950 flex items-center justify-between gap-3">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-500 block">Baseline Rapor Acuan:</span>
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">Acuan Rapor Terbaru:</span>
                     <strong className="text-sm font-black text-slate-900">Tahun {estimation2026.baselineYear}</strong>
                   </div>
                   <button
@@ -1527,87 +1589,140 @@ export const LitNumManagementView: React.FC = () => {
               </div>
             </div>
 
+            {/* Domain Separation Switcher for Estimator */}
+            <div className="p-2 rounded-2xl bg-white/90 border border-amber-200 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-slate-600 px-2">Tampilan Estimasi:</span>
+              <button
+                type="button"
+                onClick={() => setEstimatorDomainFocus('all')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                  estimatorDomainFocus === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Literasi &amp; Numerasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setEstimatorDomainFocus('literasi')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                  estimatorDomainFocus === 'literasi' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                }`}
+              >
+                Khusus Literasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setEstimatorDomainFocus('numerasi')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                  estimatorDomainFocus === 'numerasi' ? 'bg-teal-600 text-white' : 'bg-teal-50 text-teal-800 hover:bg-teal-100'
+                }`}
+              >
+                Khusus Numerasi
+              </button>
+            </div>
+
             {/* Official Disclaimer Banner */}
             <div className="p-3.5 rounded-2xl bg-amber-100/80 border border-amber-300/80 flex items-start gap-2.5 text-xs text-amber-950 font-medium">
               <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                <strong>Catatan Resmi Kaidah Kemendikdasmen:</strong> {estimation2026.disclaimer}
+                <strong>Catatan Penting:</strong> {estimation2026.disclaimer}
               </p>
             </div>
 
-            {/* Automatic CBT & Excel Live Data Ingestion Telemetry */}
+            {/* Automatic CBT & Excel Live Data Summary */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div className="p-3.5 rounded-2xl bg-white border border-indigo-200 shadow-2xs space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">Input Otomatis CBT Siswa</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">Data CBT Siswa</span>
                 <div className="text-base font-black text-slate-900 font-mono">
-                  {estimation2026.sourceBreakdown.cbtLitCount} Lit • {estimation2026.sourceBreakdown.cbtNumCount} Num
+                  {estimatorDomainFocus === 'literasi'
+                    ? `${estimation2026.sourceBreakdown.cbtLitCount} Literasi`
+                    : estimatorDomainFocus === 'numerasi'
+                    ? `${estimation2026.sourceBreakdown.cbtNumCount} Numerasi`
+                    : `${estimation2026.sourceBreakdown.cbtLitCount} Lit • ${estimation2026.sourceBreakdown.cbtNumCount} Num`}
                 </div>
                 <span className="text-[10.5px] text-slate-500 block">
-                  Final: {estimation2026.sourceBreakdown.finalCbtIncludedCount} • Draf CBT: {estimation2026.sourceBreakdown.draftCbtIncludedCount}
+                  Selesai: {estimation2026.sourceBreakdown.finalCbtIncludedCount} • Berjalan: {estimation2026.sourceBreakdown.draftCbtIncludedCount}
                 </span>
               </div>
               <div className="p-3.5 rounded-2xl bg-white border border-amber-200 shadow-2xs space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 block">Input Otomatis Upload Excel</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 block">Data Upload Excel</span>
                 <div className="text-base font-black text-slate-900 font-mono">
-                  {estimation2026.sourceBreakdown.excelLitCount} Lit • {estimation2026.sourceBreakdown.excelNumCount} Num
+                  {estimatorDomainFocus === 'literasi'
+                    ? `${estimation2026.sourceBreakdown.excelLitCount} Literasi`
+                    : estimatorDomainFocus === 'numerasi'
+                    ? `${estimation2026.sourceBreakdown.excelNumCount} Numerasi`
+                    : `${estimation2026.sourceBreakdown.excelLitCount} Lit • ${estimation2026.sourceBreakdown.excelNumCount} Num`}
                 </div>
                 <span className="text-[10.5px] text-slate-500 block">
-                  Eksklusif Excel: {estimation2026.sourceBreakdown.excelOnlyStudents} siswa
+                  Hanya di Excel: {estimation2026.sourceBreakdown.excelOnlyStudents} siswa
                 </span>
               </div>
               <div className="p-3.5 rounded-2xl bg-white border border-purple-200 shadow-2xs space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 block">Bobot Empiris Siswa Terkini</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 block">Pengaruh Nilai Siswa Terbaru</span>
                 <div className="text-base font-black text-slate-900 font-mono">
-                  Lit {estimation2026.sourceBreakdown.litEmpiricalWeightPercent}% • Num {estimation2026.sourceBreakdown.numEmpiricalWeightPercent}%
+                  {estimatorDomainFocus === 'literasi'
+                    ? `Literasi ${estimation2026.sourceBreakdown.litEmpiricalWeightPercent}%`
+                    : estimatorDomainFocus === 'numerasi'
+                    ? `Numerasi ${estimation2026.sourceBreakdown.numEmpiricalWeightPercent}%`
+                    : `Lit ${estimation2026.sourceBreakdown.litEmpiricalWeightPercent}% • Num ${estimation2026.sourceBreakdown.numEmpiricalWeightPercent}%`}
                 </div>
-                <span className="text-[10.5px] text-slate-500 block">
-                  Dual-Sync (CBT+Excel): {estimation2026.sourceBreakdown.dualSourceStudents} siswa
+                <span className="text-[10px] text-slate-500 block">
+                  CBT &amp; Excel: {estimation2026.sourceBreakdown.dualSourceStudents} siswa
                 </span>
               </div>
               <div className="p-3.5 rounded-2xl bg-white border border-emerald-200 shadow-2xs space-y-1">
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">Pembaruan Data Terakhir</span>
                 <div className="text-base font-black text-slate-900 font-mono">
-                  {estimation2026.sourceBreakdown.latestUpdateDate || 'Baseline Rapor'}
+                  {estimation2026.sourceBreakdown.latestUpdateDate || 'Rapor Terbaru'}
                 </div>
                 <span className="text-[10px] text-slate-500 block">
-                  Skor terbaru tiap siswa otomatis dipakai
+                  Nilai terbaru tiap siswa otomatis dipakai
                 </span>
               </div>
             </div>
 
-            {/* Multi-Year Historical Rapor Trajectory (when >= 1 uploaded year exists) */}
+            {/* Multi-Year Historical Rapor Trajectory */}
             {estimation2026.historicalYears.length > 0 && (
               <div className="p-4 rounded-2xl bg-white/90 border border-amber-200 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-black text-slate-900 flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4 text-amber-600" />
-                    <span>Rekam Jejak Multi-Tahun Rapor Pendidikan &rarr; Target {estimation2026.targetYear}</span>
+                    <span>Riwayat Rapor Pendidikan &rarr; Target {estimation2026.targetYear}</span>
                   </span>
                   <span className="text-[11px] font-semibold text-slate-500">
-                    {estimation2026.historicalYears.length} Tahun Terarsip + Proyeksi {estimation2026.targetYear}
+                    {estimation2026.historicalYears.length} Tahun Tersimpan + Estimasi {estimation2026.targetYear}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   {estimation2026.historicalYears.map((hy) => (
                     <div key={hy.tahun} className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
                       <span className="font-black text-slate-900">{hy.tahun}</span>
-                      <span className="font-mono text-indigo-700 font-bold">Lit: {hy.litCompetence}%</span>
-                      <span className="font-mono text-teal-700 font-bold">Num: {hy.numCompetence}%</span>
+                      {estimatorDomainFocus !== 'numerasi' && (
+                        <span className="font-mono text-indigo-700 font-bold">Lit: {hy.litCompetence}%</span>
+                      )}
+                      {estimatorDomainFocus !== 'literasi' && (
+                        <span className="font-mono text-teal-700 font-bold">Num: {hy.numCompetence}%</span>
+                      )}
                     </div>
                   ))}
                   <ChevronRight className="w-4 h-4 text-amber-600 shrink-0" />
                   <div className="px-3 py-2 rounded-xl bg-emerald-50 border-2 border-emerald-400 flex items-center gap-3 shadow-2xs">
                     <span className="font-black text-emerald-900">Estimasi {estimation2026.targetYear}</span>
-                    <span className="font-mono text-indigo-800 font-black">Lit: {estimation2026.literasiProjectedCompetencePercent}%</span>
-                    <span className="font-mono text-teal-800 font-black">Num: {estimation2026.numerasiProjectedCompetencePercent}%</span>
+                    {estimatorDomainFocus !== 'numerasi' && (
+                      <span className="font-mono text-indigo-800 font-black">Lit: {estimation2026.literasiProjectedCompetencePercent}%</span>
+                    )}
+                    {estimatorDomainFocus !== 'literasi' && (
+                      <span className="font-mono text-teal-800 font-black">Num: {estimation2026.numerasiProjectedCompetencePercent}%</span>
+                    )}
                   </div>
                 </div>
               </div>
             )}
 
             {/* Dual Core Domain Estimations: Literasi & Numerasi */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Card Estimasi Literasi Tahun Berikutnya */}
+            <div className={`grid grid-cols-1 ${estimatorDomainFocus === 'all' ? 'lg:grid-cols-2' : ''} gap-6`}>
+              {/* Card Estimasi Literasi */}
+              {estimatorDomainFocus !== 'numerasi' && (
               <div className="p-5 sm:p-6 bg-white rounded-3xl border-2 border-indigo-200 shadow-xs space-y-5">
                 <div className="flex items-start justify-between border-b border-indigo-100 pb-4">
                   <div className="flex items-center gap-3">
@@ -1615,7 +1730,7 @@ export const LitNumManagementView: React.FC = () => {
                       <BookOpen className="w-6 h-6" />
                     </div>
                     <div>
-                      <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-700 block">INDIKATOR PRIORITAS A.1</span>
+                      <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-700 block">INDIKATOR A.1</span>
                       <h4 className="text-lg font-black text-slate-900">Kemampuan Literasi {estimation2026.targetYear}</h4>
                       <span className="text-xs text-slate-500 font-semibold">{estimation2026.literasiProjectedBand}</span>
                     </div>
@@ -1626,15 +1741,15 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                     <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.literasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
+                      {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`} dibanding {estimation2026.baselineYear}
                     </span>
                   </div>
                 </div>
 
-                {/* Triangulation Metrics Comparison */}
+                {/* Comparison Metrics */}
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
                   <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Baseline {estimation2026.baselineYear}</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Rapor {estimation2026.baselineYear}</span>
                     <span className="text-sm font-black text-slate-900 font-mono">{estimation2026.baselineLitCompetencePercent}%</span>
                     <span className="text-[10px] text-slate-500 block font-medium">Skor: {estimation2026.baselineLitScore}</span>
                   </div>
@@ -1644,16 +1759,16 @@ export const LitNumManagementView: React.FC = () => {
                     <span className="text-[10px] text-indigo-600 block font-medium">Rata2: {estimation2026.avgStudentLitScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Estimasi {estimation2026.targetYear}</span>
                     <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.literasiProjectedCompetencePercent}%</span>
-                    <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.literasiProjectedScore}</span>
+                    <span className="text-[10px] text-emerald-700 block font-medium">Skor: {estimation2026.literasiProjectedScore}</span>
                   </div>
                 </div>
 
-                {/* Sebaran Kemahiran 4 Spektrum */}
+                {/* Sebaran 4 Kategori */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
+                    <span>Perkiraan Sebaran Kategori Literasi {estimation2026.targetYear}:</span>
                     <span className="text-indigo-700">Total: 100%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -1684,8 +1799,10 @@ export const LitNumManagementView: React.FC = () => {
                   </div>
                 </div>
               </div>
+              )}
 
-              {/* Card Estimasi Numerasi Tahun Berikutnya */}
+              {/* Card Estimasi Numerasi */}
+              {estimatorDomainFocus !== 'literasi' && (
               <div className="p-5 sm:p-6 bg-white rounded-3xl border-2 border-teal-200 shadow-xs space-y-5">
                 <div className="flex items-start justify-between border-b border-teal-100 pb-4">
                   <div className="flex items-center gap-3">
@@ -1693,7 +1810,7 @@ export const LitNumManagementView: React.FC = () => {
                       <Calculator className="w-6 h-6" />
                     </div>
                     <div>
-                      <span className="text-[10.5px] font-black uppercase tracking-wider text-teal-700 block">INDIKATOR PRIORITAS A.2</span>
+                      <span className="text-[10.5px] font-black uppercase tracking-wider text-teal-700 block">INDIKATOR A.2</span>
                       <h4 className="text-lg font-black text-slate-900">Kemampuan Numerasi {estimation2026.targetYear}</h4>
                       <span className="text-xs text-slate-500 font-semibold">{estimation2026.numerasiProjectedBand}</span>
                     </div>
@@ -1704,15 +1821,15 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                     <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                     <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.numerasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
+                      {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`} dibanding {estimation2026.baselineYear}
                     </span>
                   </div>
                 </div>
 
-                {/* Triangulation Metrics Comparison */}
+                {/* Comparison Metrics */}
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
                   <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Baseline {estimation2026.baselineYear}</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Rapor {estimation2026.baselineYear}</span>
                     <span className="text-sm font-black text-slate-900 font-mono">{estimation2026.baselineNumCompetencePercent}%</span>
                     <span className="text-[10px] text-slate-500 block font-medium">Skor: {estimation2026.baselineNumScore}</span>
                   </div>
@@ -1722,16 +1839,16 @@ export const LitNumManagementView: React.FC = () => {
                     <span className="text-[10px] text-teal-600 block font-medium">Rata2: {estimation2026.avgStudentNumScore}</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Estimasi {estimation2026.targetYear}</span>
                     <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.numerasiProjectedCompetencePercent}%</span>
-                    <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.numerasiProjectedScore}</span>
+                    <span className="text-[10px] text-emerald-700 block font-medium">Skor: {estimation2026.numerasiProjectedScore}</span>
                   </div>
                 </div>
 
-                {/* Sebaran Kemahiran 4 Spektrum */}
+                {/* Sebaran 4 Kategori */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>Prediksi Sebaran Spektrum Kemahiran {estimation2026.targetYear}:</span>
+                    <span>Perkiraan Sebaran Kategori Numerasi {estimation2026.targetYear}:</span>
                     <span className="text-teal-700">Total: 100%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -1762,20 +1879,21 @@ export const LitNumManagementView: React.FC = () => {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
-            {/* Simulasi Skenario Intervensi Strategis Tahun Berikutnya */}
+            {/* Simulasi Skenario Target Sekolah */}
             <div className="p-5 sm:p-6 bg-white rounded-3xl border border-amber-200 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <Sliders className="w-4 h-4 text-amber-600" />
-                    <span>Simulasi Skenario Target Intervensi Sekolah {estimation2026.targetYear}</span>
+                    <span>Simulasi Target Peningkatan Sekolah {estimation2026.targetYear}</span>
                   </h4>
-                  <p className="text-xs text-slate-500 font-medium">Pilih skenario kebijakan untuk melihat dinamika estimasi persentase Rapor Pendidikan {estimation2026.targetYear}.</p>
+                  <p className="text-xs text-slate-500 font-medium">Pilih rencana tindak lanjut untuk melihat perkiraan Rapor Pendidikan {estimation2026.targetYear}.</p>
                 </div>
                 <span className="text-[11px] font-extrabold text-amber-800 bg-amber-100 px-3 py-1 rounded-full self-start sm:self-auto">
-                  Skenario Aktif: #{selectedScenarioIdx + 1}
+                  Pilihan Aktif: #{selectedScenarioIdx + 1}
                 </span>
               </div>
 
@@ -1802,23 +1920,27 @@ export const LitNumManagementView: React.FC = () => {
                       {sc.description}
                     </p>
                     <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px] font-mono font-bold">
-                      <span className="text-indigo-700">Lit: {sc.projectedLitCompetencePercent}%</span>
-                      <span className="text-teal-700">Num: {sc.projectedNumCompetencePercent}%</span>
+                      {estimatorDomainFocus !== 'numerasi' && (
+                        <span className="text-indigo-700">Literasi: {sc.projectedLitCompetencePercent}%</span>
+                      )}
+                      {estimatorDomainFocus !== 'literasi' && (
+                        <span className="text-teal-700">Numerasi: {sc.projectedNumCompetencePercent}%</span>
+                      )}
                     </div>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Breakdown Kontribusi per Jenjang / Fase */}
+            {/* Breakdown per Tingkat Kelas */}
             {estimation2026.cohortBreakdowns && estimation2026.cohortBreakdowns.length > 0 && (
               <div className="p-5 sm:p-6 bg-white rounded-3xl border border-amber-200 shadow-xs space-y-4">
                 <div className="border-b border-slate-100 pb-3">
                   <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-indigo-600" />
-                    <span>Kontribusi Empiris Siswa Riil per Jenjang / Fase Menuju {estimation2026.targetYear}</span>
+                    <span>Hasil Siswa per Tingkat Kelas Menuju {estimation2026.targetYear}</span>
                   </h4>
-                  <p className="text-xs text-slate-500 font-medium">Ketercapaian kompetensi minimum siswa riil berdasarkan pengerjaan asesmen di setiap tingkatan kelas SMAN 3 Tumijajar.</p>
+                  <p className="text-xs text-slate-500 font-medium">Persentase siswa yang mencapai kompetensi minimum (&ge;70) pada masing-masing tingkatan kelas.</p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1832,6 +1954,7 @@ export const LitNumManagementView: React.FC = () => {
                       </div>
 
                       <div className="space-y-2 text-xs">
+                        {estimatorDomainFocus !== 'numerasi' && (
                         <div className="p-2.5 rounded-xl bg-white border border-indigo-100 flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-indigo-700 font-bold">
                             <BookOpen className="w-3.5 h-3.5" />
@@ -1842,7 +1965,9 @@ export const LitNumManagementView: React.FC = () => {
                             <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgLitScore}</span>
                           </div>
                         </div>
+                        )}
 
+                        {estimatorDomainFocus !== 'literasi' && (
                         <div className="p-2.5 rounded-xl bg-white border border-teal-100 flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-teal-700 font-bold">
                             <Calculator className="w-3.5 h-3.5" />
@@ -1853,6 +1978,7 @@ export const LitNumManagementView: React.FC = () => {
                             <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgNumScore}</span>
                           </div>
                         </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1865,8 +1991,14 @@ export const LitNumManagementView: React.FC = () => {
           <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-black text-slate-900">Analisis Perbandingan Tingkat Literasi &amp; Numerasi Per Kelas</h3>
-                <p className="text-xs text-slate-500 font-medium">Persentase rata-rata ketercapaian siswa berdasarkan data tes terakumulasi SMAN 3 Tumijajar</p>
+                <h3 className="text-base font-black text-slate-900">
+                  {estimatorDomainFocus === 'literasi'
+                    ? 'Grafik Nilai Literasi per Kelas'
+                    : estimatorDomainFocus === 'numerasi'
+                    ? 'Grafik Nilai Numerasi per Kelas'
+                    : 'Perbandingan Nilai Literasi & Numerasi per Kelas'}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">Rata-rata nilai siswa berdasarkan data tes yang masuk di sekolah.</p>
               </div>
             </div>
 
@@ -1880,8 +2012,12 @@ export const LitNumManagementView: React.FC = () => {
                     contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '12px', color: '#fff' }}
                   />
                   <Legend wrapperStyle={{ paddingTop: '10px', fontSize: '12px', fontWeight: 700 }} />
-                  <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="Numerasi" fill="#0284c7" radius={[6, 6, 0, 0]} />
+                  {estimatorDomainFocus !== 'numerasi' && (
+                    <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                  )}
+                  {estimatorDomainFocus !== 'literasi' && (
+                    <Bar dataKey="Numerasi" fill="#0d9488" radius={[6, 6, 0, 0]} />
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -3101,7 +3237,7 @@ export const LitNumManagementView: React.FC = () => {
                     <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                       <span className="flex items-center gap-1.5">
                         <Award className="w-4 h-4 text-indigo-600" />
-                        <span>Spektrum Diagnostik Taraf Kompetensi Kemendikbudristek RI ({activeResult.uniqueStudentsCount} Siswa):</span>
+                        <span>Sebaran Tingkat Kemampuan Siswa ({activeResult.uniqueStudentsCount} Siswa):</span>
                       </span>
                       <span className="text-slate-500 font-mono text-[11px]">Rentang Skor 0 s.d 100</span>
                     </div>
@@ -3522,92 +3658,186 @@ export const LitNumManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: REKAPITULASI DATA SAKTI (HASIL TERAKUMULASI & BEBAS GANDA) */}
+      {/* TAB 5: REKAPITULASI DATA NILAI (TERPISAH LITERASI & NUMERASI) */}
       {activeTab === 'rekap' && (
         <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-black text-slate-900">Rekapitulasi Data Hasil Tes Siswa</h3>
-                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  {filteredRecords.length} Data Terdaftar
-                </span>
+          <div className="flex flex-col gap-4 border-b border-slate-100 pb-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-black text-slate-900">Rekapitulasi Nilai Literasi &amp; Numerasi</h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    {filteredRecords.length} Data
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 font-medium">
+                  Daftar nilai siswa dari CBT SiMantri dan Excel. Pilih Literasi atau Numerasi untuk melihat dan mengunduh laporan secara terpisah.
+                </p>
               </div>
-              <p className="text-xs text-slate-500 font-medium">
-                Pangkalan rekam data terintegrasi dari CBT Live, Google Form Excel (Anti-Ganda), dan data historis SMAN 3 Tumijajar.
-              </p>
+
+              {/* Domain Separation Tab Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRekapFilterType('SEMUA')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                    rekapFilterType === 'SEMUA' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Semua ({litnumRecords.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRekapFilterType('literasi')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                    rekapFilterType === 'literasi' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-indigo-800 hover:bg-indigo-50'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Literasi ({litnumRecords.filter((r) => r.type === 'literasi').length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRekapFilterType('numerasi')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                    rekapFilterType === 'numerasi' ? 'bg-teal-600 text-white shadow-2xs' : 'text-teal-800 hover:bg-teal-50'
+                  }`}
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Numerasi ({litnumRecords.filter((r) => r.type === 'numerasi').length})</span>
+                </button>
+              </div>
             </div>
 
-            {/* Toolbar Filters & Export Button */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Search Box */}
-              <div className="relative min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Cari siswa..."
-                  value={rekapSearchText}
-                  onChange={(e) => setRekapSearchText(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+            {/* Domain Quick Summary Stats */}
+            {(() => {
+              const litList = litnumRecords.filter((r) => (rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass) && r.type === 'literasi');
+              const numList = litnumRecords.filter((r) => (rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass) && r.type === 'numerasi');
+              const litAvg = litList.length > 0 ? Math.round(litList.reduce((a, b) => a + b.score, 0) / litList.length) : 0;
+              const numAvg = numList.length > 0 ? Math.round(numList.reduce((a, b) => a + b.score, 0) / numList.length) : 0;
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="px-4 py-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between">
+                    <span className="font-extrabold text-indigo-900 flex items-center gap-1.5">
+                      <BookOpen className="w-4 h-4 text-indigo-600" /> Ringkasan Literasi:
+                    </span>
+                    <span className="font-mono font-black text-indigo-800">
+                      {litList.length} data • Rata-rata {litAvg}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2.5 rounded-2xl bg-teal-50/70 border border-teal-200 flex items-center justify-between">
+                    <span className="font-extrabold text-teal-900 flex items-center gap-1.5">
+                      <Calculator className="w-4 h-4 text-teal-600" /> Ringkasan Numerasi:
+                    </span>
+                    <span className="font-mono font-black text-teal-800">
+                      {numList.length} data • Rata-rata {numAvg}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Toolbar Filters & Separated PDF / Excel Export Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Search Box */}
+                <div className="relative min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Cari siswa..."
+                    value={rekapSearchText}
+                    onChange={(e) => setRekapSearchText(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                {/* Class Filter */}
+                <select
+                  value={rekapFilterClass}
+                  onChange={(e) => setRekapFilterClass(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="SEMUA">Semua Kelas</option>
+                  {(state?.classes || []).map((c) => (
+                    <option key={c.id} value={c.nama}>{c.nama}</option>
+                  ))}
+                </select>
               </div>
 
-              {/* Class Filter */}
-              <select
-                value={rekapFilterClass}
-                onChange={(e) => setRekapFilterClass(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="SEMUA">Semua Kelas</option>
-                {(state?.classes || []).map((c) => (
-                  <option key={c.id} value={c.nama}>{c.nama}</option>
-                ))}
-              </select>
-
-              {/* Domain Filter */}
-              <select
-                value={rekapFilterType}
-                onChange={(e) => setRekapFilterType(e.target.value as any)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="SEMUA">Semua Jenis (Lit/Num)</option>
-                <option value="literasi">Literasi</option>
-                <option value="numerasi">Numerasi</option>
-              </select>
-
-              {/* Export Excel Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (filteredRecords.length === 0) {
-                    showToast('Data Kosong', 'Tidak ada data rekap untuk diunduh.', 'warning');
-                    return;
-                  }
-                  const exportData = filteredRecords.map((r, idx) => {
-                    const c = getLitNumCapaian(r.score);
-                    return {
-                      'No': idx + 1,
-                      'Nama Siswa': r.studentName,
-                      'Kelas': r.kelas,
-                      'Domain': r.type.toUpperCase(),
-                      'Skor Hasil': r.score,
-                      'Capaian Kemendikbud': c.label,
-                      'Sumber Data': r.source === 'google_form_excel' ? `Google Form Excel (${r.fileName || ''})` : 'CBT System Live',
-                      'Tanggal Pelaksanaan': r.date,
-                      'Catatan Anti-Ganda': r.notes || '-'
-                    };
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['literasi', 'numerasi', 'SEMUA'] as const).map((dom) => {
+                  const baseList = litnumRecords.filter((r) => {
+                    const mClass = rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass;
+                    const mType = dom === 'SEMUA' || r.type === dom;
+                    return mClass && mType;
                   });
-                  const ws = XLSX.utils.json_to_sheet(exportData);
-                  const wb = XLSX.utils.book_new();
-                  XLSX.utils.book_append_sheet(wb, ws, 'Rekap LitNum Clean');
-                  XLSX.writeFile(wb, `Rekap_Literasi_Numerasi_SMANTRI_${new Date().toISOString().split('T')[0]}.xlsx`);
-                  showToast('Ekspor Berhasil', 'File Rekap Nilai Literasi & Numerasi berhasil diunduh.', 'success');
-                }}
-                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Unduh Excel</span>
-              </button>
+                  const domLabel = dom === 'literasi' ? 'Literasi' : dom === 'numerasi' ? 'Numerasi' : 'Semua';
+                  return (
+                    <React.Fragment key={dom}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (baseList.length === 0) {
+                            showToast('Data Kosong', `Tidak ada data ${domLabel} untuk diunduh.`, 'warning');
+                            return;
+                          }
+                          await exportLitNumRekapPdfReport(baseList, dom, state?.schoolInfo, rekapFilterClass);
+                          showToast('PDF Siap', `Rekap PDF ${domLabel} berhasil diunduh.`, 'success');
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer transition-all whitespace-nowrap ${
+                          dom === 'literasi'
+                            ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                            : dom === 'numerasi'
+                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                            : 'bg-slate-700 hover:bg-slate-800 text-white'
+                        }`}
+                      >
+                        <FileText className="w-3 h-3" />
+                        <span>PDF {domLabel}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (baseList.length === 0) {
+                            showToast('Data Kosong', `Tidak ada data ${domLabel} untuk diunduh.`, 'warning');
+                            return;
+                          }
+                          const exportData = baseList.map((r, idx) => {
+                            const c = getLitNumCapaian(r.score);
+                            return {
+                              'No': idx + 1,
+                              'Nama Siswa': r.studentName,
+                              'Kelas': r.kelas,
+                              'Jenis Tes': r.type === 'literasi' ? 'Literasi' : 'Numerasi',
+                              'Skor Hasil': r.score,
+                              'Kategori Capaian': c.label,
+                              'Sumber Data': r.source === 'google_form_excel' ? `Excel (${r.fileName || ''})` : 'CBT SiMantri',
+                              'Tanggal Tes': r.date,
+                            };
+                          });
+                          const ws = XLSX.utils.json_to_sheet(exportData);
+                          const wb = XLSX.utils.book_new();
+                          XLSX.utils.book_append_sheet(wb, ws, `Rekap ${domLabel}`);
+                          const fileTag = dom === 'literasi' ? 'Literasi' : dom === 'numerasi' ? 'Numerasi' : 'LitNum_Gabungan';
+                          XLSX.writeFile(wb, `Rekap_${fileTag}_SMANTRI_${new Date().toISOString().split('T')[0]}.xlsx`);
+                          showToast('Ekspor Berhasil', `File Excel ${domLabel} berhasil diunduh.`, 'success');
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer transition-all whitespace-nowrap ${
+                          dom === 'literasi'
+                            ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
+                            : dom === 'numerasi'
+                            ? 'bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        }`}
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Excel {domLabel}</span>
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -3705,6 +3935,16 @@ export const LitNumManagementView: React.FC = () => {
       )}
         </motion.div>
       </AnimatePresence>
+
+      <AIProgressBar
+        isOpen={isUploadingLitNumBank}
+        title="Membaca Soal & Kunci LitNum"
+        subtitle={`Mengekstrak soal ${selectedDay === 'selasa' ? 'Literasi' : 'Numerasi'} secara bertahap...`}
+        steps={LITNUM_BANK_STEPS}
+        activeStepIndex={litNumBankStepIndex}
+        progressPercent={litNumBankProgress}
+        estimatedSeconds={5}
+      />
     </div>
   );
 };

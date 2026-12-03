@@ -1441,7 +1441,7 @@ export const ExamManagementView: React.FC = () => {
                     <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                       <div className="flex items-center gap-2">
                         <img
-                          src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                          src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                           alt="Logo"
                           className="h-7 w-auto object-contain"
                         />

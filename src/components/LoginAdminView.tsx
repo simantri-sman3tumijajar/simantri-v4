@@ -309,8 +309,8 @@ export const LoginAdminView: React.FC = () => {
         {/* Logos & School Title */}
         <div className="flex items-center justify-center gap-4 mb-4">
           <OptimizedPicture
-            src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-            fallbackSrc="https://iili.io/n1vlpFS.png"
+            src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+            fallbackSrc="https://iili.io/onSxUHF.png"
             alt="Logo Provinsi Lampung"
             priority
             sizes="56px"
@@ -320,8 +320,8 @@ export const LoginAdminView: React.FC = () => {
           />
           <div className="h-10 w-px bg-white/30" />
           <OptimizedPicture
-            src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-            fallbackSrc="https://iili.io/n1vlf2t.png"
+            src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+            fallbackSrc="https://iili.io/onSzezG.png"
             alt="Logo SMAN 3 Tumijajar"
             priority
             sizes="56px"

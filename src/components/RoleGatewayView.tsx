@@ -165,8 +165,8 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
           {/* Logo Lockup */}
           <div className="flex items-center justify-center gap-3 mb-6">
             <OptimizedPicture
-              src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-              fallbackSrc="https://iili.io/n1vlpFS.png"
+              src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+              fallbackSrc="https://iili.io/onSxUHF.png"
               alt="Logo Provinsi"
               priority
               sizes="(max-width: 640px) 48px, 56px"
@@ -176,8 +176,8 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
             />
             <div className="h-8 w-px bg-slate-300" />
             <OptimizedPicture
-              src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-              fallbackSrc="https://iili.io/n1vlf2t.png"
+              src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+              fallbackSrc="https://iili.io/onSzezG.png"
               alt="Logo Sekolah"
               priority
               sizes="(max-width: 640px) 48px, 56px"
@@ -247,8 +247,8 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
           {/* Official Logos */}
           <div className="flex items-center justify-center gap-4 mb-3">
             <OptimizedPicture
-              src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
-              fallbackSrc="https://iili.io/n1vlpFS.png"
+              src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
+              fallbackSrc="https://iili.io/onSxUHF.png"
               alt="Logo Provinsi Lampung"
               priority
               sizes="(max-width: 640px) 56px, 64px"
@@ -258,8 +258,8 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
             />
             <div className="h-10 w-px bg-slate-300/80" />
             <OptimizedPicture
-              src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-              fallbackSrc="https://iili.io/n1vlf2t.png"
+              src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+              fallbackSrc="https://iili.io/onSzezG.png"
               alt={school?.namaSekolah || 'Logo SMAN 3 Tumijajar'}
               priority
               sizes="(max-width: 640px) 56px, 64px"

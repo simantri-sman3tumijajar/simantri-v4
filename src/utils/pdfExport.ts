@@ -90,9 +90,16 @@ export async function drawOfficialKop(
   const centerX = pageWidth / 2;
   const printWidth = pageWidth - marginLeft - marginRight;
 
-  // Load logos
-  const logoProvBase64 = await getBase64ImageFromUrl(schoolInfo.logoProvinsiUrl);
-  const logoSekolahBase64 = await getBase64ImageFromUrl(schoolInfo.logoSekolahUrl);
+  // Load logos (enforce official Provinsi kiri & Sekolah kanan if missing or legacy)
+  const legacyLogoRe = /(n1vlpFS|n1vlf2t|nl0FZGe|nl02Et1)/i;
+  const provUrl = (!schoolInfo.logoProvinsiUrl || legacyLogoRe.test(schoolInfo.logoProvinsiUrl))
+    ? 'https://iili.io/onSxUHF.png'
+    : schoolInfo.logoProvinsiUrl;
+  const sekolahUrl = (!schoolInfo.logoSekolahUrl || legacyLogoRe.test(schoolInfo.logoSekolahUrl))
+    ? 'https://iili.io/onSzezG.png'
+    : schoolInfo.logoSekolahUrl;
+  const logoProvBase64 = await getBase64ImageFromUrl(provUrl);
+  const logoSekolahBase64 = await getBase64ImageFromUrl(sekolahUrl);
 
   const logoScale = (schoolInfo.logoSekolahScale || 100) / 100;
   const logoSize = Math.min(23 * logoScale, 26);
@@ -1167,8 +1174,8 @@ export async function exportAuthenticProofPDF(
     alamat: 'Tiyuh Makarti Suku 3, Kec. Tumijajar, Kab. Tulang Bawang Barat, Lampung Kode Pos 34794',
     email: 'smantitumijajar@gmail.com',
     website: 'https://sman3tumijajar.sch.id',
-    logoProvinsiUrl: 'https://iili.io/nl0FZGe.png',
-    logoSekolahUrl: 'https://iili.io/nl02Et1.png',
+    logoProvinsiUrl: 'https://iili.io/onSxUHF.png',
+    logoSekolahUrl: 'https://iili.io/onSzezG.png',
   } as SchoolInfo);
 
   const startY = await drawOfficialKop(doc, school);
@@ -2263,8 +2270,8 @@ export async function exportExamCardsPDF(
   const cardWidth = 90; // (210 - 20 - 10) / 2 = 90mm (prevents horizontal overflow on A4)
   const cardHeight = 112; // Compact height hugging content with padding, eliminating giant empty whitespace
 
-  const logoSekolahBase64 = await getBase64ImageFromUrl(schoolInfo.logoSekolahUrl || 'https://iili.io/n1vlf2t.png');
-  const logoProvBase64 = await getBase64ImageFromUrl(schoolInfo.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png');
+  const logoSekolahBase64 = await getBase64ImageFromUrl(schoolInfo.logoSekolahUrl || 'https://iili.io/onSzezG.png');
+  const logoProvBase64 = await getBase64ImageFromUrl(schoolInfo.logoProvinsiUrl || 'https://iili.io/onSxUHF.png');
   const rawSignatureUrl = schoolInfo.tandaTanganKepsekUrl || DEFAULT_OFFICIAL_SIGNATURE_ASSET;
   const signatureBase64 = await processSignatureImage(rawSignatureUrl);
   const principalData = getOfficialPrincipalData(schoolInfo);
@@ -2310,17 +2317,17 @@ export async function exportExamCardsPDF(
       const kopH = 20;
       doc.rect(x, y, cardWidth, kopH);
 
-      // Left Logo (Sekolah)
-      if (logoSekolahBase64) {
+      // Left Logo (Provinsi)
+      if (logoProvBase64) {
         try {
-          doc.addImage(logoSekolahBase64, 'PNG', x + 2, y + 2, 14, 15);
+          doc.addImage(logoProvBase64, 'PNG', x + 2, y + 2, 14, 15);
         } catch (e) {}
       }
 
-      // Right Logo (Provinsi)
-      if (logoProvBase64) {
+      // Right Logo (Sekolah)
+      if (logoSekolahBase64) {
         try {
-          doc.addImage(logoProvBase64, 'PNG', x + cardWidth - 16, y + 2, 14, 15);
+          doc.addImage(logoSekolahBase64, 'PNG', x + cardWidth - 16, y + 2, 14, 15);
         } catch (e) {}
       }
 
@@ -2746,8 +2753,8 @@ export async function exportExamAttendancePDF(
   const printWidth = pageWidth - marginLeft - marginRight;
   const centerX = pageWidth / 2;
 
-  const logoSekolahBase64 = await getBase64ImageFromUrl(schoolInfo.logoSekolahUrl || 'https://iili.io/n1vlf2t.png');
-  const logoProvBase64 = await getBase64ImageFromUrl(schoolInfo.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png');
+  const logoSekolahBase64 = await getBase64ImageFromUrl(schoolInfo.logoSekolahUrl || 'https://iili.io/onSzezG.png');
+  const logoProvBase64 = await getBase64ImageFromUrl(schoolInfo.logoProvinsiUrl || 'https://iili.io/onSxUHF.png');
 
   // Calculate grade level and group name
   let gradeLevel = 'X / XI / XII';
@@ -2785,12 +2792,12 @@ export async function exportExamAttendancePDF(
     const drawDSMartKopAndSubHeader = (docInstance: any) => {
       let y = marginTop;
 
-      // Kop Logos
-      if (logoSekolahBase64) {
-        try { docInstance.addImage(logoSekolahBase64, 'PNG', marginLeft, y, 16, 16); } catch (e) {}
-      }
+      // Kop Logos (Kiri = Provinsi, Kanan = Sekolah)
       if (logoProvBase64) {
-        try { docInstance.addImage(logoProvBase64, 'PNG', pageWidth - marginRight - 16, y, 16, 16); } catch (e) {}
+        try { docInstance.addImage(logoProvBase64, 'PNG', marginLeft, y, 16, 16); } catch (e) {}
+      }
+      if (logoSekolahBase64) {
+        try { docInstance.addImage(logoSekolahBase64, 'PNG', pageWidth - marginRight - 16, y, 16, 16); } catch (e) {}
       }
 
       // Title Text

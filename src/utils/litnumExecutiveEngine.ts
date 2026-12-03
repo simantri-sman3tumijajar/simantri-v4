@@ -3,9 +3,38 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { LitNumRecord, Assessment, Student, SchoolInfo } from '../types';
 import { getScoreDiagnosis } from './litnumRealtimeHelper';
-import { F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM, MARGIN_RIGHT_MM } from './pdfExport';
+import { F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM, MARGIN_RIGHT_MM, MARGIN_TOP_MM, drawOfficialKop } from './pdfExport';
 
 export type LitNumCategory = 'Mahir' | 'Cakap' | 'Dasar' | 'Perlu Intervensi Khusus';
+export type LitNumDomainFilter = 'all' | 'literasi' | 'numerasi';
+
+const OFFICIAL_PROVINSI_LOGO_URL = 'https://iili.io/onSxUHF.png';
+const OFFICIAL_SEKOLAH_LOGO_URL = 'https://iili.io/onSzezG.png';
+const LEGACY_LOGO_REGEX = /(n1vlpFS|n1vlf2t|nl0FZGe|nl02Et1)/i;
+
+function resolveOfficialSchoolInfo(school?: SchoolInfo): SchoolInfo {
+  const rawProv = school?.logoProvinsiUrl || '';
+  const rawSek = school?.logoSekolahUrl || '';
+  return {
+    ...(school || {}),
+    namaSekolah: school?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR',
+    nss: school?.nss || '30.1.1812.02.021',
+    npsn: school?.npsn || '69955116',
+    akreditasi: school?.akreditasi || 'B',
+    alamat: school?.alamat || 'Tiyuh Makarti Suku 3, Kec. Tumijajar, Kab. Tulang Bawang Barat, Lampung Kode Pos 34794',
+    email: school?.email || 'smantitumijajar@gmail.com',
+    website: school?.website || 'https://sman3tumijajar.sch.id',
+    kepalaSekolah: school?.kepalaSekolah || 'Drs. H. KEPALA SEKOLAH, M.Pd.',
+    nipKepalaSekolah: school?.nipKepalaSekolah || '19700101 199503 1 001',
+    tahunAjaranAktif: school?.tahunAjaranAktif || '2026/2027',
+    semesterAktif: school?.semesterAktif || 'Ganjil',
+    provinsiText: school?.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG',
+    logoProvinsiUrl: !rawProv || LEGACY_LOGO_REGEX.test(rawProv) ? OFFICIAL_PROVINSI_LOGO_URL : rawProv,
+    logoSekolahUrl: !rawSek || LEGACY_LOGO_REGEX.test(rawSek) ? OFFICIAL_SEKOLAH_LOGO_URL : rawSek,
+    logoSekolahScale: school?.logoSekolahScale ?? 100,
+    tandaTanganKepsekUrl: school?.tandaTanganKepsekUrl,
+  };
+}
 
 export interface UnifiedLitNumStudentProfile {
   studentId: string;
@@ -561,13 +590,15 @@ export function buildUnifiedLitNumDataset(
 }
 
 /**
- * Generates an executive PDF report formatted for F4 Paper for official accountability to the Principal.
+ * Generates an F4 PDF report formatted with Official Kop Surat (Provinsi left, Sekolah right)
+ * Supporting separated Literasi, Numerasi, or Combined output.
  */
 export async function exportExecutiveLitNumPdfReport(
   profiles: UnifiedLitNumStudentProfile[],
   stats: LitNumExecutiveStats,
   school: SchoolInfo | undefined,
-  filterDescription: string = 'Seluruh Rombel'
+  filterDescription: string = 'Seluruh Rombel',
+  domainFilter: LitNumDomainFilter = 'all'
 ): Promise<void> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -575,46 +606,47 @@ export async function exportExecutiveLitNumPdfReport(
     format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM],
   });
 
+  const resolvedSchool = resolveOfficialSchoolInfo(school);
   const pageWidth = F4_PAPER_WIDTH_MM;
   const contentWidth = pageWidth - MARGIN_LEFT_MM - MARGIN_RIGHT_MM;
-  let currentY = 14;
 
-  // 1. Official Kop Surat SMAN 3 Tumijajar
-  doc.setFont('times', 'bold');
-  doc.setFontSize(10);
-  doc.text('PEMERINTAH PROVINSI LAMPUNG', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 4.5;
-  doc.text('DINAS PENDIDIKAN DAN KEBUDAYAAN', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 4.5;
-  doc.setFontSize(12);
-  doc.text(school?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 4.5;
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('NPSN: 10804474 • NSS: 301120408003 • Status Akreditasi: A (Amat Baik)', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 3.8;
-  doc.text(school?.alamat || 'Jl. Raya Daya Sakti, Kec. Tumijajar, Kab. Tulang Bawang Barat, Lampung 34692', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 4;
+  // 1. Official Kop Surat with Left Provinsi Logo & Right Sekolah Logo
+  let currentY = await drawOfficialKop(doc, resolvedSchool, MARGIN_TOP_MM, { fontFamily: 'times' });
+  currentY += 5;
 
-  // Double border line
-  doc.setLineWidth(0.8);
-  doc.line(MARGIN_LEFT_MM, currentY, pageWidth - MARGIN_RIGHT_MM, currentY);
-  currentY += 1;
-  doc.setLineWidth(0.2);
-  doc.line(MARGIN_LEFT_MM, currentY, pageWidth - MARGIN_RIGHT_MM, currentY);
-  currentY += 7;
+  const domainTitle =
+    domainFilter === 'literasi'
+      ? 'LAPORAN HASIL ASESMEN LITERASI'
+      : domainFilter === 'numerasi'
+      ? 'LAPORAN HASIL ASESMEN NUMERASI'
+      : 'LAPORAN HASIL ASESMEN LITERASI & NUMERASI';
 
   // 2. Report Title & Meta
   doc.setFont('times', 'bold');
   doc.setFontSize(12);
-  doc.text('LAPORAN HASIL ASESMEN LITERASI & NUMERASI (LITNUM)', pageWidth / 2, currentY, { align: 'center' });
+  doc.text(domainTitle, pageWidth / 2, currentY, { align: 'center' });
   currentY += 4.5;
   doc.setFontSize(9.5);
   doc.setFont('times', 'normal');
-  doc.text(`Tahun Pelajaran: ${school?.tahunAjaranAktif || '2026/2027'} • Semester: ${school?.semesterAktif || 'Ganjil'} • Filter: ${filterDescription}`, pageWidth / 2, currentY, { align: 'center' });
+  doc.text(
+    `Tahun Pelajaran: ${resolvedSchool.tahunAjaranAktif} • Semester: ${resolvedSchool.semesterAktif} • Filter: ${filterDescription}`,
+    pageWidth / 2,
+    currentY,
+    { align: 'center' }
+  );
   currentY += 6;
 
-  // 3. Executive KPI Summary Box
+  // Domain-scoped profiles & KPI numbers
+  const domainProfiles =
+    domainFilter === 'literasi'
+      ? profiles.filter((p) => p.literasiScore !== null)
+      : domainFilter === 'numerasi'
+      ? profiles.filter((p) => p.numerasiScore !== null)
+      : profiles;
+
+  const reportProfiles = domainProfiles.length > 0 ? domainProfiles : profiles;
+
+  // 3. KPI Summary Box
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(MARGIN_LEFT_MM, currentY, contentWidth, 24, 2, 2, 'FD');
@@ -622,140 +654,281 @@ export async function exportExecutiveLitNumPdfReport(
   const colW = contentWidth / 4;
   const boxTop = currentY + 6;
 
-  // KPI 1: Peserta
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8);
-  doc.text('TOTAL PESERTA TERDATA', MARGIN_LEFT_MM + colW * 0.5, boxTop, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.setFontSize(14);
-  doc.text(`${stats.totalTestedStudents} Siswa`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 7, { align: 'center' });
-  doc.setFontSize(7.5);
-  doc.setFont('times', 'normal');
-  doc.text(`Partisipasi: ${stats.participationRate}%`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 12, { align: 'center' });
+  if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
+    const isLit = domainFilter === 'literasi';
+    const domainLabel = isLit ? 'LITERASI' : 'NUMERASI';
+    const testedList = reportProfiles.filter((p) => (isLit ? p.literasiScore !== null : p.numerasiScore !== null));
+    const testedCount = testedList.length;
+    const partRate = profiles.length > 0 ? Math.round((testedCount / profiles.length) * 100) : 0;
+    const avgScore = isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore;
+    const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
+    const mahirCakap = cats.mahir + cats.cakap;
+    const tuntasCount = testedList.filter((p) => ((isLit ? p.literasiScore : p.numerasiScore) ?? 0) >= stats.kktpThreshold).length;
+    const passRate = testedCount > 0 ? Math.round((tuntasCount / testedCount) * 100) : 0;
 
-  // KPI 2: Rata-rata Literasi
-  doc.text('RATA-RATA LITERASI', MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.setFontSize(14);
-  doc.text(`${stats.avgLiterasiScore}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
-  doc.setFontSize(7.5);
-  doc.setFont('times', 'normal');
-  doc.text(`Kategori: ${getLitNumCategory(stats.avgLiterasiScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
+    // KPI 1
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8);
+    doc.text(`PESERTA ${domainLabel}`, MARGIN_LEFT_MM + colW * 0.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${testedCount} Siswa`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Partisipasi: ${partRate}%`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 12, { align: 'center' });
 
-  // KPI 3: Rata-rata Numerasi
-  doc.text('RATA-RATA NUMERASI', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.setFontSize(14);
-  doc.text(`${stats.avgNumerasiScore}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
-  doc.setFontSize(7.5);
-  doc.setFont('times', 'normal');
-  doc.text(`Kategori: ${getLitNumCategory(stats.avgNumerasiScore)}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
+    // KPI 2
+    doc.text(`RATA-RATA ${domainLabel}`, MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${avgScore}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Kategori: ${getLitNumCategory(avgScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
 
-  // KPI 4: Ketuntasan KKTP
-  doc.text('KETUNTASAN (KKTP >= 75)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.setFontSize(14);
-  doc.text(`${stats.passingRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
-  doc.setFontSize(7.5);
-  doc.setFont('times', 'normal');
-  doc.text(`Rata2 Gabungan: ${stats.overallAverageScore}`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
+    // KPI 3
+    doc.text('MAHIR + CAKAP (>= 70)', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${mahirCakap} Siswa`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`${testedCount > 0 ? Math.round((mahirCakap / testedCount) * 100) : 0}% mencapai minimum`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
+
+    // KPI 4
+    doc.text(`KETUNTASAN (KKTP ${stats.kktpThreshold})`, MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${passRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`${tuntasCount} dari ${testedCount} siswa`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
+  } else {
+    // Combined KPI 1: Peserta
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8);
+    doc.text('TOTAL PESERTA TERDATA', MARGIN_LEFT_MM + colW * 0.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${stats.totalTestedStudents} Siswa`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Partisipasi: ${stats.participationRate}%`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 12, { align: 'center' });
+
+    // Combined KPI 2: Rata-rata Literasi
+    doc.text('RATA-RATA LITERASI', MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${stats.avgLiterasiScore}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Kategori: ${getLitNumCategory(stats.avgLiterasiScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
+
+    // Combined KPI 3: Rata-rata Numerasi
+    doc.text('RATA-RATA NUMERASI', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${stats.avgNumerasiScore}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Kategori: ${getLitNumCategory(stats.avgNumerasiScore)}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
+
+    // Combined KPI 4: Ketuntasan KKTP
+    doc.text(`KETUNTASAN (KKTP >= ${stats.kktpThreshold})`, MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.text(`${stats.passingRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
+    doc.setFontSize(7.5);
+    doc.setFont('times', 'normal');
+    doc.text(`Rata2 Gabungan: ${stats.overallAverageScore}`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
+  }
 
   currentY += 28;
 
-  // 4. Sebaran Spektrum Kemampuan Kemendikbudristek
+  // 4. Ringkasan Capaian Kemampuan
   doc.setFont('times', 'bold');
   doc.setFontSize(9);
-  doc.text('A. Ringkasan Spektrum Kemampuan Standar ANBK & Rapor Pendidikan', MARGIN_LEFT_MM, currentY);
+  const spectrumHeading =
+    domainFilter === 'literasi'
+      ? 'A. Ringkasan Kategori Capaian Literasi (Standar Rapor Pendidikan)'
+      : domainFilter === 'numerasi'
+      ? 'A. Ringkasan Kategori Capaian Numerasi (Standar Rapor Pendidikan)'
+      : 'A. Ringkasan Kategori Capaian Standar ANBK & Rapor Pendidikan';
+  doc.text(spectrumHeading, MARGIN_LEFT_MM, currentY);
   currentY += 3;
 
-  autoTable(doc, {
-    startY: currentY,
-    margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
-    head: [['Spektrum Kemahiran', 'Rentang Skor', 'Literasi (Siswa)', 'Numerasi (Siswa)', 'Total Gabungan', 'Persentase']],
-    body: [
-      ['Mahir', '85 - 100', `${stats.literasiCategories.mahir} org`, `${stats.numerasiCategories.mahir} org`, `${stats.categoryDistribution.mahirCount} org`, `${stats.categoryDistribution.mahirPercent}%`],
-      ['Cakap', '70 - 84', `${stats.literasiCategories.cakap} org`, `${stats.numerasiCategories.cakap} org`, `${stats.categoryDistribution.cakapCount} org`, `${stats.categoryDistribution.cakapPercent}%`],
-      ['Dasar', '40 - 69', `${stats.literasiCategories.dasar} org`, `${stats.numerasiCategories.dasar} org`, `${stats.categoryDistribution.dasarCount} org`, `${stats.categoryDistribution.dasarPercent}%`],
-      ['Perlu Intervensi Khusus', '0 - 39', `${stats.literasiCategories.intervensi} org`, `${stats.numerasiCategories.intervensi} org`, `${stats.categoryDistribution.intervensiCount} org`, `${stats.categoryDistribution.intervensiPercent}%`],
-    ],
-    theme: 'grid',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontSize: 8,
-      halign: 'center',
-      font: 'times',
-    },
-    bodyStyles: {
-      fontSize: 8,
-      font: 'times',
-    },
-    columnStyles: {
-      0: { fontStyle: 'bold' },
-      1: { halign: 'center' },
-      2: { halign: 'center' },
-      3: { halign: 'center' },
-      4: { halign: 'center', fontStyle: 'bold' },
-      5: { halign: 'center', fontStyle: 'bold' },
-    },
-  });
+  if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
+    const isLit = domainFilter === 'literasi';
+    const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
+    const totalDom = cats.mahir + cats.cakap + cats.dasar + cats.intervensi;
+    const pct = (n: number) => (totalDom > 0 ? Math.round((n / totalDom) * 100) : 0);
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+      head: [['Kategori Capaian', 'Rentang Skor', `Jumlah Siswa (${isLit ? 'Literasi' : 'Numerasi'})`, 'Persentase']],
+      body: [
+        ['Mahir', '85 - 100', `${cats.mahir} siswa`, `${pct(cats.mahir)}%`],
+        ['Cakap', '70 - 84', `${cats.cakap} siswa`, `${pct(cats.cakap)}%`],
+        ['Dasar', '40 - 69', `${cats.dasar} siswa`, `${pct(cats.dasar)}%`],
+        ['Perlu Intervensi Khusus', '0 - 39', `${cats.intervensi} siswa`, `${pct(cats.intervensi)}%`],
+      ],
+      theme: 'grid',
+      headStyles: {
+        fillColor: isLit ? [67, 56, 202] : [13, 148, 136],
+        textColor: [255, 255, 255],
+        fontSize: 8,
+        halign: 'center',
+        font: 'times',
+      },
+      bodyStyles: { fontSize: 8, font: 'times' },
+      columnStyles: {
+        0: { fontStyle: 'bold' },
+        1: { halign: 'center' },
+        2: { halign: 'center', fontStyle: 'bold' },
+        3: { halign: 'center', fontStyle: 'bold' },
+      },
+    });
+  } else {
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+      head: [['Kategori Capaian', 'Rentang Skor', 'Literasi (Siswa)', 'Numerasi (Siswa)', 'Total Gabungan', 'Persentase']],
+      body: [
+        ['Mahir', '85 - 100', `${stats.literasiCategories.mahir} org`, `${stats.numerasiCategories.mahir} org`, `${stats.categoryDistribution.mahirCount} org`, `${stats.categoryDistribution.mahirPercent}%`],
+        ['Cakap', '70 - 84', `${stats.literasiCategories.cakap} org`, `${stats.numerasiCategories.cakap} org`, `${stats.categoryDistribution.cakapCount} org`, `${stats.categoryDistribution.cakapPercent}%`],
+        ['Dasar', '40 - 69', `${stats.literasiCategories.dasar} org`, `${stats.numerasiCategories.dasar} org`, `${stats.categoryDistribution.dasarCount} org`, `${stats.categoryDistribution.dasarPercent}%`],
+        ['Perlu Intervensi Khusus', '0 - 39', `${stats.literasiCategories.intervensi} org`, `${stats.numerasiCategories.intervensi} org`, `${stats.categoryDistribution.intervensiCount} org`, `${stats.categoryDistribution.intervensiPercent}%`],
+      ],
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontSize: 8,
+        halign: 'center',
+        font: 'times',
+      },
+      bodyStyles: { fontSize: 8, font: 'times' },
+      columnStyles: {
+        0: { fontStyle: 'bold' },
+        1: { halign: 'center' },
+        2: { halign: 'center' },
+        3: { halign: 'center' },
+        4: { halign: 'center', fontStyle: 'bold' },
+        5: { halign: 'center', fontStyle: 'bold' },
+      },
+    });
+  }
 
   currentY = (doc as any).lastAutoTable.finalY + 7;
 
-  // 5. Tabel Rekapitulasi Nilai Siswa
+  // 5. Tabel Daftar Nilai Siswa
   doc.setFont('times', 'bold');
   doc.setFontSize(9);
-  doc.text('B. Daftar Nilai dan Rekapitulasi Hasil Asesmen Siswa', MARGIN_LEFT_MM, currentY);
+  const tableHeading =
+    domainFilter === 'literasi'
+      ? 'B. Daftar Nilai & Capaian Literasi Siswa'
+      : domainFilter === 'numerasi'
+      ? 'B. Daftar Nilai & Capaian Numerasi Siswa'
+      : 'B. Daftar Nilai dan Rekapitulasi Hasil Asesmen Siswa';
+  doc.text(tableHeading, MARGIN_LEFT_MM, currentY);
   currentY += 3;
 
-  const tableRows = profiles.map((p, idx) => [
-    idx + 1,
-    p.nis,
-    p.nama,
-    p.kelas,
-    p.literasiScore !== null ? p.literasiScore : '-',
-    p.numerasiScore !== null ? p.numerasiScore : '-',
-    p.combinedAverage !== null ? p.combinedAverage : '-',
-    p.overallCapaian,
-    p.sourceLabel,
-  ]);
+  if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
+    const isLit = domainFilter === 'literasi';
+    const tableRows = reportProfiles.map((p, idx) => {
+      const score = isLit ? p.literasiScore : p.numerasiScore;
+      const cap = isLit ? p.capaianLiterasi : p.capaianNumerasi;
+      const statusKktp = score === null ? 'Belum Tes' : score >= stats.kktpThreshold ? 'Tuntas' : 'Belum Tuntas';
+      return [
+        idx + 1,
+        p.nis,
+        p.nama,
+        p.kelas,
+        score !== null ? score : '-',
+        cap,
+        statusKktp,
+        p.sourceLabel,
+      ];
+    });
 
-  autoTable(doc, {
-    startY: currentY,
-    margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
-    head: [['No', 'NIS', 'Nama Siswa', 'Kelas', 'Skor Lit', 'Skor Num', 'Rata2', 'Capaian Mutu', 'Sumber Data']],
-    body: tableRows,
-    theme: 'grid',
-    headStyles: {
-      fillColor: [67, 56, 202],
-      textColor: [255, 255, 255],
-      fontSize: 7.5,
-      halign: 'center',
-      font: 'times',
-    },
-    bodyStyles: {
-      fontSize: 7.5,
-      font: 'times',
-    },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 8 },
-      1: { halign: 'center', cellWidth: 16 },
-      2: { cellWidth: 46 },
-      3: { halign: 'center', cellWidth: 14 },
-      4: { halign: 'center', cellWidth: 15 },
-      5: { halign: 'center', cellWidth: 15 },
-      6: { halign: 'center', cellWidth: 15, fontStyle: 'bold' },
-      7: { halign: 'center', cellWidth: 28 },
-      8: { cellWidth: 25 },
-    },
-    didDrawPage: (data) => {
-      // Footer page numbering
-      const str = `Halaman ${doc.getNumberOfPages()} • Sistem Informasi SiMantri SMAN 3 Tumijajar`;
-      doc.setFontSize(7.5);
-      doc.setFont('times', 'italic');
-      doc.text(str, pageWidth / 2, F4_PAPER_HEIGHT_MM - 8, { align: 'center' });
-    },
-  });
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+      head: [['No', 'NIS', 'Nama Siswa', 'Kelas', isLit ? 'Skor Literasi' : 'Skor Numerasi', 'Kategori Capaian', 'Status KKTP', 'Sumber Data']],
+      body: tableRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: isLit ? [67, 56, 202] : [13, 148, 136],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        halign: 'center',
+        font: 'times',
+      },
+      bodyStyles: { fontSize: 7.5, font: 'times' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'center', cellWidth: 18 },
+        2: { cellWidth: 50 },
+        3: { halign: 'center', cellWidth: 16 },
+        4: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+        5: { halign: 'center', cellWidth: 28 },
+        6: { halign: 'center', cellWidth: 18 },
+        7: { cellWidth: 24 },
+      },
+      didDrawPage: () => {
+        const str = `Halaman ${doc.getNumberOfPages()} • Sistem Informasi SiMantri ${resolvedSchool.namaSekolah}`;
+        doc.setFontSize(7.5);
+        doc.setFont('times', 'italic');
+        doc.text(str, pageWidth / 2, F4_PAPER_HEIGHT_MM - 8, { align: 'center' });
+      },
+    });
+  } else {
+    const tableRows = reportProfiles.map((p, idx) => [
+      idx + 1,
+      p.nis,
+      p.nama,
+      p.kelas,
+      p.literasiScore !== null ? p.literasiScore : '-',
+      p.numerasiScore !== null ? p.numerasiScore : '-',
+      p.combinedAverage !== null ? p.combinedAverage : '-',
+      p.overallCapaian,
+      p.sourceLabel,
+    ]);
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+      head: [['No', 'NIS', 'Nama Siswa', 'Kelas', 'Skor Lit', 'Skor Num', 'Rata2', 'Capaian', 'Sumber Data']],
+      body: tableRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [67, 56, 202],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        halign: 'center',
+        font: 'times',
+      },
+      bodyStyles: { fontSize: 7.5, font: 'times' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'center', cellWidth: 16 },
+        2: { cellWidth: 46 },
+        3: { halign: 'center', cellWidth: 14 },
+        4: { halign: 'center', cellWidth: 15 },
+        5: { halign: 'center', cellWidth: 15 },
+        6: { halign: 'center', cellWidth: 15, fontStyle: 'bold' },
+        7: { halign: 'center', cellWidth: 28 },
+        8: { cellWidth: 25 },
+      },
+      didDrawPage: () => {
+        const str = `Halaman ${doc.getNumberOfPages()} • Sistem Informasi SiMantri ${resolvedSchool.namaSekolah}`;
+        doc.setFontSize(7.5);
+        doc.setFont('times', 'italic');
+        doc.text(str, pageWidth / 2, F4_PAPER_HEIGHT_MM - 8, { align: 'center' });
+      },
+    });
+  }
 
   // 6. Signature Block
   const finalY = (doc as any).lastAutoTable.finalY + 10;
@@ -774,49 +947,117 @@ export async function exportExecutiveLitNumPdfReport(
   doc.setFont('times', 'normal');
   doc.setFontSize(8.5);
 
-  // Left Signature: Koordinator LitNum
-  doc.text('Mengetahui / Mengesahkan,', MARGIN_LEFT_MM + 8, sigY);
-  doc.text('Koordinator Literasi & Numerasi,', MARGIN_LEFT_MM + 8, sigY + 4.5);
-  doc.text('SMAN 3 Tumijajar', MARGIN_LEFT_MM + 8, sigY + 9);
+  const coordLabel =
+    domainFilter === 'literasi'
+      ? 'Koordinator Literasi Sekolah,'
+      : domainFilter === 'numerasi'
+      ? 'Koordinator Numerasi Sekolah,'
+      : 'Koordinator Literasi & Numerasi,';
 
-  // Right Signature: Kepala Sekolah
+  doc.text('Mengetahui / Mengesahkan,', MARGIN_LEFT_MM + 8, sigY);
+  doc.text(coordLabel, MARGIN_LEFT_MM + 8, sigY + 4.5);
+  doc.text(resolvedSchool.namaSekolah, MARGIN_LEFT_MM + 8, sigY + 9);
+
   const rightSigX = pageWidth - MARGIN_RIGHT_MM - 60;
   doc.text(`Tumijajar, ${today}`, rightSigX, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar,', rightSigX, sigY + 4.5);
+  doc.text(`Kepala ${resolvedSchool.namaSekolah},`, rightSigX, sigY + 4.5);
 
   sigY += 26;
 
-  // Name Left
   doc.setFont('times', 'bold');
   doc.text('TIM KOORDINATOR LITNUM', MARGIN_LEFT_MM + 8, sigY);
   doc.setFont('times', 'normal');
   doc.text('NIP. -', MARGIN_LEFT_MM + 8, sigY + 4);
 
-  // Name Right
   doc.setFont('times', 'bold');
-  doc.text(school?.kepalaSekolah || 'Drs. H. KEPALA SEKOLAH, M.Pd.', rightSigX, sigY);
+  doc.text(resolvedSchool.kepalaSekolah, rightSigX, sigY);
   doc.setFont('times', 'normal');
-  doc.text(`NIP. ${school?.nipKepalaSekolah || '19700101 199503 1 001'}`, rightSigX, sigY + 4);
+  doc.text(`NIP. ${resolvedSchool.nipKepalaSekolah}`, rightSigX, sigY + 4);
 
-  // Save PDF
-  const filename = `Laporan_Eksekutif_LitNum_SMANTRI_${new Date().toISOString().split('T')[0]}.pdf`;
-  doc.save(filename);
+  const dateTag = new Date().toISOString().split('T')[0];
+  const filePrefix =
+    domainFilter === 'literasi'
+      ? 'Laporan_Literasi'
+      : domainFilter === 'numerasi'
+      ? 'Laporan_Numerasi'
+      : 'Laporan_LitNum_Gabungan';
+  doc.save(`${filePrefix}_SMANTRI_${dateTag}.pdf`);
 }
 
 /**
- * Generates an executive Excel spreadsheet file with 3 structured sheets:
- * 1. Rekapitulasi Siswa (Complete Student Scores & Lineage)
- * 2. Ringkasan Statistik (Executive KPI & Spectrum Metrics)
- * 3. Analisis per Rombel (Class-level Breakdown)
+ * Generates an Excel report supporting separated Literasi, Numerasi, or Combined exports.
  */
 export function exportExecutiveLitNumExcelReport(
   profiles: UnifiedLitNumStudentProfile[],
   stats: LitNumExecutiveStats,
-  school: SchoolInfo | undefined
+  school: SchoolInfo | undefined,
+  domainFilter: LitNumDomainFilter = 'all'
 ): void {
   const wb = XLSX.utils.book_new();
+  const resolvedSchool = resolveOfficialSchoolInfo(school);
+  const dateTag = new Date().toISOString().split('T')[0];
 
-  // Sheet 1: Rekapitulasi Siswa
+  if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
+    const isLit = domainFilter === 'literasi';
+    const domLabel = isLit ? 'Literasi' : 'Numerasi';
+    const domainProfiles = profiles.filter((p) => (isLit ? p.literasiScore !== null : p.numerasiScore !== null));
+    const exportList = domainProfiles.length > 0 ? domainProfiles : profiles;
+
+    const studentData = exportList.map((p, idx) => {
+      const score = isLit ? p.literasiScore : p.numerasiScore;
+      const cap = isLit ? p.capaianLiterasi : p.capaianNumerasi;
+      return {
+        'No': idx + 1,
+        'NIS': p.nis,
+        'NISN': p.nisn,
+        'Nama Siswa': p.nama,
+        'Kelas': p.kelas,
+        'Tingkat': p.tingkat,
+        'Jurusan / Fase': p.jurusan,
+        [`Skor ${domLabel}`]: score !== null ? score : '',
+        [`Kategori ${domLabel}`]: cap,
+        [`Status KKTP (${stats.kktpThreshold})`]: score === null ? 'BELUM TES' : score >= stats.kktpThreshold ? 'TUNTAS' : 'BELUM TUNTAS',
+        'Sumber Data': p.sourceLabel,
+        'Tanggal Terakhir Tes': p.lastTestDate || '-',
+      };
+    });
+    const wsStudents = XLSX.utils.json_to_sheet(studentData);
+    XLSX.utils.book_append_sheet(wb, wsStudents, `Nilai ${domLabel}`);
+
+    const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
+    const testedCount = exportList.filter((p) => (isLit ? p.literasiScore !== null : p.numerasiScore !== null)).length;
+    const tuntasCount = exportList.filter((p) => ((isLit ? p.literasiScore : p.numerasiScore) ?? 0) >= stats.kktpThreshold).length;
+    const summaryData = [
+      { 'Parameter Evaluasi': 'Satuan Pendidikan', 'Nilai / Statistik': resolvedSchool.namaSekolah },
+      { 'Parameter Evaluasi': 'Jenis Laporan', 'Nilai / Statistik': `Khusus ${domLabel}` },
+      { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': resolvedSchool.tahunAjaranAktif },
+      { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': resolvedSchool.semesterAktif },
+      { 'Parameter Evaluasi': 'Standar KKTP', 'Nilai / Statistik': stats.kktpThreshold },
+      { 'Parameter Evaluasi': `Peserta ${domLabel}`, 'Nilai / Statistik': testedCount },
+      { 'Parameter Evaluasi': `Rata-rata Skor ${domLabel}`, 'Nilai / Statistik': isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore },
+      { 'Parameter Evaluasi': `Ketuntasan ${domLabel} (%)`, 'Nilai / Statistik': `${testedCount > 0 ? Math.round((tuntasCount / testedCount) * 100) : 0}%` },
+      { 'Parameter Evaluasi': 'Siswa Mahir (85-100)', 'Nilai / Statistik': cats.mahir },
+      { 'Parameter Evaluasi': 'Siswa Cakap (70-84)', 'Nilai / Statistik': cats.cakap },
+      { 'Parameter Evaluasi': 'Siswa Dasar (40-69)', 'Nilai / Statistik': cats.dasar },
+      { 'Parameter Evaluasi': 'Siswa Perlu Intervensi (0-39)', 'Nilai / Statistik': cats.intervensi },
+    ];
+    const wsSummary = XLSX.utils.json_to_sheet(summaryData);
+    XLSX.utils.book_append_sheet(wb, wsSummary, `Ringkasan ${domLabel}`);
+
+    const classData = stats.classBreakdown.map((c, idx) => ({
+      'No': idx + 1,
+      'Kelas': c.kelas,
+      'Total Siswa': c.totalStudents,
+      [`Rata-rata ${domLabel}`]: isLit ? c.avgLiterasi : c.avgNumerasi,
+    }));
+    const wsClass = XLSX.utils.json_to_sheet(classData);
+    XLSX.utils.book_append_sheet(wb, wsClass, `${domLabel} per Kelas`);
+
+    XLSX.writeFile(wb, `Laporan_${domLabel}_SMANTRI_${dateTag}.xlsx`);
+    return;
+  }
+
+  // Combined Sheet 1: Rekapitulasi Siswa
   const studentData = profiles.map((p, idx) => ({
     'No': idx + 1,
     'NIS': p.nis,
@@ -831,7 +1072,7 @@ export function exportExecutiveLitNumExcelReport(
     'Kategori Numerasi': p.capaianNumerasi,
     'Nilai Rata-rata Gabungan': p.combinedAverage !== null ? p.combinedAverage : '',
     'Status Capaian Mutu': p.overallCapaian,
-    'Status Ketuntasan (KKTP 75)': p.isTuntas ? 'TUNTAS' : 'BELUM TUNTAS',
+    [`Status Ketuntasan (KKTP ${stats.kktpThreshold})`]: p.isTuntas ? 'TUNTAS' : 'BELUM TUNTAS',
     'Sumber Data': p.sourceLabel,
     'Tanggal Terakhir Tes': p.lastTestDate || '-',
     'Jumlah Sesi Dikerjakan': p.totalTestsCompleted,
@@ -839,11 +1080,11 @@ export function exportExecutiveLitNumExcelReport(
   const wsStudents = XLSX.utils.json_to_sheet(studentData);
   XLSX.utils.book_append_sheet(wb, wsStudents, 'Rekap Siswa Terpadu');
 
-  // Sheet 2: Ringkasan Eksekutif & Statistik
+  // Combined Sheet 2: Ringkasan Statistik
   const summaryData = [
-    { 'Parameter Evaluasi': 'Nama Satuan Pendidikan', 'Nilai / Statistik': school?.namaSekolah || 'SMAN 3 Tumijajar' },
-    { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': school?.tahunAjaranAktif || '2026/2027' },
-    { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': school?.semesterAktif || 'Ganjil' },
+    { 'Parameter Evaluasi': 'Nama Satuan Pendidikan', 'Nilai / Statistik': resolvedSchool.namaSekolah },
+    { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': resolvedSchool.tahunAjaranAktif },
+    { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': resolvedSchool.semesterAktif },
     { 'Parameter Evaluasi': 'Standar KKTP Kelulusan', 'Nilai / Statistik': stats.kktpThreshold },
     { 'Parameter Evaluasi': 'Total Siswa Terdaftar', 'Nilai / Statistik': stats.totalRegisteredStudents },
     { 'Parameter Evaluasi': 'Total Siswa Mengikuti Asesmen', 'Nilai / Statistik': stats.totalTestedStudents },
@@ -856,17 +1097,17 @@ export function exportExecutiveLitNumExcelReport(
     { 'Parameter Evaluasi': 'Jumlah Siswa Cakap (70-84)', 'Nilai / Statistik': `${stats.categoryDistribution.cakapCount} (${stats.categoryDistribution.cakapPercent}%)` },
     { 'Parameter Evaluasi': 'Jumlah Siswa Dasar (40-69)', 'Nilai / Statistik': `${stats.categoryDistribution.dasarCount} (${stats.categoryDistribution.dasarPercent}%)` },
     { 'Parameter Evaluasi': 'Jumlah Siswa Perlu Intervensi (0-39)', 'Nilai / Statistik': `${stats.categoryDistribution.intervensiCount} (${stats.categoryDistribution.intervensiPercent}%)` },
-    { 'Parameter Evaluasi': 'Data Murni CBT SiMantri', 'Nilai / Statistik': `${stats.sourceMetrics.cbtOnlyCount} siswa` },
-    { 'Parameter Evaluasi': 'Data Murni Upload Google Form Excel', 'Nilai / Statistik': `${stats.sourceMetrics.excelOnlyCount} siswa` },
-    { 'Parameter Evaluasi': 'Data Sinkronisasi Ganda (CBT + Excel)', 'Nilai / Statistik': `${stats.sourceMetrics.dualSyncedCount} siswa` },
+    { 'Parameter Evaluasi': 'Data CBT SiMantri', 'Nilai / Statistik': `${stats.sourceMetrics.cbtOnlyCount} siswa` },
+    { 'Parameter Evaluasi': 'Data Upload Excel', 'Nilai / Statistik': `${stats.sourceMetrics.excelOnlyCount} siswa` },
+    { 'Parameter Evaluasi': 'Data CBT & Excel', 'Nilai / Statistik': `${stats.sourceMetrics.dualSyncedCount} siswa` },
   ];
   const wsSummary = XLSX.utils.json_to_sheet(summaryData);
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Statistik');
 
-  // Sheet 3: Analisis per Rombel
+  // Combined Sheet 3: Analisis per Kelas
   const classData = stats.classBreakdown.map((c, idx) => ({
     'No': idx + 1,
-    'Rombel / Kelas': c.kelas,
+    'Kelas': c.kelas,
     'Total Siswa Terdaftar': c.totalStudents,
     'Siswa Telah Mengikuti': c.testedStudents,
     'Rata-rata Literasi': c.avgLiterasi,
@@ -875,8 +1116,168 @@ export function exportExecutiveLitNumExcelReport(
     'Ketuntasan KKTP (%)': `${c.passingRate}%`,
   }));
   const wsClass = XLSX.utils.json_to_sheet(classData);
-  XLSX.utils.book_append_sheet(wb, wsClass, 'Analisis per Rombel');
+  XLSX.utils.book_append_sheet(wb, wsClass, 'Analisis per Kelas');
 
-  const filename = `Laporan_Eksekutif_LitNum_SMANTRI_${new Date().toISOString().split('T')[0]}.xlsx`;
-  XLSX.writeFile(wb, filename);
+  XLSX.writeFile(wb, `Laporan_LitNum_Gabungan_SMANTRI_${dateTag}.xlsx`);
+}
+
+/**
+ * Generates an official F4 PDF report for the Rekap tab (separated Literasi, Numerasi, or Gabungan).
+ */
+export async function exportLitNumRekapPdfReport(
+  records: LitNumRecord[],
+  domainFilter: 'SEMUA' | 'literasi' | 'numerasi',
+  school: SchoolInfo | undefined,
+  classFilter: string = 'SEMUA'
+): Promise<void> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM],
+  });
+
+  const resolvedSchool = resolveOfficialSchoolInfo(school);
+  const pageWidth = F4_PAPER_WIDTH_MM;
+  const contentWidth = pageWidth - MARGIN_LEFT_MM - MARGIN_RIGHT_MM;
+
+  let currentY = await drawOfficialKop(doc, resolvedSchool, MARGIN_TOP_MM, { fontFamily: 'times' });
+  currentY += 5;
+
+  const title =
+    domainFilter === 'literasi'
+      ? 'REKAPITULASI NILAI ASESMEN LITERASI SISWA'
+      : domainFilter === 'numerasi'
+      ? 'REKAPITULASI NILAI ASESMEN NUMERASI SISWA'
+      : 'REKAPITULASI NILAI LITERASI & NUMERASI SISWA';
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(12);
+  doc.text(title, pageWidth / 2, currentY, { align: 'center' });
+  currentY += 4.5;
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(9.5);
+  const classLabel = classFilter === 'SEMUA' ? 'Semua Kelas' : `Kelas ${classFilter}`;
+  doc.text(
+    `Tahun Pelajaran: ${resolvedSchool.tahunAjaranAktif} • Semester: ${resolvedSchool.semesterAktif} • ${classLabel}`,
+    pageWidth / 2,
+    currentY,
+    { align: 'center' }
+  );
+  currentY += 5;
+
+  const scoped = domainFilter === 'SEMUA' ? records : records.filter((r) => r.type === domainFilter);
+  const avg = scoped.length > 0 ? Math.round(scoped.reduce((acc, r) => acc + r.score, 0) / scoped.length) : 0;
+  const passCount = scoped.filter((r) => r.score >= 70).length;
+  const passRate = scoped.length > 0 ? Math.round((passCount / scoped.length) * 100) : 0;
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(MARGIN_LEFT_MM, currentY, contentWidth, 12, 2, 2, 'FD');
+  doc.setFont('times', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(
+    `Jumlah Data: ${scoped.length}   |   Rata-rata Skor: ${avg}   |   Mencapai Kompetensi (>= 70): ${passCount} (${passRate}%)`,
+    pageWidth / 2,
+    currentY + 7.5,
+    { align: 'center' }
+  );
+  currentY += 16;
+
+  const showTypeCol = domainFilter === 'SEMUA';
+  const head = showTypeCol
+    ? [['No', 'Nama Siswa', 'Kelas', 'Jenis', 'Skor', 'Kategori', 'Sumber', 'Tanggal']]
+    : [['No', 'Nama Siswa', 'Kelas', 'Skor', 'Kategori', 'Sumber Data', 'Tanggal']];
+
+  const body = scoped.map((r, idx) => {
+    const cap = getLitNumCategory(r.score);
+    const src = r.source === 'google_form_excel' ? 'Upload Excel' : 'CBT SiMantri';
+    if (showTypeCol) {
+      return [idx + 1, r.studentName, r.kelas, r.type === 'literasi' ? 'Literasi' : 'Numerasi', r.score, cap, src, r.date];
+    }
+    return [idx + 1, r.studentName, r.kelas, r.score, cap, src, r.date];
+  });
+
+  autoTable(doc, {
+    startY: currentY,
+    margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    head,
+    body,
+    theme: 'grid',
+    headStyles: {
+      fillColor: domainFilter === 'numerasi' ? [13, 148, 136] : [67, 56, 202],
+      textColor: [255, 255, 255],
+      fontSize: 8,
+      halign: 'center',
+      font: 'times',
+    },
+    bodyStyles: { fontSize: 7.5, font: 'times' },
+    columnStyles: showTypeCol
+      ? {
+          0: { halign: 'center', cellWidth: 8 },
+          1: { cellWidth: 48 },
+          2: { halign: 'center', cellWidth: 16 },
+          3: { halign: 'center', cellWidth: 18 },
+          4: { halign: 'center', cellWidth: 14, fontStyle: 'bold' },
+          5: { halign: 'center', cellWidth: 28 },
+          6: { cellWidth: 26 },
+          7: { halign: 'center', cellWidth: 24 },
+        }
+      : {
+          0: { halign: 'center', cellWidth: 8 },
+          1: { cellWidth: 56 },
+          2: { halign: 'center', cellWidth: 18 },
+          3: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
+          4: { halign: 'center', cellWidth: 32 },
+          5: { cellWidth: 28 },
+          6: { halign: 'center', cellWidth: 24 },
+        },
+    didDrawPage: () => {
+      const str = `Halaman ${doc.getNumberOfPages()} • Sistem Informasi SiMantri ${resolvedSchool.namaSekolah}`;
+      doc.setFontSize(7.5);
+      doc.setFont('times', 'italic');
+      doc.text(str, pageWidth / 2, F4_PAPER_HEIGHT_MM - 8, { align: 'center' });
+    },
+  });
+
+  const finalY = (doc as any).lastAutoTable.finalY + 10;
+  let sigY = finalY;
+  if (sigY + 38 > F4_PAPER_HEIGHT_MM - 15) {
+    doc.addPage();
+    sigY = 25;
+  }
+
+  const today = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(8.5);
+  const coordTitle =
+    domainFilter === 'literasi'
+      ? 'Koordinator Literasi,'
+      : domainFilter === 'numerasi'
+      ? 'Koordinator Numerasi,'
+      : 'Koordinator Literasi & Numerasi,';
+
+  doc.text('Mengetahui,', MARGIN_LEFT_MM + 8, sigY);
+  doc.text(coordTitle, MARGIN_LEFT_MM + 8, sigY + 4.5);
+
+  const rightSigX = pageWidth - MARGIN_RIGHT_MM - 60;
+  doc.text(`Tumijajar, ${today}`, rightSigX, sigY);
+  doc.text(`Kepala ${resolvedSchool.namaSekolah},`, rightSigX, sigY + 4.5);
+
+  sigY += 25;
+  doc.setFont('times', 'bold');
+  doc.text('TIM KOORDINATOR LITNUM', MARGIN_LEFT_MM + 8, sigY);
+  doc.text(resolvedSchool.kepalaSekolah, rightSigX, sigY);
+  doc.setFont('times', 'normal');
+  doc.text('NIP. -', MARGIN_LEFT_MM + 8, sigY + 4);
+  doc.text(`NIP. ${resolvedSchool.nipKepalaSekolah}`, rightSigX, sigY + 4);
+
+  const dateTag = new Date().toISOString().split('T')[0];
+  const fileTag = domainFilter === 'literasi' ? 'Literasi' : domainFilter === 'numerasi' ? 'Numerasi' : 'LitNum';
+  doc.save(`Rekap_${fileTag}_SMANTRI_${dateTag}.pdf`);
 }

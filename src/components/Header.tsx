@@ -194,11 +194,11 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="relative flex items-center justify-center shrink-0">
                 <div className="w-8.5 h-8.5 sm:w-9.5 sm:h-9.5 rounded-xl bg-slate-50 border border-slate-200/80 p-1 flex items-center justify-center shadow-2xs group-hover:scale-105 group-hover:border-indigo-400 transition-all">
                   <img
-                    src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                    src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                     alt={school.namaSekolah || 'Logo SMAN 3 Tumijajar'}
                     className="w-full h-full object-contain"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://iili.io/n1vlf2t.png';
+                      (e.target as HTMLImageElement).src = 'https://iili.io/onSzezG.png';
                     }}
                   />
                 </div>

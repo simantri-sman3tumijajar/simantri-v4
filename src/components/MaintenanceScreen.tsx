@@ -60,8 +60,8 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({ onLogout }
       <div className="max-w-4xl w-full mx-auto flex items-center justify-between gap-4 z-10">
         <div className="flex items-center gap-3">
           <OptimizedPicture
-            src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
-            fallbackSrc="https://iili.io/n1vlf2t.png"
+            src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
+            fallbackSrc="https://iili.io/onSzezG.png"
             alt="Logo Sekolah"
             priority
             sizes="40px"

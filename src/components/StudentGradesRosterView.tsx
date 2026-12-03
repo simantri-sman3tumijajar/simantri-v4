@@ -1922,7 +1922,7 @@ export const StudentGradesRosterView: React.FC = () => {
                     <div className="flex items-center justify-between gap-4 pb-2">
                       {/* Logo Kiri: Provinsi Lampung */}
                       <img
-                        src={school.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+                        src={school.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
                         alt="Logo Provinsi Lampung"
                         className="h-20 w-22 object-fill shrink-0 scale-x-110"
                       />
@@ -1948,7 +1948,7 @@ export const StudentGradesRosterView: React.FC = () => {
 
                       {/* Logo Kanan: SMAN 3 Tumijajar */}
                       <img
-                        src={school.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+                        src={school.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
                         alt="Logo SMAN 3 Tumijajar"
                         className="h-20 w-auto object-contain shrink-0"
                       />

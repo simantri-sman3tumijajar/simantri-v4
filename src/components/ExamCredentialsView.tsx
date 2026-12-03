@@ -297,7 +297,7 @@ export const ExamCredentialsView: React.FC = () => {
             </span>
             <div>
               <span className="text-[11px] font-black uppercase text-indigo-800 tracking-wider block">
-                Pangkalan Akun CBT Siswa &bull; Single Source of Truth
+                Daftar Akun Login CBT Siswa
               </span>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900">
                 Otentikasi &amp; Kunci Permanen Akun CBT Siswa

@@ -250,13 +250,13 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
           {/* SMAN 3 Logo Lockup */}
           <div className="flex items-center justify-center gap-3 mb-6">
             <img
-              src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+              src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
               alt="Logo Provinsi"
               className="h-12 w-auto object-contain drop-shadow-sm"
             />
             <div className="h-8 w-px bg-slate-300" />
             <img
-              src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+              src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
               alt="Logo Sekolah"
               className="h-12 w-auto object-contain drop-shadow-sm"
             />
@@ -342,13 +342,13 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
         {/* Logos & School Title */}
         <div className="flex items-center justify-center gap-4 mb-4">
           <img
-            src={school?.logoProvinsiUrl || 'https://iili.io/n1vlpFS.png'}
+            src={school?.logoProvinsiUrl || 'https://iili.io/onSxUHF.png'}
             alt="Logo Provinsi Lampung"
             className="h-14 w-auto object-contain drop-shadow-sm"
           />
           <div className="h-10 w-px bg-slate-300/80" />
           <img
-            src={school?.logoSekolahUrl || 'https://iili.io/n1vlf2t.png'}
+            src={school?.logoSekolahUrl || 'https://iili.io/onSzezG.png'}
             alt="Logo SMAN 3 Tumijajar"
             className="h-14 w-auto object-contain drop-shadow-sm"
           />
@@ -1743,7 +1743,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                                   Rekapitulasi Nilai Siswa
                                 </h4>
                                 <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed mt-1 break-words whitespace-normal line-clamp-2">
-                                  Pangkalan data akumulasi skor siswa per rombel, filter domain, batas KKTP, &amp; ekspor.
+                                  Daftar nilai siswa per kelas, filter Literasi/Numerasi, batas KKTP, &amp; unduh laporan.
                                 </p>
                               </div>
                             </div>
