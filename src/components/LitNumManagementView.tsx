@@ -3894,7 +3894,10 @@ export const LitNumManagementView: React.FC = () => {
                             showToast('Data Kosong', `Tidak ada data ${domLabel} untuk diunduh.`, 'warning');
                             return;
                           }
-                          await exportLitNumRekapPdfReport(baseList, dom, state?.schoolInfo, rekapFilterClass);
+                          await exportLitNumRekapPdfReport(baseList, dom, state?.schoolInfo, rekapFilterClass, {
+                            currentUser,
+                            teachers: state?.teachers || [],
+                          });
                           showToast('PDF Siap', `Rekap PDF ${domLabel} berhasil diunduh.`, 'success');
                         }}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer transition-all whitespace-nowrap ${

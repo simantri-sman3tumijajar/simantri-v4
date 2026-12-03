@@ -56,7 +56,7 @@ import { allocateExactPercentages } from '../utils/masterDataMatcher';
 import { TablePagination } from './TablePagination';
 
 export const LitNumExecutiveAnalyticsView: React.FC = () => {
-  const { state, showToast } = useApp();
+  const { state, currentUser, showToast } = useApp();
 
   const [activeDomain, setActiveDomain] = useState<LitNumDomainFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -438,7 +438,10 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         if (domain === 'numerasi') return p.numerasiScore !== null;
         return true;
       });
-      await exportExecutiveLitNumPdfReport(baseList, initialStats, state?.schoolInfo, filterDesc, domain);
+      await exportExecutiveLitNumPdfReport(baseList, initialStats, state?.schoolInfo, filterDesc, domain, {
+        currentUser,
+        teachers: state?.teachers || [],
+      });
       showToast(`PDF ${label} Siap`, `Laporan ${label} berhasil diunduh.`, 'success');
     } catch (err) {
       console.error('PDF Export Error:', err);

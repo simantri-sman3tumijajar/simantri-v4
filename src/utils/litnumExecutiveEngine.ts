@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { LitNumRecord, Assessment, Student, SchoolInfo, ClassItem } from '../types';
+import { LitNumRecord, Assessment, Student, SchoolInfo, ClassItem, Teacher } from '../types';
 import { getScoreDiagnosis } from './litnumRealtimeHelper';
 import { F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM, MARGIN_RIGHT_MM, MARGIN_TOP_MM, drawOfficialKop } from './pdfExport';
 import {
@@ -40,6 +40,82 @@ function resolveOfficialSchoolInfo(school?: SchoolInfo): SchoolInfo {
     logoSekolahUrl: !rawSek || LEGACY_LOGO_REGEX.test(rawSek) ? OFFICIAL_SEKOLAH_LOGO_URL : rawSek,
     logoSekolahScale: school?.logoSekolahScale ?? 100,
     tandaTanganKepsekUrl: school?.tandaTanganKepsekUrl,
+  };
+}
+
+export interface LitNumCoordinatorSignerInfo {
+  nama: string;
+  nip: string;
+}
+
+function isTeacherKoordinatorLitNum(t?: Partial<Teacher> | null): boolean {
+  if (!t) return false;
+  return Boolean(
+    t.isKoordinatorLitnum ||
+    (t.role as string) === 'koordinator_litnum' ||
+    (t.role as string) === 'koordinator' ||
+    (Array.isArray(t.roles) && (t.roles as string[]).includes('koordinator_litnum'))
+  );
+}
+
+/**
+ * Resolves the Coordinator signer name & NIP dynamically:
+ * Prioritizes the currently logged-in account if designated as Koordinator LitNum,
+ * then falls back to designated Koordinator LitNum teachers in Master Data.
+ */
+export function resolveLitNumCoordinatorSigner(
+  currentUser?: Teacher | null,
+  teachers: Teacher[] = []
+): LitNumCoordinatorSignerInfo {
+  const formatNip = (raw?: string) => {
+    const cleaned = (raw || '').trim();
+    return cleaned && cleaned !== '-' ? cleaned : '-';
+  };
+
+  const liveCurrentUser =
+    currentUser && teachers.length > 0
+      ? teachers.find(
+          (t) =>
+            (currentUser.id && t.id === currentUser.id) ||
+            (currentUser.username && t.username?.toLowerCase() === currentUser.username.toLowerCase())
+        ) || currentUser
+      : currentUser;
+
+  if (liveCurrentUser && isTeacherKoordinatorLitNum(liveCurrentUser) && liveCurrentUser.nama?.trim()) {
+    return {
+      nama: liveCurrentUser.nama.trim(),
+      nip: formatNip(liveCurrentUser.nip),
+    };
+  }
+
+  const nonAdminKoordinator = teachers.find(
+    (t) => isTeacherKoordinatorLitNum(t) && t.role !== 'admin' && !t.isAdmin && t.nama?.trim()
+  );
+  if (nonAdminKoordinator) {
+    return {
+      nama: nonAdminKoordinator.nama.trim(),
+      nip: formatNip(nonAdminKoordinator.nip),
+    };
+  }
+
+  const anyKoordinator = teachers.find((t) => isTeacherKoordinatorLitNum(t) && t.nama?.trim());
+  if (anyKoordinator) {
+    return {
+      nama: anyKoordinator.nama.trim(),
+      nip: formatNip(anyKoordinator.nip),
+    };
+  }
+
+  if (liveCurrentUser?.nama?.trim()) {
+    return {
+      nama: liveCurrentUser.nama.trim(),
+      nip: formatNip(liveCurrentUser.nip),
+    };
+  }
+
+  return {
+    nama: 'Koordinator Literasi & Numerasi',
+    nip: '-',
   };
 }
 
@@ -658,7 +734,8 @@ export async function exportExecutiveLitNumPdfReport(
   stats: LitNumExecutiveStats,
   school: SchoolInfo | undefined,
   filterDescription: string = 'Seluruh Rombel',
-  domainFilter: LitNumDomainFilter = 'all'
+  domainFilter: LitNumDomainFilter = 'all',
+  coordinatorContext?: { currentUser?: Teacher | null; teachers?: Teacher[] }
 ): Promise<void> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -1023,10 +1100,15 @@ export async function exportExecutiveLitNumPdfReport(
 
   sigY += 26;
 
+  const coordSigner = resolveLitNumCoordinatorSigner(
+    coordinatorContext?.currentUser,
+    coordinatorContext?.teachers || []
+  );
+
   doc.setFont('times', 'bold');
-  doc.text('TIM KOORDINATOR LITNUM', MARGIN_LEFT_MM + 8, sigY);
+  doc.text(coordSigner.nama, MARGIN_LEFT_MM + 8, sigY);
   doc.setFont('times', 'normal');
-  doc.text('NIP. -', MARGIN_LEFT_MM + 8, sigY + 4);
+  doc.text(`NIP. ${coordSigner.nip}`, MARGIN_LEFT_MM + 8, sigY + 4);
 
   doc.setFont('times', 'bold');
   doc.text(resolvedSchool.kepalaSekolah, rightSigX, sigY);
@@ -1185,7 +1267,8 @@ export async function exportLitNumRekapPdfReport(
   records: LitNumRecord[],
   domainFilter: 'SEMUA' | 'literasi' | 'numerasi',
   school: SchoolInfo | undefined,
-  classFilter: string = 'SEMUA'
+  classFilter: string = 'SEMUA',
+  coordinatorContext?: { currentUser?: Teacher | null; teachers?: Teacher[] }
 ): Promise<void> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -1326,12 +1409,17 @@ export async function exportLitNumRekapPdfReport(
   doc.text(`Tumijajar, ${today}`, rightSigX, sigY);
   doc.text(`Kepala ${resolvedSchool.namaSekolah},`, rightSigX, sigY + 4.5);
 
+  const coordSigner = resolveLitNumCoordinatorSigner(
+    coordinatorContext?.currentUser,
+    coordinatorContext?.teachers || []
+  );
+
   sigY += 25;
   doc.setFont('times', 'bold');
-  doc.text('TIM KOORDINATOR LITNUM', MARGIN_LEFT_MM + 8, sigY);
+  doc.text(coordSigner.nama, MARGIN_LEFT_MM + 8, sigY);
   doc.text(resolvedSchool.kepalaSekolah, rightSigX, sigY);
   doc.setFont('times', 'normal');
-  doc.text('NIP. -', MARGIN_LEFT_MM + 8, sigY + 4);
+  doc.text(`NIP. ${coordSigner.nip}`, MARGIN_LEFT_MM + 8, sigY + 4);
   doc.text(`NIP. ${resolvedSchool.nipKepalaSekolah}`, rightSigX, sigY + 4);
 
   const dateTag = new Date().toISOString().split('T')[0];
