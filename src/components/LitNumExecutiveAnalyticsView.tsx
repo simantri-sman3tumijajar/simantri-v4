@@ -48,9 +48,11 @@ import {
   LitNumExecutiveStats,
   exportExecutiveLitNumPdfReport,
   exportExecutiveLitNumExcelReport,
+  getLitNumCategory,
   LitNumCategory,
   LitNumDomainFilter,
 } from '../utils/litnumExecutiveEngine';
+import { allocateExactPercentages } from '../utils/masterDataMatcher';
 import { TablePagination } from './TablePagination';
 
 export const LitNumExecutiveAnalyticsView: React.FC = () => {
@@ -62,7 +64,6 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
   const [selectedSource, setSelectedSource] = useState<string>('ALL');
   const [selectedCapaian, setSelectedCapaian] = useState<string>('ALL');
-  const [kktpThreshold, setKktpThreshold] = useState<number>(75);
 
   // Sorting state
   const [sortField, setSortField] = useState<'nama' | 'kelas' | 'nis' | 'literasi' | 'numerasi' | 'combined'>('kelas');
@@ -75,26 +76,19 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
   // Modal Detail Student
   const [inspectStudent, setInspectStudent] = useState<UnifiedLitNumStudentProfile | null>(null);
 
-  // Active Chart View toggle: 'bar_per_class' | 'spectrum_comparison'
-  const [chartMode, setChartMode] = useState<'per_class' | 'spectrum'>('per_class');
-
-  // Build unified dataset from state
+  // Build unified dataset strictly synced with Master Data Siswa & Kelas
   const { profiles: rawProfiles, stats: initialStats } = useMemo(() => {
     return buildUnifiedLitNumDataset(
       state?.litnumRecords || [],
       state?.assessments || [],
       state?.students || [],
-      kktpThreshold
+      state?.classes || []
     );
-  }, [state?.litnumRecords, state?.assessments, state?.students, kktpThreshold]);
+  }, [state?.litnumRecords, state?.assessments, state?.students, state?.classes]);
 
-  // Apply filters (including active domain separation)
-  const filteredProfiles = useMemo(() => {
+  // Scoped registered students (by Tingkat, Kelas, and Search only — preserves accurate participation denominator)
+  const scopedRegisteredProfiles = useMemo(() => {
     return rawProfiles.filter((p) => {
-      if (activeDomain === 'literasi' && p.literasiScore === null) return false;
-      if (activeDomain === 'numerasi' && p.numerasiScore === null) return false;
-
-      // Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchName = p.nama.toLowerCase().includes(q);
@@ -102,23 +96,20 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         const matchClass = p.kelas.toLowerCase().includes(q);
         if (!matchName && !matchNis && !matchClass) return false;
       }
+      if (selectedTingkat !== 'ALL' && p.tingkat !== selectedTingkat) return false;
+      if (selectedClass !== 'ALL' && p.kelas !== selectedClass) return false;
+      return true;
+    });
+  }, [rawProfiles, searchQuery, selectedTingkat, selectedClass]);
 
-      // Tingkat / Fase Filter
-      if (selectedTingkat !== 'ALL') {
-        if (p.tingkat !== selectedTingkat) return false;
-      }
+  // Apply full filters (including active domain separation, source, and capaian)
+  const filteredProfiles = useMemo(() => {
+    return scopedRegisteredProfiles.filter((p) => {
+      if (activeDomain === 'literasi' && p.literasiScore === null) return false;
+      if (activeDomain === 'numerasi' && p.numerasiScore === null) return false;
 
-      // Class Filter
-      if (selectedClass !== 'ALL') {
-        if (p.kelas !== selectedClass) return false;
-      }
+      if (selectedSource !== 'ALL' && p.primarySource !== selectedSource) return false;
 
-      // Source Filter
-      if (selectedSource !== 'ALL') {
-        if (p.primarySource !== selectedSource) return false;
-      }
-
-      // Capaian Filter (domain-aware)
       if (selectedCapaian !== 'ALL') {
         const domainScore =
           activeDomain === 'literasi'
@@ -133,10 +124,10 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             ? p.capaianNumerasi
             : p.overallCapaian;
 
-        if (selectedCapaian === 'TUNTAS') {
-          if (domainScore === null || domainScore < kktpThreshold) return false;
-        } else if (selectedCapaian === 'BELUM_TUNTAS') {
-          if (domainScore === null || domainScore >= kktpThreshold) return false;
+        if (selectedCapaian === 'MIN_COMPETENCE') {
+          if (domainScore === null || domainScore < 70) return false;
+        } else if (selectedCapaian === 'NEEDS_SUPPORT') {
+          if (domainScore === null || domainScore >= 70) return false;
         } else {
           if (domainCap !== selectedCapaian) return false;
         }
@@ -144,7 +135,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
 
       return true;
     });
-  }, [rawProfiles, activeDomain, searchQuery, selectedTingkat, selectedClass, selectedSource, selectedCapaian, kktpThreshold]);
+  }, [scopedRegisteredProfiles, activeDomain, selectedSource, selectedCapaian]);
 
   // Sort profiles
   const sortedProfiles = useMemo(() => {
@@ -192,14 +183,21 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     return sortedProfiles.slice(start, start + pageSize);
   }, [sortedProfiles, currentPage, pageSize, isAll]);
 
-  // Re-calculate stats on the filtered dataset if filters are applied
+  // Re-calculate stats accurately on active scope + filters
   const activeStats: LitNumExecutiveStats = useMemo(() => {
-    // If no filters are applied, return pre-calculated full stats
-    if (filteredProfiles.length === rawProfiles.length) {
+    const isUnfiltered =
+      activeDomain === 'all' &&
+      !searchQuery.trim() &&
+      selectedTingkat === 'ALL' &&
+      selectedClass === 'ALL' &&
+      selectedSource === 'ALL' &&
+      selectedCapaian === 'ALL';
+
+    if (isUnfiltered) {
       return initialStats;
     }
 
-    const totalRegisteredStudents = filteredProfiles.length;
+    const totalRegisteredStudents = scopedRegisteredProfiles.length;
     const tested = filteredProfiles.filter((p) => p.combinedAverage !== null);
     const totalTestedStudents = tested.length;
     const participationRate = totalRegisteredStudents > 0
@@ -214,9 +212,6 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     const avgNumerasiScore = numScores.length > 0 ? Math.round(numScores.reduce((a, b) => a + b, 0) / numScores.length) : 0;
     const overallAverageScore = combinedScores.length > 0 ? Math.round(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length) : 0;
 
-    const tuntasCount = tested.filter((p) => p.isTuntas).length;
-    const passingRate = totalTestedStudents > 0 ? Math.round((tuntasCount / totalTestedStudents) * 100) : 0;
-
     let mahirCount = 0;
     let cakapCount = 0;
     let dasarCount = 0;
@@ -229,6 +224,48 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       else if (p.overallCapaian === 'Perlu Intervensi Khusus') intervensiCount++;
     });
 
+    const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+      mahirCount,
+      cakapCount,
+      dasarCount,
+      intervensiCount,
+    ]);
+
+    const minCompetenceCount = mahirCount + cakapCount;
+    const minCompetenceRate = totalTestedStudents > 0 ? Math.round((minCompetenceCount / totalTestedStudents) * 100) : 0;
+
+    let cbtOnlyCount = 0;
+    let excelOnlyCount = 0;
+    let dualSyncedCount = 0;
+    tested.forEach((p) => {
+      if (p.primarySource === 'multi_source_synced') dualSyncedCount++;
+      else if (p.primarySource === 'google_form_excel') excelOnlyCount++;
+      else cbtOnlyCount++;
+    });
+
+    const filteredClassMap = new Map<string, UnifiedLitNumStudentProfile[]>();
+    filteredProfiles.forEach((p) => {
+      const list = filteredClassMap.get(p.kelas) || [];
+      list.push(p);
+      filteredClassMap.set(p.kelas, list);
+    });
+    const classBreakdown = Array.from(filteredClassMap.entries()).map(([kelas, members]) => {
+      const testedM = members.filter((m) => m.combinedAverage !== null);
+      const l = members.map((m) => m.literasiScore).filter((s): s is number => s !== null);
+      const n = members.map((m) => m.numerasiScore).filter((s): s is number => s !== null);
+      const c = testedM.map((m) => m.combinedAverage!).filter((s) => !isNaN(s));
+      const minComp = testedM.filter((m) => m.meetsMinCompetence).length;
+      return {
+        kelas,
+        totalStudents: members.length,
+        testedStudents: testedM.length,
+        avgLiterasi: l.length > 0 ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : 0,
+        avgNumerasi: n.length > 0 ? Math.round(n.reduce((a, b) => a + b, 0) / n.length) : 0,
+        avgCombined: c.length > 0 ? Math.round(c.reduce((a, b) => a + b, 0) / c.length) : 0,
+        minCompetenceRate: testedM.length > 0 ? Math.round((minComp / testedM.length) * 100) : 0,
+      };
+    });
+
     return {
       totalRegisteredStudents,
       totalTestedStudents,
@@ -236,17 +273,18 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       avgLiterasiScore,
       avgNumerasiScore,
       overallAverageScore,
-      passingRate,
-      kktpThreshold,
+      minCompetenceRate,
+      unmatchedRecordsCount: initialStats.unmatchedRecordsCount,
+      unmatchedSampleNames: initialStats.unmatchedSampleNames,
       categoryDistribution: {
         mahirCount,
-        mahirPercent: totalTestedStudents > 0 ? Math.round((mahirCount / totalTestedStudents) * 100) : 0,
+        mahirPercent,
         cakapCount,
-        cakapPercent: totalTestedStudents > 0 ? Math.round((cakapCount / totalTestedStudents) * 100) : 0,
+        cakapPercent,
         dasarCount,
-        dasarPercent: totalTestedStudents > 0 ? Math.round((dasarCount / totalTestedStudents) * 100) : 0,
+        dasarPercent,
         intervensiCount,
-        intervensiPercent: totalTestedStudents > 0 ? Math.round((intervensiCount / totalTestedStudents) * 100) : 0,
+        intervensiPercent,
       },
       literasiCategories: {
         mahir: filteredProfiles.filter((p) => p.capaianLiterasi === 'Mahir').length,
@@ -260,47 +298,76 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         dasar: filteredProfiles.filter((p) => p.capaianNumerasi === 'Dasar').length,
         intervensi: filteredProfiles.filter((p) => p.capaianNumerasi === 'Perlu Intervensi Khusus').length,
       },
-      sourceMetrics: initialStats.sourceMetrics,
-      classBreakdown: initialStats.classBreakdown,
+      sourceMetrics: {
+        cbtOnlyCount,
+        excelOnlyCount,
+        dualSyncedCount,
+      },
+      classBreakdown,
     };
-  }, [filteredProfiles, rawProfiles.length, initialStats, kktpThreshold]);
+  }, [
+    activeDomain,
+    searchQuery,
+    selectedTingkat,
+    selectedClass,
+    selectedSource,
+    selectedCapaian,
+    scopedRegisteredProfiles,
+    filteredProfiles,
+    initialStats,
+  ]);
 
   // Chart 1: Donut Chart Data for active domain (Literasi, Numerasi, or Gabungan)
   const domainCounts = useMemo(() => {
     if (activeDomain === 'literasi') {
       const { mahir, cakap, dasar, intervensi } = activeStats.literasiCategories;
       const tot = mahir + cakap + dasar + intervensi;
-      const pct = (n: number) => (tot > 0 ? Math.round((n / tot) * 100) : 0);
+      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+        mahir,
+        cakap,
+        dasar,
+        intervensi,
+      ]);
+      const minCompetenceRate = tot > 0 ? Math.round(((mahir + cakap) / tot) * 100) : 0;
       return {
         testedCount: tot,
+        minCompetenceRate,
         mahirCount: mahir,
-        mahirPercent: pct(mahir),
+        mahirPercent,
         cakapCount: cakap,
-        cakapPercent: pct(cakap),
+        cakapPercent,
         dasarCount: dasar,
-        dasarPercent: pct(dasar),
+        dasarPercent,
         intervensiCount: intervensi,
-        intervensiPercent: pct(intervensi),
+        intervensiPercent,
       };
     }
     if (activeDomain === 'numerasi') {
       const { mahir, cakap, dasar, intervensi } = activeStats.numerasiCategories;
       const tot = mahir + cakap + dasar + intervensi;
-      const pct = (n: number) => (tot > 0 ? Math.round((n / tot) * 100) : 0);
+      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+        mahir,
+        cakap,
+        dasar,
+        intervensi,
+      ]);
+      const minCompetenceRate = tot > 0 ? Math.round(((mahir + cakap) / tot) * 100) : 0;
       return {
         testedCount: tot,
+        minCompetenceRate,
         mahirCount: mahir,
-        mahirPercent: pct(mahir),
+        mahirPercent,
         cakapCount: cakap,
-        cakapPercent: pct(cakap),
+        cakapPercent,
         dasarCount: dasar,
-        dasarPercent: pct(dasar),
+        dasarPercent,
         intervensiCount: intervensi,
-        intervensiPercent: pct(intervensi),
+        intervensiPercent,
       };
     }
     return {
       testedCount: activeStats.totalTestedStudents,
+      minCompetenceRate: activeStats.minCompetenceRate,
       ...activeStats.categoryDistribution,
     };
   }, [activeDomain, activeStats]);
@@ -577,7 +644,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       </div>
 
       {/* 2. STATISTIC SUMMARY CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${activeDomain === 'all' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
         {/* Card 1: Total Peserta */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
           <div className="flex items-start justify-between">
@@ -587,10 +654,12 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   ? 'Peserta Literasi'
                   : activeDomain === 'numerasi'
                   ? 'Peserta Numerasi'
-                  : 'Total Peserta Terdata'}
+                  : 'Total Peserta Teruji'}
               </span>
               <h3 className="text-3xl font-black text-slate-900 mt-1 font-mono">{domainCounts.testedCount}</h3>
-              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">dari {rawProfiles.length} siswa terdaftar</span>
+              <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                dari {activeStats.totalRegisteredStudents} siswa terdaftar
+              </span>
             </div>
             <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs">
               <Users className="w-6 h-6" />
@@ -599,7 +668,9 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-600 font-medium">Partisipasi:</span>
             <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
-              {rawProfiles.length > 0 ? Math.round((domainCounts.testedCount / rawProfiles.length) * 100) : 0}%
+              {activeStats.totalRegisteredStudents > 0
+                ? Math.round((domainCounts.testedCount / activeStats.totalRegisteredStudents) * 100)
+                : 0}%
             </span>
           </div>
         </div>
@@ -612,7 +683,16 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                 <span className="text-[11px] font-black uppercase tracking-wider text-sky-700 block">Rata-rata Literasi</span>
                 <h3 className="text-3xl font-black text-sky-900 mt-1 font-mono">{activeStats.avgLiterasiScore}</h3>
                 <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                  Kategori: <strong>{activeStats.avgLiterasiScore >= 85 ? 'Mahir' : activeStats.avgLiterasiScore >= 70 ? 'Cakap' : 'Dasar'}</strong>
+                  Kategori:{' '}
+                  <strong>
+                    {activeStats.literasiCategories.mahir +
+                      activeStats.literasiCategories.cakap +
+                      activeStats.literasiCategories.dasar +
+                      activeStats.literasiCategories.intervensi >
+                    0
+                      ? getLitNumCategory(activeStats.avgLiterasiScore)
+                      : 'Belum Ada Data'}
+                  </strong>
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs">
@@ -636,7 +716,16 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                 <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 block">Rata-rata Numerasi</span>
                 <h3 className="text-3xl font-black text-teal-900 mt-1 font-mono">{activeStats.avgNumerasiScore}</h3>
                 <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                  Kategori: <strong>{activeStats.avgNumerasiScore >= 85 ? 'Mahir' : activeStats.avgNumerasiScore >= 70 ? 'Cakap' : 'Dasar'}</strong>
+                  Kategori:{' '}
+                  <strong>
+                    {activeStats.numerasiCategories.mahir +
+                      activeStats.numerasiCategories.cakap +
+                      activeStats.numerasiCategories.dasar +
+                      activeStats.numerasiCategories.intervensi >
+                    0
+                      ? getLitNumCategory(activeStats.avgNumerasiScore)
+                      : 'Belum Ada Data'}
+                  </strong>
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 shadow-2xs">
@@ -652,85 +741,51 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
           </div>
         )}
 
-        {/* Single-domain extra card: Mahir + Cakap % when focused on one domain */}
-        {activeDomain !== 'all' && (
-          <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[11px] font-black uppercase tracking-wider text-indigo-700 block">Mencapai Kompetensi (&ge;70)</span>
-                <h3 className="text-3xl font-black text-indigo-900 mt-1 font-mono">
-                  {domainCounts.mahirPercent + domainCounts.cakapPercent}%
-                </h3>
-                <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                  {domainCounts.mahirCount + domainCounts.cakapCount} siswa (Mahir + Cakap)
-                </span>
-              </div>
-              <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs">
-                <Award className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-600 font-medium">Perlu Pendampingan (&lt;70):</span>
-              <span className="font-mono font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                {domainCounts.dasarCount + domainCounts.intervensiCount} Siswa
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Card 4: Persentase Ketuntasan KKTP */}
+        {/* Card 4: Kompetensi Minimum Kemendikdasmen (>= 70, tanpa KKTP) */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
           <div className="flex items-start justify-between">
             <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">Ketuntasan (KKTP {kktpThreshold})</span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">
+                Kompetensi Minimum (&ge;70)
+              </span>
               <h3 className="text-3xl font-black text-emerald-700 mt-1 font-mono">
-                {activeDomain === 'literasi'
-                  ? (filteredProfiles.length > 0 ? Math.round((filteredProfiles.filter((p) => (p.literasiScore ?? 0) >= kktpThreshold).length / filteredProfiles.length) * 100) : 0)
-                  : activeDomain === 'numerasi'
-                  ? (filteredProfiles.length > 0 ? Math.round((filteredProfiles.filter((p) => (p.numerasiScore ?? 0) >= kktpThreshold).length / filteredProfiles.length) * 100) : 0)
-                  : activeStats.passingRate}%
+                {domainCounts.minCompetenceRate}%
               </h3>
               <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
-                {activeDomain === 'all'
-                  ? `Rata-rata Gabungan: ${activeStats.overallAverageScore}`
-                  : `Nilai Minimum: ${kktpThreshold}`}
+                {domainCounts.mahirCount + domainCounts.cakapCount} dari {domainCounts.testedCount} siswa (Mahir + Cakap)
               </span>
             </div>
             <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 shadow-2xs">
-              <TrendingUp className="w-6 h-6" />
+              <Award className="w-6 h-6" />
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Batas Nilai KKTP:</span>
-            <div className="flex items-center gap-1 font-mono font-bold text-slate-800">
-              <input
-                type="number"
-                min="50"
-                max="90"
-                value={kktpThreshold}
-                onChange={(e) => setKktpThreshold(Number(e.target.value) || 75)}
-                className="w-12 px-1.5 py-0.5 text-center bg-slate-100 border border-slate-300 rounded font-bold text-xs"
-                title="Sesuaikan standar KKTP"
-              />
-              <span className="text-[10px] text-slate-500">Nilai</span>
-            </div>
+            <span className="text-slate-600 font-medium">Perlu Pendampingan (&lt;70):</span>
+            <span className="font-mono font-black text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+              {domainCounts.dasarCount + domainCounts.intervensiCount} Siswa
+            </span>
           </div>
         </div>
       </div>
 
-      {/* 3. SOURCE SUMMARY BANNER */}
+      {/* 3. SOURCE SUMMARY BANNER & MASTER DATA MATCH STATUS */}
       <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/80 border border-indigo-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0 shadow-xs">
             <Database className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="font-extrabold text-slate-900">Penggabungan Data Otomatis (CBT &amp; Excel)</h4>
+            <h4 className="font-extrabold text-slate-900">Tersinkronisasi Otomatis dengan Master Data ({rawProfiles.length} Siswa • {(state?.classes || []).length} Rombel)</h4>
             <p className="text-[11.5px] text-slate-600 leading-snug">
-              Data siswa digabungkan otomatis tanpa duplikasi:
+              Data siswa terfilter sesuai Master Data tanpa duplikasi:
               {' '}<strong>{activeStats.sourceMetrics.cbtOnlyCount}</strong> dari CBT SiMantri,
               {' '}<strong>{activeStats.sourceMetrics.excelOnlyCount}</strong> dari Excel,
               {' '}dan <strong>{activeStats.sourceMetrics.dualSyncedCount}</strong> memiliki keduanya.
+              {activeStats.unmatchedRecordsCount > 0 && (
+                <span className="text-amber-800 font-bold ml-1">
+                  ({activeStats.unmatchedRecordsCount} entri unggahan tidak cocok Master Data diisolasi agar tidak melebihi jumlah siswa resmi).
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -992,7 +1047,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             <option value="multi_source_synced">Sinkronisasi Ganda</option>
           </select>
 
-          {/* Filter Capaian / Kelulusan */}
+          {/* Filter Capaian Kemendikdasmen */}
           <select
             value={selectedCapaian}
             onChange={(e) => {
@@ -1001,9 +1056,9 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             }}
             className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            <option value="ALL">Semua Status Capaian</option>
-            <option value="TUNTAS">Tuntas KKTP (&gt;= {kktpThreshold})</option>
-            <option value="BELUM_TUNTAS">Belum Tuntas (&lt; {kktpThreshold})</option>
+            <option value="ALL">Semua Kategori Capaian</option>
+            <option value="MIN_COMPETENCE">Mencapai Kompetensi Minimum (&ge;70)</option>
+            <option value="NEEDS_SUPPORT">Perlu Pendampingan (&lt;70)</option>
             <option value="Mahir">Mahir (85-100)</option>
             <option value="Cakap">Cakap (70-84)</option>
             <option value="Dasar">Dasar (40-69)</option>
@@ -1109,8 +1164,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                     </div>
                   </th>
                 )}
-                <th className="p-3 w-36 text-center">Status Capaian</th>
-                <th className="p-3 w-28 text-center">Ketuntasan</th>
+                <th className="p-3 w-36 text-center">Kategori Capaian</th>
                 <th className="p-3 w-32">Sumber Data</th>
                 <th className="p-3 w-16 text-right">Aksi</th>
               </tr>
@@ -1118,7 +1172,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
             <tbody className="divide-y divide-slate-100 font-medium">
               {paginatedProfiles.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="p-8 text-center text-slate-400 font-medium">
+                  <td colSpan={10} className="p-8 text-center text-slate-400 font-medium">
                     Tidak ditemukan data hasil yang sesuai kriteria pencarian dan filter aktif.
                   </td>
                 </tr>
@@ -1131,13 +1185,6 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       : activeDomain === 'numerasi'
                       ? p.capaianNumerasi
                       : p.overallCapaian;
-                  const activeScore =
-                    activeDomain === 'literasi'
-                      ? p.literasiScore
-                      : activeDomain === 'numerasi'
-                      ? p.numerasiScore
-                      : p.combinedAverage;
-                  const isDomainTuntas = activeScore !== null && activeScore >= kktpThreshold;
 
                   return (
                     <tr key={p.studentId} className="hover:bg-slate-50/80 transition-colors">
@@ -1186,23 +1233,6 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       )}
                       <td className="p-3 text-center">
                         {renderCapaianBadge(activeCap)}
-                      </td>
-                      <td className="p-3 text-center">
-                        {activeScore !== null ? (
-                          isDomainTuntas ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              <Check className="w-3 h-3 text-emerald-600" />
-                              <span>TUNTAS</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                              <AlertTriangle className="w-3 h-3 text-rose-600" />
-                              <span>BELUM</span>
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-medium">Belum Ikut</span>
-                        )}
                       </td>
                       <td className="p-3">
                         {renderSourceBadge(p.primarySource)}
@@ -1299,12 +1329,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-600 font-medium">Status Kelulusan KKTP ({kktpThreshold}):</span>
-                  {inspectStudent.isTuntas ? (
-                    <span className="text-emerald-700 font-black bg-emerald-100 px-2 py-0.5 rounded">TUNTAS</span>
-                  ) : (
-                    <span className="text-rose-700 font-black bg-rose-100 px-2 py-0.5 rounded">BELUM TUNTAS</span>
-                  )}
+                  <span className="text-slate-600 font-medium">Kategori Capaian Gabungan:</span>
+                  {renderCapaianBadge(inspectStudent.overallCapaian)}
                 </div>
 
                 <div className="flex items-center justify-between">

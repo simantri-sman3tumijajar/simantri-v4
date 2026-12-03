@@ -55,6 +55,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive, canUserAccessSupervisorPortal } from '../types';
 import { canAccessKesiswaanPath, AppModuleType } from '../utils/urlRouter';
 import { getUserAttendanceCapabilities } from '../utils/attendanceAccessHelper';
+import { reconcileLitNumRecords } from '../utils/masterDataMatcher';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -97,6 +98,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isOnline,
   } = useApp();
   const { t } = useLanguage();
+
+  const reconciledLitNumCount = React.useMemo(
+    () =>
+      reconcileLitNumRecords(state.litnumRecords || [], state.students || [], state.classes || [])
+        .deduplicatedLatestRecords.length,
+    [state.litnumRecords, state.students, state.classes]
+  );
 
   // Expanded categories state
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({
@@ -960,7 +968,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   label: 'Rekapitulasi Nilai Siswa',
                   desc: 'Database capaian murid per rombel & ekspor',
                   icon: Layers,
-                  badge: `${state.litnumRecords?.length || 0} Data`,
+                  badge: `${reconciledLitNumCount} Data`,
                 },
               ],
             },

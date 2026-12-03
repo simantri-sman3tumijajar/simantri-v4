@@ -1,13 +1,10 @@
-import { AppState, Student, ClassItem, SubjectItem, Teacher, Assessment } from '../types';
+import { AppState, Student, ClassItem, SubjectItem, Teacher, Assessment, LitNumRecord } from '../types';
+import { extractNisnToken, resolveCanonicalClassName, detectGradeLevel, createMasterStudentMatcher } from './masterDataMatcher';
 
 export const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export const isValidRealNisn = (val: string) => {
-  if (!val) return false;
-  const clean = val.trim();
-  if (clean === '' || clean === '-' || clean === '0' || clean.length < 8) return false;
-  if (/^0+$/.test(clean) || clean.startsWith('0087412')) return false;
-  return /^\d{8,12}$/.test(clean);
+  return Boolean(extractNisnToken(val));
 };
 
 export const levDistance = (a: string, b: string): number => {
@@ -186,6 +183,11 @@ export function deduplicateAppState(state: AppState): AppState {
     });
   });
 
+  // Pre-collect registered classes so student.kelas & assessment.kelas canonicalize cleanly (e.g. X-1 -> X.1)
+  const rawClasses = Array.isArray(state.classes)
+    ? state.classes.filter((c) => c && typeof c === 'object' && c.nama && c.nama.trim() && !deletedSet.has(c.id))
+    : [];
+
   // 2. Sanitize & Deduplicate Students strictly (Preserve all uploaded JSON student records)
   const filteredStudents = (Array.isArray(state.students) ? state.students : []).filter(
     (s) => s && s.nama && !deletedSet.has(s.id)
@@ -208,12 +210,15 @@ export function deduplicateAppState(state: AppState): AppState {
   sortedRaw.forEach((s, idx) => {
     if (!s || typeof s !== 'object' || !s.nama || !s.nama.trim()) return;
     const cleanNama = s.nama.trim().toUpperCase();
-    const cleanKelas = (s.kelas || 'X.1').trim();
+    const fallbackCls = rawClasses[0]?.nama || 'X.1';
+    const rawCls = (s.kelas || fallbackCls).trim();
+    const cleanKelas = resolveCanonicalClassName(rawCls, rawClasses, false) || rawCls;
     const cleanNisn = (s.nisn || '-').trim();
     const safeId = s.id || `std-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`;
 
     const nameClassKey = `nc_${cleanCanonical(cleanNama)}_${cleanCanonical(cleanKelas)}`;
-    const nisnKey = isValidRealNisn(cleanNisn) ? `nisn_${cleanNisn}` : null;
+    const nisnToken = extractNisnToken(cleanNisn);
+    const nisnKey = nisnToken ? `nisn_${nisnToken}` : null;
 
     let matchedId = studentKeyToId.get(safeId) ||
                     (nisnKey ? studentKeyToId.get(nisnKey) : null) ||
@@ -298,16 +303,14 @@ export function deduplicateAppState(state: AppState): AppState {
 
   // 3. Deduplicate Classes and recalculate exact totalSiswa
   const classMap = new Map<string, ClassItem>();
-  const rawClasses = Array.isArray(state.classes) ? state.classes : [];
   rawClasses.forEach((c, idx) => {
-    if (!c || typeof c !== 'object' || !c.nama || !c.nama.trim() || deletedSet.has(c.id)) return;
     const cleanNama = c.nama.trim();
     const canon = cleanCanonical(cleanNama);
     const studentCount = cleanStudents.filter((s) => cleanCanonical(s.kelas) === canon).length;
     const safeClass: ClassItem = {
       id: c.id || `cls-${Date.now()}-${idx}`,
       nama: cleanNama,
-      fase: c.fase || (cleanNama.startsWith('X.') ? 'Fase E' : 'Fase F'),
+      fase: c.fase || (detectGradeLevel(cleanNama) === 'X' ? 'Fase E' : 'Fase F'),
       waliKelas: c.waliKelas || '-',
       totalSiswa: studentCount,
     };
@@ -318,6 +321,7 @@ export function deduplicateAppState(state: AppState): AppState {
       classMap.set(canon, { ...ex, ...safeClass, id: ex.id, totalSiswa: studentCount });
     }
   });
+  const cleanClasses = Array.from(classMap.values());
 
   // 4. Deduplicate Subjects
   const subjectMap = new Map<string, SubjectItem>();
@@ -380,13 +384,56 @@ export function deduplicateAppState(state: AppState): AppState {
     }
   });
 
+  // 6. Normalize & Deduplicate LitNumRecords against Master Data (preserve unmapped for inspection without inflating master counts)
+  let cleanLitNumRecords = state.litnumRecords;
+  if (Array.isArray(state.litnumRecords)) {
+    const matcher = createMasterStudentMatcher(cleanStudents, cleanClasses);
+    const recMap = new Map<string, LitNumRecord>();
+    state.litnumRecords.forEach((rec) => {
+      if (!rec || typeof rec !== 'object') return;
+      const m = matcher.matchStudent({
+        studentId: rec.studentId,
+        studentName: rec.studentName,
+        kelas: rec.kelas,
+      });
+      const normRec: LitNumRecord =
+        m.matched && m.student
+          ? {
+              ...rec,
+              studentId: m.student.id,
+              studentName: m.student.nama,
+              kelas: m.student.kelas,
+            }
+          : {
+              ...rec,
+              kelas: resolveCanonicalClassName(rec.kelas, cleanClasses, false) || rec.kelas,
+            };
+      const key = `${normRec.studentId || cleanCanonical(normRec.studentName)}_${normRec.type}_${(normRec.date || '').slice(0, 10)}`;
+      const prev = recMap.get(key);
+      if (!prev || (normRec.score || 0) >= (prev.score || 0)) {
+        recMap.set(key, normRec);
+      }
+    });
+    cleanLitNumRecords = Array.from(recMap.values());
+  }
+
+  // 7. Canonicalize dailyAttendances class names
+  const cleanDailyAttendances = Array.isArray(state.dailyAttendances)
+    ? state.dailyAttendances.map((att) => ({
+        ...att,
+        kelas: resolveCanonicalClassName(att.kelas, cleanClasses, false) || att.kelas,
+      }))
+    : state.dailyAttendances;
+
   return {
     ...state,
     students: cleanStudents,
     assessments: cleanAssessments,
-    classes: Array.from(classMap.values()),
+    classes: cleanClasses,
     subjects: Array.from(subjectMap.values()),
     teachers: Array.from(teacherMap.values()),
+    litnumRecords: cleanLitNumRecords,
+    dailyAttendances: cleanDailyAttendances,
     deletedIds: Array.from(deletedSet).slice(-1000),
   };
 }

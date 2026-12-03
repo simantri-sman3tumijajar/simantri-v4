@@ -1,9 +1,16 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { LitNumRecord, Assessment, Student, SchoolInfo } from '../types';
+import { LitNumRecord, Assessment, Student, SchoolInfo, ClassItem } from '../types';
 import { getScoreDiagnosis } from './litnumRealtimeHelper';
 import { F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM, MARGIN_RIGHT_MM, MARGIN_TOP_MM, drawOfficialKop } from './pdfExport';
+import {
+  createMasterStudentMatcher,
+  detectGradeLevel,
+  resolveCanonicalClassName,
+  allocateExactPercentages,
+  extractNisnToken,
+} from './masterDataMatcher';
 
 export type LitNumCategory = 'Mahir' | 'Cakap' | 'Dasar' | 'Perlu Intervensi Khusus';
 export type LitNumDomainFilter = 'all' | 'literasi' | 'numerasi';
@@ -50,7 +57,7 @@ export interface UnifiedLitNumStudentProfile {
   capaianLiterasi: LitNumCategory | 'Belum Mengikuti';
   capaianNumerasi: LitNumCategory | 'Belum Mengikuti';
   overallCapaian: LitNumCategory | 'Belum Mengikuti';
-  isTuntas: boolean; // combinedAverage >= kktp
+  meetsMinCompetence: boolean; // combinedAverage >= 70 (Mahir / Cakap Kemendikdasmen)
   primarySource: 'cbt_system' | 'google_form_excel' | 'multi_source_synced';
   sourceLabel: string;
   lastTestDate: string | null;
@@ -64,8 +71,9 @@ export interface LitNumExecutiveStats {
   avgLiterasiScore: number;
   avgNumerasiScore: number;
   overallAverageScore: number;
-  passingRate: number; // percentage of students meeting KKTP
-  kktpThreshold: number;
+  minCompetenceRate: number; // % siswa mencapai kompetensi minimum (Mahir + Cakap >= 70)
+  unmatchedRecordsCount: number;
+  unmatchedSampleNames: string[];
   categoryDistribution: {
     mahirCount: number;
     mahirPercent: number;
@@ -100,7 +108,7 @@ export interface LitNumExecutiveStats {
     avgLiterasi: number;
     avgNumerasi: number;
     avgCombined: number;
-    passingRate: number;
+    minCompetenceRate: number;
   }>;
 }
 
@@ -116,21 +124,18 @@ function normalizeKey(str: string): string {
 
 /**
  * Categorizes class into Phase and Track for SMAN 3 Tumijajar
+ * Checks XII BEFORE XI BEFORE X so "XII.IPA" / "XII.IPS 1" are never misclassified as XI.
  */
 export function detectClassTrack(className: string): { tingkat: 'X' | 'XI' | 'XII' | 'Lainnya'; jurusan: string } {
   const upper = (className || '').toUpperCase().trim();
-  if (upper.startsWith('X-') || upper.startsWith('X ') || upper === 'X') {
+  const tingkat = detectGradeLevel(upper);
+  if (tingkat === 'X') {
     return { tingkat: 'X', jurusan: 'Fase E (Umum)' };
   }
-  if (upper.startsWith('XI-') || upper.startsWith('XI ') || upper.includes('XI')) {
-    if (upper.includes('MIPA') || upper.includes('IPA')) return { tingkat: 'XI', jurusan: 'Fase F (MIPA)' };
-    if (upper.includes('IPS') || upper.includes('SOS')) return { tingkat: 'XI', jurusan: 'Fase F (IPS)' };
-    return { tingkat: 'XI', jurusan: 'Fase F' };
-  }
-  if (upper.startsWith('XII-') || upper.startsWith('XII ') || upper.includes('XII')) {
-    if (upper.includes('MIPA') || upper.includes('IPA')) return { tingkat: 'XII', jurusan: 'Fase F (MIPA)' };
-    if (upper.includes('IPS') || upper.includes('SOS')) return { tingkat: 'XII', jurusan: 'Fase F (IPS)' };
-    return { tingkat: 'XII', jurusan: 'Fase F' };
+  if (tingkat === 'XI' || tingkat === 'XII') {
+    if (upper.includes('MIPA') || upper.includes('IPA')) return { tingkat, jurusan: 'Fase F (MIPA)' };
+    if (upper.includes('IPS') || upper.includes('SOS')) return { tingkat, jurusan: 'Fase F (IPS)' };
+    return { tingkat, jurusan: 'Fase F' };
   }
   return { tingkat: 'Lainnya', jurusan: 'Umum' };
 }
@@ -190,12 +195,14 @@ export function buildUnifiedLitNumDataset(
   litnumRecords: LitNumRecord[] = [],
   assessments: Assessment[] = [],
   masterStudents: Student[] = [],
-  kktpThreshold: number = 75
+  masterClasses: ClassItem[] = []
 ): {
   profiles: UnifiedLitNumStudentProfile[];
   stats: LitNumExecutiveStats;
 } {
-  // Map keyed by student primary identifier
+  const matcher = createMasterStudentMatcher(masterStudents, masterClasses);
+  const hasMasterRoster = matcher.masterStudents.length > 0;
+
   const studentMap = new Map<string, {
     student: Student | null;
     nis: string;
@@ -216,12 +223,12 @@ export function buildUnifiedLitNumDataset(
     testCount: number;
   }>();
 
-  // 1. Initialize with Master Students from SiMantri
-  masterStudents.forEach((s) => {
-    const key = s.id;
-    studentMap.set(key, {
+  // 1. Seed strictly from deduplicated Master Data Students
+  matcher.masterStudents.forEach((s) => {
+    const cleanNisn = extractNisnToken(s.nisn) || s.nisn || '-';
+    studentMap.set(s.id, {
       student: s,
-      nis: s.examUsername || (s as any).nis || s.nisn?.substring(0, 6) || '-',
+      nis: s.examUsername || (s as any).nis || (cleanNisn !== '-' ? cleanNisn.substring(0, 6) : '-'),
       nisn: s.nisn || '-',
       nama: s.nama,
       kelas: s.kelas,
@@ -240,13 +247,8 @@ export function buildUnifiedLitNumDataset(
     });
   });
 
-  // Helper lookup by normalized name + class & NISN
-  const nameClassLookup = new Map<string, string>();
-  masterStudents.forEach((s) => {
-    const compositeKey = `${normalizeKey(s.nama)}_${normalizeKey(s.kelas)}`;
-    nameClassLookup.set(compositeKey, s.id);
-    if (s.nisn) nameClassLookup.set(`nisn_${s.nisn}`, s.id);
-  });
+  let unmatchedRecordsCount = 0;
+  const unmatchedNamesSet = new Set<string>();
 
   // 2. Ingest CBT Real-time Submissions from SiMantri Assessments
   assessments.forEach((asm) => {
@@ -263,13 +265,11 @@ export function buildUnifiedLitNumDataset(
         : 'literasi';
 
     asm.submissions.forEach((sub) => {
-      // Find matching student
-      let matchedStudentId = sub.studentId;
-      if (!studentMap.has(matchedStudentId)) {
-        const compositeKey = `${normalizeKey(sub.studentName)}_${normalizeKey(sub.kelas || asm.kelas || '')}`;
-        const foundId = nameClassLookup.get(compositeKey);
-        if (foundId) matchedStudentId = foundId;
-      }
+      const match = matcher.matchStudent({
+        studentId: sub.studentId,
+        studentName: sub.studentName || (sub as any).namaSiswa,
+        kelas: sub.kelas || asm.kelas || '',
+      });
 
       const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
       const score = typeof rawScore === 'number' && !isNaN(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
@@ -277,8 +277,8 @@ export function buildUnifiedLitNumDataset(
       const subDate = normalizeDateStr(rawDate ? String(rawDate) : asm.hariTanggal || new Date().toISOString().split('T')[0]);
       const subTs = parseTsMs(subDate, rawDate ? String(rawDate) : undefined);
 
-      if (studentMap.has(matchedStudentId)) {
-        const entry = studentMap.get(matchedStudentId)!;
+      if (match.matched && match.student && studentMap.has(match.student.id)) {
+        const entry = studentMap.get(match.student.id)!;
         entry.hasCbt = true;
         if (domain === 'literasi') {
           if (isCandidateFresher(entry.litDate, entry.litTs, entry.literasiScore, subDate, subTs, score)) {
@@ -297,48 +297,67 @@ export function buildUnifiedLitNumDataset(
         }
         entry.dates.push(subDate);
         entry.testCount += 1;
+      } else if (hasMasterRoster) {
+        unmatchedRecordsCount += 1;
+        if (sub.studentName) unmatchedNamesSet.add(`${sub.studentName} (${sub.kelas || asm.kelas || '-'})`);
       } else {
-        // Create new student entry if not present in master
-        const newKey = `cbt_${matchedStudentId}`;
-        studentMap.set(newKey, {
-          student: null,
-          nis: '-',
-          nisn: '-',
-          nama: sub.studentName,
-          kelas: sub.kelas || asm.kelas || 'X',
-          literasiScore: domain === 'literasi' ? score : null,
-          litDate: domain === 'literasi' ? subDate : '1970-01-01',
-          litTs: domain === 'literasi' ? subTs : 0,
-          numerasiScore: domain === 'numerasi' ? score : null,
-          numDate: domain === 'numerasi' ? subDate : '1970-01-01',
-          numTs: domain === 'numerasi' ? subTs : 0,
-          litSource: domain === 'literasi' ? 'cbt_system' : null,
-          numSource: domain === 'numerasi' ? 'cbt_system' : null,
-          hasCbt: true,
-          hasExcel: false,
-          dates: [subDate],
-          testCount: 1,
-        });
+        const fallbackKey = `cbt_${sub.studentId || normalizeKey(sub.studentName || '')}`;
+        const existing = studentMap.get(fallbackKey);
+        if (existing) {
+          existing.hasCbt = true;
+          if (domain === 'literasi' && isCandidateFresher(existing.litDate, existing.litTs, existing.literasiScore, subDate, subTs, score)) {
+            existing.literasiScore = score;
+            existing.litDate = subDate;
+            existing.litTs = subTs;
+            existing.litSource = 'cbt_system';
+          } else if (domain === 'numerasi' && isCandidateFresher(existing.numDate, existing.numTs, existing.numerasiScore, subDate, subTs, score)) {
+            existing.numerasiScore = score;
+            existing.numDate = subDate;
+            existing.numTs = subTs;
+            existing.numSource = 'cbt_system';
+          }
+          existing.dates.push(subDate);
+          existing.testCount += 1;
+        } else {
+          studentMap.set(fallbackKey, {
+            student: null,
+            nis: '-',
+            nisn: '-',
+            nama: sub.studentName || 'Siswa',
+            kelas: resolveCanonicalClassName(sub.kelas || asm.kelas, masterClasses, false) || sub.kelas || asm.kelas || 'X.1',
+            literasiScore: domain === 'literasi' ? score : null,
+            litDate: domain === 'literasi' ? subDate : '1970-01-01',
+            litTs: domain === 'literasi' ? subTs : 0,
+            numerasiScore: domain === 'numerasi' ? score : null,
+            numDate: domain === 'numerasi' ? subDate : '1970-01-01',
+            numTs: domain === 'numerasi' ? subTs : 0,
+            litSource: domain === 'literasi' ? 'cbt_system' : null,
+            numSource: domain === 'numerasi' ? 'cbt_system' : null,
+            hasCbt: true,
+            hasExcel: false,
+            dates: [subDate],
+            testCount: 1,
+          });
+        }
       }
     });
   });
 
   // 3. Ingest Uploaded Spreadsheet Records (Google Form Excel / Imported files) & live_test records
   litnumRecords.forEach((rec) => {
-    let matchedStudentId = rec.studentId;
-    if (!studentMap.has(matchedStudentId)) {
-      const compositeKey = `${normalizeKey(rec.studentName)}_${normalizeKey(rec.kelas || '')}`;
-      const foundId = nameClassLookup.get(compositeKey);
-      if (foundId) matchedStudentId = foundId;
-    }
+    const match = matcher.matchStudent({
+      studentId: rec.studentId,
+      studentName: rec.studentName,
+      kelas: rec.kelas,
+    });
 
     const score = typeof rec.score === 'number' && !isNaN(rec.score) ? Math.max(0, Math.min(100, Math.round(rec.score))) : 0;
     const testDate = normalizeDateStr(rec.date || new Date().toISOString().split('T')[0]);
-    const testTs = parseTsMs(testDate);
+    const testTs = parseTsMs(testDate, rec.finalizedAt || rec.createdAt);
     const source: 'cbt_system' | 'google_form_excel' = rec.source === 'google_form_excel' ? 'google_form_excel' : 'cbt_system';
 
-    if (studentMap.has(matchedStudentId)) {
-      const entry = studentMap.get(matchedStudentId)!;
+    if (match.matched && match.student && studentMap.has(match.student.id)) {
+      const entry = studentMap.get(match.student.id)!;
       if (source === 'cbt_system') entry.hasCbt = true;
       else entry.hasExcel = true;
 
@@ -359,27 +378,49 @@ export function buildUnifiedLitNumDataset(
       }
       entry.dates.push(testDate);
       entry.testCount += 1;
+    } else if (hasMasterRoster) {
+      unmatchedRecordsCount += 1;
+      if (rec.studentName) unmatchedNamesSet.add(`${rec.studentName} (${rec.kelas || '-'})`);
     } else {
-      const newKey = `rec_${rec.id || rec.studentName}`;
-      studentMap.set(newKey, {
-        student: null,
-        nis: '-',
-        nisn: '-',
-        nama: rec.studentName,
-        kelas: rec.kelas || 'X',
-        literasiScore: rec.type === 'literasi' ? score : null,
-        litDate: rec.type === 'literasi' ? testDate : '1970-01-01',
-        litTs: rec.type === 'literasi' ? testTs : 0,
-        numerasiScore: rec.type === 'numerasi' ? score : null,
-        numDate: rec.type === 'numerasi' ? testDate : '1970-01-01',
-        numTs: rec.type === 'numerasi' ? testTs : 0,
-        litSource: rec.type === 'literasi' ? source : null,
-        numSource: rec.type === 'numerasi' ? source : null,
-        hasCbt: source === 'cbt_system',
-        hasExcel: source === 'google_form_excel',
-        dates: [testDate],
-        testCount: 1,
-      });
+      const fallbackKey = `rec_${normalizeKey(rec.studentName)}_${normalizeKey(rec.kelas)}`;
+      const existing = studentMap.get(fallbackKey);
+      if (existing) {
+        if (source === 'cbt_system') existing.hasCbt = true;
+        else existing.hasExcel = true;
+        if (rec.type === 'literasi' && isCandidateFresher(existing.litDate, existing.litTs, existing.literasiScore, testDate, testTs, score)) {
+          existing.literasiScore = score;
+          existing.litDate = testDate;
+          existing.litTs = testTs;
+          existing.litSource = source;
+        } else if (rec.type === 'numerasi' && isCandidateFresher(existing.numDate, existing.numTs, existing.numerasiScore, testDate, testTs, score)) {
+          existing.numerasiScore = score;
+          existing.numDate = testDate;
+          existing.numTs = testTs;
+          existing.numSource = source;
+        }
+        existing.dates.push(testDate);
+        existing.testCount += 1;
+      } else {
+        studentMap.set(fallbackKey, {
+          student: null,
+          nis: '-',
+          nisn: '-',
+          nama: rec.studentName,
+          kelas: resolveCanonicalClassName(rec.kelas, masterClasses, false) || rec.kelas || 'X.1',
+          literasiScore: rec.type === 'literasi' ? score : null,
+          litDate: rec.type === 'literasi' ? testDate : '1970-01-01',
+          litTs: rec.type === 'literasi' ? testTs : 0,
+          numerasiScore: rec.type === 'numerasi' ? score : null,
+          numDate: rec.type === 'numerasi' ? testDate : '1970-01-01',
+          numTs: rec.type === 'numerasi' ? testTs : 0,
+          litSource: rec.type === 'literasi' ? source : null,
+          numSource: rec.type === 'numerasi' ? source : null,
+          hasCbt: source === 'cbt_system',
+          hasExcel: source === 'google_form_excel',
+          dates: [testDate],
+          testCount: 1,
+        });
+      }
     }
   });
 
@@ -404,7 +445,7 @@ export function buildUnifiedLitNumDataset(
     const capaianNumerasi = getLitNumCategory(entry.numerasiScore);
     const overallCapaian = getLitNumCategory(combinedAverage);
 
-    const isTuntas = combinedAverage !== null ? combinedAverage >= kktpThreshold : false;
+    const meetsMinCompetence = combinedAverage !== null ? combinedAverage >= 70 : false;
 
     let primarySource: 'cbt_system' | 'google_form_excel' | 'multi_source_synced' = 'cbt_system';
     let sourceLabel = 'CBT SiMantri';
@@ -439,7 +480,7 @@ export function buildUnifiedLitNumDataset(
       capaianLiterasi,
       capaianNumerasi,
       overallCapaian,
-      isTuntas,
+      meetsMinCompetence,
       primarySource,
       sourceLabel,
       lastTestDate,
@@ -447,9 +488,19 @@ export function buildUnifiedLitNumDataset(
     });
   });
 
-  // Sort default by Class then Student Name
+  // Sort default by Master Class Order (if available) then Student Name
+  const classOrderMap = new Map<string, number>();
+  (masterClasses || []).forEach((cls, idx) => {
+    classOrderMap.set(cls.nama, idx);
+  });
+
   profiles.sort((a, b) => {
-    if (a.kelas !== b.kelas) return a.kelas.localeCompare(b.kelas);
+    if (a.kelas !== b.kelas) {
+      const idxA = classOrderMap.get(a.kelas);
+      const idxB = classOrderMap.get(b.kelas);
+      if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+      return a.kelas.localeCompare(b.kelas);
+    }
     return a.nama.localeCompare(b.nama);
   });
 
@@ -477,12 +528,7 @@ export function buildUnifiedLitNumDataset(
     ? Math.round(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length)
     : 0;
 
-  const tuntasCount = testedProfiles.filter((p) => p.isTuntas).length;
-  const passingRate = totalTestedStudents > 0
-    ? Math.round((tuntasCount / totalTestedStudents) * 100)
-    : 0;
-
-  // 4 Categories breakdown for Overall
+  // 4 Categories breakdown for Overall (exact sum = 100%)
   let mahirCount = 0;
   let cakapCount = 0;
   let dasarCount = 0;
@@ -495,15 +541,27 @@ export function buildUnifiedLitNumDataset(
     else if (p.overallCapaian === 'Perlu Intervensi Khusus') intervensiCount++;
   });
 
+  const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+    mahirCount,
+    cakapCount,
+    dasarCount,
+    intervensiCount,
+  ]);
+
+  const minCompetenceCount = mahirCount + cakapCount;
+  const minCompetenceRate = totalTestedStudents > 0
+    ? Math.round((minCompetenceCount / totalTestedStudents) * 100)
+    : 0;
+
   const categoryDistribution = {
     mahirCount,
-    mahirPercent: totalTestedStudents > 0 ? Math.round((mahirCount / totalTestedStudents) * 100) : 0,
+    mahirPercent,
     cakapCount,
-    cakapPercent: totalTestedStudents > 0 ? Math.round((cakapCount / totalTestedStudents) * 100) : 0,
+    cakapPercent,
     dasarCount,
-    dasarPercent: totalTestedStudents > 0 ? Math.round((dasarCount / totalTestedStudents) * 100) : 0,
+    dasarPercent,
     intervensiCount,
-    intervensiPercent: totalTestedStudents > 0 ? Math.round((intervensiCount / totalTestedStudents) * 100) : 0,
+    intervensiPercent,
   };
 
   // Literasi domain breakdown
@@ -533,8 +591,11 @@ export function buildUnifiedLitNumDataset(
     else cbtOnlyCount++;
   });
 
-  // Per-Class Breakdown
+  // Per-Class Breakdown anchored strictly to Master Classes
   const classMap = new Map<string, UnifiedLitNumStudentProfile[]>();
+  (masterClasses || []).forEach((cls) => {
+    if (cls.nama) classMap.set(cls.nama, []);
+  });
   profiles.forEach((p) => {
     const list = classMap.get(p.kelas) || [];
     list.push(p);
@@ -543,14 +604,14 @@ export function buildUnifiedLitNumDataset(
 
   const classBreakdown = Array.from(classMap.entries()).map(([kelas, members]) => {
     const testedMembers = members.filter((m) => m.combinedAverage !== null);
-    const lit = testedMembers.map((m) => m.literasiScore).filter((s): s is number => s !== null);
-    const num = testedMembers.map((m) => m.numerasiScore).filter((s): s is number => s !== null);
+    const lit = members.map((m) => m.literasiScore).filter((s): s is number => s !== null);
+    const num = members.map((m) => m.numerasiScore).filter((s): s is number => s !== null);
     const comb = testedMembers.map((m) => m.combinedAverage!).filter((s) => !isNaN(s));
 
     const avgLit = lit.length > 0 ? Math.round(lit.reduce((a, b) => a + b, 0) / lit.length) : 0;
     const avgNum = num.length > 0 ? Math.round(num.reduce((a, b) => a + b, 0) / num.length) : 0;
     const avgComb = comb.length > 0 ? Math.round(comb.reduce((a, b) => a + b, 0) / comb.length) : 0;
-    const tuntas = testedMembers.filter((m) => m.isTuntas).length;
+    const minCompCount = testedMembers.filter((m) => m.meetsMinCompetence).length;
 
     return {
       kelas,
@@ -559,11 +620,9 @@ export function buildUnifiedLitNumDataset(
       avgLiterasi: avgLit,
       avgNumerasi: avgNum,
       avgCombined: avgComb,
-      passingRate: testedMembers.length > 0 ? Math.round((tuntas / testedMembers.length) * 100) : 0,
+      minCompetenceRate: testedMembers.length > 0 ? Math.round((minCompCount / testedMembers.length) * 100) : 0,
     };
   });
-
-  classBreakdown.sort((a, b) => a.kelas.localeCompare(b.kelas));
 
   return {
     profiles,
@@ -574,8 +633,9 @@ export function buildUnifiedLitNumDataset(
       avgLiterasiScore,
       avgNumerasiScore,
       overallAverageScore,
-      passingRate,
-      kktpThreshold,
+      minCompetenceRate,
+      unmatchedRecordsCount,
+      unmatchedSampleNames: Array.from(unmatchedNamesSet).slice(0, 10),
       categoryDistribution,
       literasiCategories,
       numerasiCategories,
@@ -663,8 +723,8 @@ export async function exportExecutiveLitNumPdfReport(
     const avgScore = isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore;
     const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
     const mahirCakap = cats.mahir + cats.cakap;
-    const tuntasCount = testedList.filter((p) => ((isLit ? p.literasiScore : p.numerasiScore) ?? 0) >= stats.kktpThreshold).length;
-    const passRate = testedCount > 0 ? Math.round((tuntasCount / testedCount) * 100) : 0;
+    const dasarIntervensi = cats.dasar + cats.intervensi;
+    const minCompRate = testedCount > 0 ? Math.round((mahirCakap / testedCount) * 100) : 0;
 
     // KPI 1
     doc.setFont('times', 'normal');
@@ -687,22 +747,22 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text(`Kategori: ${getLitNumCategory(avgScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
 
     // KPI 3
-    doc.text('MAHIR + CAKAP (>= 70)', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
+    doc.text('KOMPETENSI MINIMUM (>= 70)', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${mahirCakap} Siswa`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
+    doc.text(`${minCompRate}%`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
-    doc.text(`${testedCount > 0 ? Math.round((mahirCakap / testedCount) * 100) : 0}% mencapai minimum`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
+    doc.text(`${mahirCakap} dari ${testedCount} siswa`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
 
     // KPI 4
-    doc.text(`KETUNTASAN (KKTP ${stats.kktpThreshold})`, MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    doc.text('PERLU PENDAMPINGAN (< 70)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${passRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
+    doc.text(`${dasarIntervensi} Siswa`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
-    doc.text(`${tuntasCount} dari ${testedCount} siswa`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
+    doc.text(`Dasar: ${cats.dasar} • Intv: ${cats.intervensi}`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
   } else {
     // Combined KPI 1: Peserta
     doc.setFont('times', 'normal');
@@ -713,7 +773,7 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text(`${stats.totalTestedStudents} Siswa`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
-    doc.text(`Partisipasi: ${stats.participationRate}%`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 12, { align: 'center' });
+    doc.text(`Partisipasi: ${stats.participationRate}% (${stats.totalRegisteredStudents})`, MARGIN_LEFT_MM + colW * 0.5, boxTop + 12, { align: 'center' });
 
     // Combined KPI 2: Rata-rata Literasi
     doc.text('RATA-RATA LITERASI', MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
@@ -733,11 +793,11 @@ export async function exportExecutiveLitNumPdfReport(
     doc.setFont('times', 'normal');
     doc.text(`Kategori: ${getLitNumCategory(stats.avgNumerasiScore)}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
 
-    // Combined KPI 4: Ketuntasan KKTP
-    doc.text(`KETUNTASAN (KKTP >= ${stats.kktpThreshold})`, MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    // Combined KPI 4: Kompetensi Minimum
+    doc.text('KOMPETENSI MINIMUM (>= 70)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${stats.passingRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
+    doc.text(`${stats.minCompetenceRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
     doc.text(`Rata2 Gabungan: ${stats.overallAverageScore}`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
@@ -760,18 +820,17 @@ export async function exportExecutiveLitNumPdfReport(
   if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
     const isLit = domainFilter === 'literasi';
     const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
-    const totalDom = cats.mahir + cats.cakap + cats.dasar + cats.intervensi;
-    const pct = (n: number) => (totalDom > 0 ? Math.round((n / totalDom) * 100) : 0);
+    const [pctM, pctC, pctD, pctI] = allocateExactPercentages([cats.mahir, cats.cakap, cats.dasar, cats.intervensi]);
 
     autoTable(doc, {
       startY: currentY,
       margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
       head: [['Kategori Capaian', 'Rentang Skor', `Jumlah Siswa (${isLit ? 'Literasi' : 'Numerasi'})`, 'Persentase']],
       body: [
-        ['Mahir', '85 - 100', `${cats.mahir} siswa`, `${pct(cats.mahir)}%`],
-        ['Cakap', '70 - 84', `${cats.cakap} siswa`, `${pct(cats.cakap)}%`],
-        ['Dasar', '40 - 69', `${cats.dasar} siswa`, `${pct(cats.dasar)}%`],
-        ['Perlu Intervensi Khusus', '0 - 39', `${cats.intervensi} siswa`, `${pct(cats.intervensi)}%`],
+        ['Mahir', '85 - 100', `${cats.mahir} siswa`, `${pctM}%`],
+        ['Cakap', '70 - 84', `${cats.cakap} siswa`, `${pctC}%`],
+        ['Dasar', '40 - 69', `${cats.dasar} siswa`, `${pctD}%`],
+        ['Perlu Intervensi Khusus', '0 - 39', `${cats.intervensi} siswa`, `${pctI}%`],
       ],
       theme: 'grid',
       headStyles: {
@@ -839,7 +898,7 @@ export async function exportExecutiveLitNumPdfReport(
     const tableRows = reportProfiles.map((p, idx) => {
       const score = isLit ? p.literasiScore : p.numerasiScore;
       const cap = isLit ? p.capaianLiterasi : p.capaianNumerasi;
-      const statusKktp = score === null ? 'Belum Tes' : score >= stats.kktpThreshold ? 'Tuntas' : 'Belum Tuntas';
+      const statusComp = score === null ? 'Belum Tes' : score >= 70 ? 'Mencapai Min.' : 'Perlu Pendampingan';
       return [
         idx + 1,
         p.nis,
@@ -847,7 +906,7 @@ export async function exportExecutiveLitNumPdfReport(
         p.kelas,
         score !== null ? score : '-',
         cap,
-        statusKktp,
+        statusComp,
         p.sourceLabel,
       ];
     });
@@ -855,7 +914,7 @@ export async function exportExecutiveLitNumPdfReport(
     autoTable(doc, {
       startY: currentY,
       margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
-      head: [['No', 'NIS', 'Nama Siswa', 'Kelas', isLit ? 'Skor Literasi' : 'Skor Numerasi', 'Kategori Capaian', 'Status KKTP', 'Sumber Data']],
+      head: [['No', 'NIS', 'Nama Siswa', 'Kelas', isLit ? 'Skor Literasi' : 'Skor Numerasi', 'Kategori Capaian', 'Kompetensi Min.', 'Sumber Data']],
       body: tableRows,
       theme: 'grid',
       headStyles: {
@@ -869,11 +928,11 @@ export async function exportExecutiveLitNumPdfReport(
       columnStyles: {
         0: { halign: 'center', cellWidth: 8 },
         1: { halign: 'center', cellWidth: 18 },
-        2: { cellWidth: 50 },
+        2: { cellWidth: 48 },
         3: { halign: 'center', cellWidth: 16 },
-        4: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+        4: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
         5: { halign: 'center', cellWidth: 28 },
-        6: { halign: 'center', cellWidth: 18 },
+        6: { halign: 'center', cellWidth: 22 },
         7: { cellWidth: 24 },
       },
       didDrawPage: () => {
@@ -1016,7 +1075,7 @@ export function exportExecutiveLitNumExcelReport(
         'Jurusan / Fase': p.jurusan,
         [`Skor ${domLabel}`]: score !== null ? score : '',
         [`Kategori ${domLabel}`]: cap,
-        [`Status KKTP (${stats.kktpThreshold})`]: score === null ? 'BELUM TES' : score >= stats.kktpThreshold ? 'TUNTAS' : 'BELUM TUNTAS',
+        'Kompetensi Minimum (>= 70)': score === null ? 'BELUM TES' : score >= 70 ? 'MENCAPAI' : 'PERLU PENDAMPINGAN',
         'Sumber Data': p.sourceLabel,
         'Tanggal Terakhir Tes': p.lastTestDate || '-',
       };
@@ -1026,16 +1085,15 @@ export function exportExecutiveLitNumExcelReport(
 
     const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
     const testedCount = exportList.filter((p) => (isLit ? p.literasiScore !== null : p.numerasiScore !== null)).length;
-    const tuntasCount = exportList.filter((p) => ((isLit ? p.literasiScore : p.numerasiScore) ?? 0) >= stats.kktpThreshold).length;
+    const minCompCount = cats.mahir + cats.cakap;
     const summaryData = [
       { 'Parameter Evaluasi': 'Satuan Pendidikan', 'Nilai / Statistik': resolvedSchool.namaSekolah },
       { 'Parameter Evaluasi': 'Jenis Laporan', 'Nilai / Statistik': `Khusus ${domLabel}` },
       { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': resolvedSchool.tahunAjaranAktif },
       { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': resolvedSchool.semesterAktif },
-      { 'Parameter Evaluasi': 'Standar KKTP', 'Nilai / Statistik': stats.kktpThreshold },
       { 'Parameter Evaluasi': `Peserta ${domLabel}`, 'Nilai / Statistik': testedCount },
       { 'Parameter Evaluasi': `Rata-rata Skor ${domLabel}`, 'Nilai / Statistik': isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore },
-      { 'Parameter Evaluasi': `Ketuntasan ${domLabel} (%)`, 'Nilai / Statistik': `${testedCount > 0 ? Math.round((tuntasCount / testedCount) * 100) : 0}%` },
+      { 'Parameter Evaluasi': `Mencapai Kompetensi Minimum ${domLabel} (>= 70)`, 'Nilai / Statistik': `${testedCount > 0 ? Math.round((minCompCount / testedCount) * 100) : 0}%` },
       { 'Parameter Evaluasi': 'Siswa Mahir (85-100)', 'Nilai / Statistik': cats.mahir },
       { 'Parameter Evaluasi': 'Siswa Cakap (70-84)', 'Nilai / Statistik': cats.cakap },
       { 'Parameter Evaluasi': 'Siswa Dasar (40-69)', 'Nilai / Statistik': cats.dasar },
@@ -1072,7 +1130,7 @@ export function exportExecutiveLitNumExcelReport(
     'Kategori Numerasi': p.capaianNumerasi,
     'Nilai Rata-rata Gabungan': p.combinedAverage !== null ? p.combinedAverage : '',
     'Status Capaian Mutu': p.overallCapaian,
-    [`Status Ketuntasan (KKTP ${stats.kktpThreshold})`]: p.isTuntas ? 'TUNTAS' : 'BELUM TUNTAS',
+    'Kompetensi Minimum (>= 70)': p.combinedAverage === null ? 'BELUM TES' : p.meetsMinCompetence ? 'MENCAPAI' : 'PERLU PENDAMPINGAN',
     'Sumber Data': p.sourceLabel,
     'Tanggal Terakhir Tes': p.lastTestDate || '-',
     'Jumlah Sesi Dikerjakan': p.totalTestsCompleted,
@@ -1085,14 +1143,13 @@ export function exportExecutiveLitNumExcelReport(
     { 'Parameter Evaluasi': 'Nama Satuan Pendidikan', 'Nilai / Statistik': resolvedSchool.namaSekolah },
     { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': resolvedSchool.tahunAjaranAktif },
     { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': resolvedSchool.semesterAktif },
-    { 'Parameter Evaluasi': 'Standar KKTP Kelulusan', 'Nilai / Statistik': stats.kktpThreshold },
     { 'Parameter Evaluasi': 'Total Siswa Terdaftar', 'Nilai / Statistik': stats.totalRegisteredStudents },
     { 'Parameter Evaluasi': 'Total Siswa Mengikuti Asesmen', 'Nilai / Statistik': stats.totalTestedStudents },
     { 'Parameter Evaluasi': 'Tingkat Partisipasi (%)', 'Nilai / Statistik': `${stats.participationRate}%` },
     { 'Parameter Evaluasi': 'Rata-rata Skor Literasi', 'Nilai / Statistik': stats.avgLiterasiScore },
     { 'Parameter Evaluasi': 'Rata-rata Skor Numerasi', 'Nilai / Statistik': stats.avgNumerasiScore },
     { 'Parameter Evaluasi': 'Rata-rata Gabungan LitNum', 'Nilai / Statistik': stats.overallAverageScore },
-    { 'Parameter Evaluasi': 'Persentase Ketuntasan Siswa (%)', 'Nilai / Statistik': `${stats.passingRate}%` },
+    { 'Parameter Evaluasi': 'Mencapai Kompetensi Minimum (>= 70)', 'Nilai / Statistik': `${stats.minCompetenceRate}%` },
     { 'Parameter Evaluasi': 'Jumlah Siswa Mahir (85-100)', 'Nilai / Statistik': `${stats.categoryDistribution.mahirCount} (${stats.categoryDistribution.mahirPercent}%)` },
     { 'Parameter Evaluasi': 'Jumlah Siswa Cakap (70-84)', 'Nilai / Statistik': `${stats.categoryDistribution.cakapCount} (${stats.categoryDistribution.cakapPercent}%)` },
     { 'Parameter Evaluasi': 'Jumlah Siswa Dasar (40-69)', 'Nilai / Statistik': `${stats.categoryDistribution.dasarCount} (${stats.categoryDistribution.dasarPercent}%)` },
@@ -1113,7 +1170,7 @@ export function exportExecutiveLitNumExcelReport(
     'Rata-rata Literasi': c.avgLiterasi,
     'Rata-rata Numerasi': c.avgNumerasi,
     'Rata-rata Gabungan': c.avgCombined,
-    'Ketuntasan KKTP (%)': `${c.passingRate}%`,
+    'Kompetensi Minimum (%)': `${c.minCompetenceRate}%`,
   }));
   const wsClass = XLSX.utils.json_to_sheet(classData);
   XLSX.utils.book_append_sheet(wb, wsClass, 'Analisis per Kelas');

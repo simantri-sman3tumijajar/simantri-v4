@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
+import { detectGradeLevel, normalizeCanonical } from '../utils/masterDataMatcher';
 import {
   BookOpen,
   Plus,
@@ -55,7 +56,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     id: 'tgs-1',
     judul: 'Laporan Hasil Observasi Lingkungan Sekolah (Deep Learning)',
     mataPelajaran: 'Bahasa Indonesia',
-    kelas: 'X-1',
+    kelas: 'X.1',
     fase: 'Fase E',
     jenisFormatif: 'Portofolio',
     tenggatWaktu: '2026-10-25',
@@ -63,7 +64,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     dimensiDeepLearning: ['Berpikir Kritis', 'Komunikasi', 'Kreativitas'],
     maxScore: 100,
     totalSubmissions: 32,
-    totalSiswa: 36,
+    totalSiswa: 34,
     avgScore: 84.5,
     createdAt: '2026-10-10',
   },
@@ -71,7 +72,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     id: 'tgs-2',
     judul: 'Eksplorasi Pemodelan Fungsi Kuadrat & Gerak Parabola',
     mataPelajaran: 'Matematika',
-    kelas: 'X-2',
+    kelas: 'X.2',
     fase: 'Fase E',
     jenisFormatif: 'Latihan Mandiri',
     tenggatWaktu: '2026-10-28',
@@ -79,7 +80,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     dimensiDeepLearning: ['Penalaran Kritis', 'Kolaborasi'],
     maxScore: 100,
     totalSubmissions: 28,
-    totalSiswa: 35,
+    totalSiswa: 34,
     avgScore: 78.2,
     createdAt: '2026-10-12',
   },
@@ -87,7 +88,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     id: 'tgs-3',
     judul: 'Mini Riset Dampak Sosial Informatika & Etika Kecerdasan Buatan',
     mataPelajaran: 'Informatika',
-    kelas: 'XI-1',
+    kelas: 'XI.1',
     fase: 'Fase F',
     jenisFormatif: 'Proyek Kelompok',
     tenggatWaktu: '2026-11-05',
@@ -95,7 +96,7 @@ const DEFAULT_TUGAS: TugasItem[] = [
     dimensiDeepLearning: ['Kewarganegaraan Global', 'Karakter', 'Kolaborasi'],
     maxScore: 100,
     totalSubmissions: 18,
-    totalSiswa: 36,
+    totalSiswa: 34,
     avgScore: 88.0,
     createdAt: '2026-10-14',
   },
@@ -127,7 +128,7 @@ export const TugasHarianView: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newJudul, setNewJudul] = useState('');
   const [newMapel, setNewMapel] = useState(currentUser?.mataPelajaran?.[0] || 'Bahasa Indonesia');
-  const [newKelas, setNewKelas] = useState('X-1');
+  const [newKelas, setNewKelas] = useState(() => state.classes?.[0]?.nama || 'X.1');
   const [newJenis, setNewJenis] = useState<'Latihan Mandiri' | 'Proyek Kelompok' | 'Kuis Cepat' | 'Portofolio' | 'Refleksi Diri'>('Latihan Mandiri');
   const [newTenggat, setNewTenggat] = useState('');
   const [newDeskripsi, setNewDeskripsi] = useState('');
@@ -137,11 +138,17 @@ export const TugasHarianView: React.FC = () => {
   const [selectedTugasForGrading, setSelectedTugasForGrading] = useState<TugasItem | null>(null);
 
   const availableMapel = Array.from(new Set(state.subjects?.map((s) => s.nama) || ['Bahasa Indonesia', 'Matematika', 'Informatika', 'Bahasa Inggris', 'Biologi', 'Fisika', 'Kimia']));
-  const availableKelas = state.classes?.map((c) => c.nama) || ['X-1', 'X-2', 'X-3', 'XI-1', 'XI-2', 'XII-1'];
+  const availableKelas = state.classes?.length ? state.classes.map((c) => c.nama) : ['X.1', 'X.2', 'X.3', 'XI.1', 'XI.2', 'XII.IPA'];
+
+  useEffect(() => {
+    if (availableKelas.length > 0 && !availableKelas.some((k) => normalizeCanonical(k) === normalizeCanonical(newKelas))) {
+      setNewKelas(availableKelas[0]);
+    }
+  }, [availableKelas.length]);
 
   const filteredTugas = tugasList.filter((item) => {
     const matchesMapel = selectedMapelFilter === 'ALL' || item.mataPelajaran === selectedMapelFilter;
-    const matchesKelas = selectedKelasFilter === 'ALL' || item.kelas === selectedKelasFilter;
+    const matchesKelas = selectedKelasFilter === 'ALL' || normalizeCanonical(item.kelas) === normalizeCanonical(selectedKelasFilter);
     const matchesSearch = !searchQuery || item.judul.toLowerCase().includes(searchQuery.toLowerCase()) || item.deskripsi.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesMapel && matchesKelas && matchesSearch;
   });
@@ -153,19 +160,23 @@ export const TugasHarianView: React.FC = () => {
       return;
     }
 
+    const matchedStudentsCount = (state.students || []).filter(
+      (s) => normalizeCanonical(s.kelas) === normalizeCanonical(newKelas)
+    ).length;
+
     const created: TugasItem = {
       id: `tgs-${Date.now()}`,
       judul: newJudul.trim(),
       mataPelajaran: newMapel,
       kelas: newKelas,
-      fase: newKelas.startsWith('X-') ? 'Fase E' : 'Fase F',
+      fase: detectGradeLevel(newKelas) === 'X' ? 'Fase E' : 'Fase F',
       jenisFormatif: newJenis,
       tenggatWaktu: newTenggat || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
       deskripsi: newDeskripsi.trim() || 'Kerjakan tugas sesuai petunjuk instruksional pembelajaran mendalam.',
       dimensiDeepLearning: selectedDimensi,
       maxScore: 100,
       totalSubmissions: 0,
-      totalSiswa: state.students?.filter((s) => s.kelas === newKelas).length || 36,
+      totalSiswa: matchedStudentsCount || 32,
       createdAt: new Date().toISOString().split('T')[0],
     };
 

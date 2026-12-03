@@ -1,7 +1,9 @@
-import { Assessment, LitNumRecord, RaporPendidikanDoc, Student } from '../types';
+import { Assessment, LitNumRecord, RaporPendidikanDoc, Student, ClassItem } from '../types';
+import { createMasterStudentMatcher, detectGradeLevel, resolveCanonicalClassName } from './masterDataMatcher';
 
 export interface CohortLevelStat {
   tingkat: string; // 'Kelas X (Fase E)' | 'Kelas XI (Fase F)' | 'Kelas XII (Fase F)'
+  registeredStudents: number;
   totalStudents: number;
   totalLitTests: number;
   avgLitScore: number;
@@ -30,6 +32,7 @@ export interface RaporSourceBreakdown {
   dualSourceStudents: number;
   draftCbtIncludedCount: number;
   finalCbtIncludedCount: number;
+  excludedUnmatchedCount: number;
   latestUpdateDate: string | null;
   litEmpiricalWeightPercent: number;
   numEmpiricalWeightPercent: number;
@@ -217,7 +220,8 @@ export function calculateNextYearRaporPendidikanEstimation(
   litnumRecords: LitNumRecord[] = [],
   raportDocs: RaporPendidikanDoc[] = [],
   assessments: Assessment[] = [],
-  masterStudents: Student[] = []
+  masterStudents: Student[] = [],
+  masterClasses: ClassItem[] = []
 ): RaporPendidikanEstimation {
   const sortedDocsDesc = [...(raportDocs || [])].sort((a, b) => b.tahun - a.tahun);
   const sortedDocsAsc = [...sortedDocsDesc].reverse();
@@ -248,60 +252,27 @@ export function calculateNextYearRaporPendidikanEstimation(
   const baseNumCompetence = Math.round((normBaseNum.mahir + normBaseNum.cakap) * 10) / 10;
   const baseNumScore = latestBaselineDoc?.skorNumerasi ?? baseNumCompetence;
 
-  // Build lookup indexes from Master Data Siswa so CBT & Excel match the exact same student
-  const validStudentIds = new Set<string>();
-  const studentMetaById = new Map<string, Student>();
-  const nameClassLookup = new Map<string, string>();
-  const nameOnlyCount = new Map<string, number>();
-  const nameOnlyLookup = new Map<string, string>();
-
-  (masterStudents || []).forEach((st) => {
-    if (!st.id) return;
-    validStudentIds.add(st.id);
-    studentMetaById.set(st.id, st);
-    const nKey = normalizeKey(st.nama);
-    const cKey = normalizeKey(st.kelas);
-    if (nKey && cKey) nameClassLookup.set(`${nKey}_${cKey}`, st.id);
-    if (nKey) {
-      nameOnlyCount.set(nKey, (nameOnlyCount.get(nKey) || 0) + 1);
-      nameOnlyLookup.set(nKey, st.id);
-    }
-  });
-
-  const resolveStudentKey = (rawId: string | undefined, name: string, kelas: string): { key: string; resolvedName: string; resolvedClass: string } => {
-    if (rawId && !rawId.startsWith('st-unmatched') && validStudentIds.has(rawId)) {
-      const st = studentMetaById.get(rawId)!;
-      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
-    }
-    const nKey = normalizeKey(name);
-    const cKey = normalizeKey(kelas);
-    const compKey = `${nKey}_${cKey}`;
-    if (nameClassLookup.has(compKey)) {
-      const id = nameClassLookup.get(compKey)!;
-      const st = studentMetaById.get(id)!;
-      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
-    }
-    if (nKey && nameOnlyCount.get(nKey) === 1 && nameOnlyLookup.has(nKey)) {
-      const id = nameOnlyLookup.get(nKey)!;
-      const st = studentMetaById.get(id)!;
-      return { key: st.id, resolvedName: st.nama, resolvedClass: st.kelas };
-    }
-    if (rawId && !rawId.startsWith('st-unmatched') && masterStudents.length === 0) {
-      return { key: rawId, resolvedName: name, resolvedClass: kelas };
-    }
-    return {
-      key: rawId && !rawId.startsWith('st-unmatched') ? rawId : `ext_${nKey}_${cKey || 'umum'}`,
-      resolvedName: name,
-      resolvedClass: kelas || 'X'
-    };
-  };
+  // Canonical Master Data Matcher (ensures evaluated students NEVER exceed Master Data roster)
+  const matcher = createMasterStudentMatcher(masterStudents, masterClasses);
+  const hasMasterRoster = matcher.masterStudents.length > 0;
 
   // Collect all attempts from both LitNumRecords (CBT live_test/cbt_system & Excel) AND Assessments (CBT DSMART/LitNum)
   const allAttempts: ResolvedStudentAttempt[] = [];
   let draftCbtCount = 0;
   let finalCbtCount = 0;
+  let excludedUnmatchedCount = 0;
 
   (litnumRecords || []).forEach((rec) => {
+    const match = matcher.matchStudent({
+      studentId: rec.studentId,
+      studentName: rec.studentName,
+      kelas: rec.kelas,
+    });
+    if (hasMasterRoster && (!match.matched || !match.student)) {
+      excludedUnmatchedCount++;
+      return;
+    }
+
     const score = typeof rec.score === 'number' && !isNaN(rec.score) ? Math.max(0, Math.min(100, Math.round(rec.score))) : 0;
     const isExcel = rec.source === 'google_form_excel' || rec.source === 'manual_entry';
     const isFinal = rec.status === 'final' || (!rec.status && rec.source !== 'live_test');
@@ -309,7 +280,10 @@ export function calculateNextYearRaporPendidikanEstimation(
       if (isFinal) finalCbtCount++;
       else draftCbtCount++;
     }
-    const { key, resolvedName, resolvedClass } = resolveStudentKey(rec.studentId, rec.studentName, rec.kelas);
+
+    const key = match.student ? match.student.id : `ext_${normalizeKey(rec.studentName)}_${normalizeKey(rec.kelas || 'umum')}`;
+    const resolvedName = match.student ? match.student.nama : rec.studentName;
+    const resolvedClass = match.student ? match.student.kelas : (resolveCanonicalClassName(rec.kelas, masterClasses, false) || rec.kelas || 'X.1');
     const dateStr = normalizeDateStr(rec.date || rec.createdAt);
     const ts = parseTimestampMs(dateStr, rec.finalizedAt || rec.createdAt);
 
@@ -342,6 +316,18 @@ export function calculateNextYearRaporPendidikanEstimation(
       mapelLower.includes('numerasi') || titleLower.includes('numerasi') ? 'numerasi' : 'literasi';
 
     asm.submissions.forEach((sub) => {
+      const subName = sub.studentName || sub.namaSiswa || 'Siswa';
+      const subClass = sub.kelas || asm.kelas || '';
+      const match = matcher.matchStudent({
+        studentId: sub.studentId,
+        studentName: subName,
+        kelas: subClass,
+      });
+      if (hasMasterRoster && (!match.matched || !match.student)) {
+        excludedUnmatchedCount++;
+        return;
+      }
+
       const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
       const score = typeof rawScore === 'number' && !isNaN(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
       const rawTimestamp = sub.finalizedAt || sub.waktuKoreksi || (sub as any).submittedAt;
@@ -351,11 +337,9 @@ export function calculateNextYearRaporPendidikanEstimation(
       if (isFinal) finalCbtCount++;
       else draftCbtCount++;
 
-      const { key, resolvedName, resolvedClass } = resolveStudentKey(
-        sub.studentId,
-        sub.studentName || sub.namaSiswa || 'Siswa',
-        sub.kelas || asm.kelas || 'X'
-      );
+      const key = match.student ? match.student.id : (sub.studentId || `ext_${normalizeKey(subName)}`);
+      const resolvedName = match.student ? match.student.nama : subName;
+      const resolvedClass = match.student ? match.student.kelas : (resolveCanonicalClassName(subClass, masterClasses, false) || subClass || 'X.1');
 
       allAttempts.push({
         studentKey: key,
@@ -451,9 +435,9 @@ export function calculateNextYearRaporPendidikanEstimation(
   }
 
   // Empirical weight based on cohort participation coverage (smooth curve 0 -> 0.65; up to 0.75 without baseline)
-  const registeredCount = masterStudents.length > 0 ? masterStudents.length : Math.max(uniqueEvaluatedStudents.size, 45);
+  const registeredCount = matcher.masterStudents.length > 0 ? matcher.masterStudents.length : uniqueEvaluatedStudents.size;
   const calcEmpiricalWeight = (nSample: number): number => {
-    if (nSample <= 0) return 0;
+    if (nSample <= 0 || registeredCount <= 0) return 0;
     const coverage = Math.min(1, nSample / Math.max(1, registeredCount));
     const maxCap = latestBaselineDoc ? 0.65 : 0.75;
     const rawW = 0.14 + (maxCap - 0.14) * Math.sqrt(coverage);
@@ -563,17 +547,13 @@ export function calculateNextYearRaporPendidikanEstimation(
 
   // Cohort level breakdowns (Kelas X / Fase E, Kelas XI / Fase F, Kelas XII / Fase F) using latest scores
   const cohortBreakdowns: CohortLevelStat[] = [
-    { tingkat: 'Kelas X (Fase E)', prefix: 'X' },
-    { tingkat: 'Kelas XI (Fase F)', prefix: 'XI' },
-    { tingkat: 'Kelas XII (Fase F)', prefix: 'XII' }
+    { tingkat: 'Kelas X (Fase E)', prefix: 'X' as const },
+    { tingkat: 'Kelas XI (Fase F)', prefix: 'XI' as const },
+    { tingkat: 'Kelas XII (Fase F)', prefix: 'XII' as const }
   ].map(({ tingkat, prefix }) => {
-    const isMatchingClass = (cName: string) => {
-      const up = (cName || '').toUpperCase().trim().replace(/\./g, '-');
-      if (prefix === 'X') return up === 'X' || up.startsWith('X-') || up.startsWith('X ') || (up.startsWith('X') && !up.startsWith('XI') && !up.startsWith('XII'));
-      if (prefix === 'XI') return up === 'XI' || up.startsWith('XI-') || up.startsWith('XI ') || (up.startsWith('XI') && !up.startsWith('XII'));
-      return up === 'XII' || up.startsWith('XII-') || up.startsWith('XII ');
-    };
+    const isMatchingClass = (cName: string) => detectGradeLevel(cName) === prefix;
 
+    const registeredInGrade = matcher.masterStudents.filter((s) => isMatchingClass(s.kelas)).length;
     const cLit = latestLitList.filter((r) => isMatchingClass(r.kelas));
     const cNum = latestNumList.filter((r) => isMatchingClass(r.kelas));
     const uniqueGradeStudents = new Set([...cLit, ...cNum].map((r) => r.studentKey));
@@ -596,6 +576,7 @@ export function calculateNextYearRaporPendidikanEstimation(
 
     return {
       tingkat,
+      registeredStudents: registeredInGrade,
       totalStudents: uniqueGradeStudents.size,
       totalLitTests: cLit.length,
       avgLitScore: avgLit,
@@ -712,6 +693,7 @@ export function calculateNextYearRaporPendidikanEstimation(
       dualSourceStudents,
       draftCbtIncludedCount: draftCbtCount,
       finalCbtIncludedCount: finalCbtCount,
+      excludedUnmatchedCount,
       latestUpdateDate,
       litEmpiricalWeightPercent: Math.round(litEmpWeight * 100),
       numEmpiricalWeightPercent: Math.round(numEmpWeight * 100)

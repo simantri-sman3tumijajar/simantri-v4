@@ -215,12 +215,22 @@ function sanitizeDBState(db: any) {
   if (!db || typeof db !== 'object') return db;
 
   const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isValidRealNisn = (val: string) => {
-    if (!val) return false;
-    const clean = val.trim();
-    if (clean === '' || clean === '-' || clean === '0' || clean.length < 8) return false;
-    if (/^0+$/.test(clean) || clean.startsWith('0087412')) return false;
-    return /^\d{8,12}$/.test(clean);
+  const extractPrimaryNisn = (val: string): string | null => {
+    if (!val) return null;
+    const clean = String(val).trim();
+    if (!clean || clean === '-' || clean === '0') return null;
+    const match = clean.match(/\d{8,12}/);
+    if (!match) return null;
+    const token = match[0];
+    if (/^0+$/.test(token) || token.startsWith('0087412')) return null;
+    return token;
+  };
+  const resolveClassCanon = (rawCls: string, classesArr: any[]) => {
+    const trimmed = (rawCls || '').trim();
+    if (!Array.isArray(classesArr) || classesArr.length === 0) return trimmed;
+    const target = cleanCanonical(trimmed);
+    const found = classesArr.find((c: any) => cleanCanonical(c?.nama) === target);
+    return found ? found.nama : trimmed;
   };
 
   // Build master set of deleted tombstones
@@ -354,15 +364,18 @@ function sanitizeDBState(db: any) {
   const idAliasMap = new Map<string, string>();
   const studentKeyToId = new Map<string, string>();
 
+  const registeredClasses = Array.isArray(db.classes) ? db.classes : [];
   sortedRaw.forEach((s: any, idx: number) => {
     if (!s || typeof s !== 'object' || !s.nama || !s.nama.trim()) return;
     const cleanNama = s.nama.trim().toUpperCase();
-    const cleanKelas = (s.kelas || 'X.1').trim();
+    const rawKelas = (s.kelas || registeredClasses[0]?.nama || 'X.1').trim();
+    const cleanKelas = resolveClassCanon(rawKelas, registeredClasses);
     const cleanNisn = (s.nisn || '-').trim();
     const safeId = s.id || `std-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`;
 
     const nameClassKey = `nc_${cleanCanonical(cleanNama)}_${cleanCanonical(cleanKelas)}`;
-    const nisnKey = isValidRealNisn(cleanNisn) ? `nisn_${cleanNisn}` : null;
+    const nisnToken = extractPrimaryNisn(cleanNisn);
+    const nisnKey = nisnToken ? `nisn_${nisnToken}` : null;
 
     let matchedId = studentKeyToId.get(safeId) ||
                     (nisnKey ? studentKeyToId.get(nisnKey) : null) ||
@@ -460,7 +473,7 @@ function sanitizeDBState(db: any) {
       const safeClass = {
         id: c.id || `cls-${Date.now()}-${idx}`,
         nama: cleanNama,
-        fase: c.fase || (cleanNama.startsWith('X.') ? 'Fase E' : 'Fase F'),
+        fase: c.fase || (/^X(\b|\.|-|\s|$)/i.test(cleanNama) ? 'Fase E' : 'Fase F'),
         waliKelas: c.waliKelas || '-',
         totalSiswa: studentCount,
       };
@@ -473,6 +486,53 @@ function sanitizeDBState(db: any) {
     });
   }
   db.classes = Array.from(classMap.values());
+
+  // 3b. Canonicalize dailyAttendances & deduplicate litnumRecords cleanly against Master Data
+  if (Array.isArray(db.dailyAttendances)) {
+    db.dailyAttendances = db.dailyAttendances.map((att: any) => ({
+      ...att,
+      kelas: resolveClassCanon(att?.kelas, db.classes),
+    }));
+  }
+  if (Array.isArray(db.litnumRecords)) {
+    const masterById = new Map<string, any>(cleanStudents.map((st: any) => [st.id, st]));
+    const masterByNameClass = new Map<string, any>();
+    const masterByName = new Map<string, any[]>();
+    cleanStudents.forEach((st: any) => {
+      const nCanon = cleanCanonical(st.nama);
+      const cCanon = cleanCanonical(st.kelas);
+      if (nCanon && cCanon) masterByNameClass.set(`${nCanon}_${cCanon}`, st);
+      if (nCanon) {
+        const arr = masterByName.get(nCanon) || [];
+        arr.push(st);
+        masterByName.set(nCanon, arr);
+      }
+    });
+    const recMap = new Map<string, any>();
+    db.litnumRecords.forEach((rec: any) => {
+      if (!rec || typeof rec !== 'object') return;
+      const canonCls = resolveClassCanon(rec.kelas, db.classes);
+      let matched = rec.studentId ? masterById.get(rec.studentId) : null;
+      if (!matched) {
+        const nCanon = cleanCanonical(rec.studentName);
+        const cCanon = cleanCanonical(canonCls);
+        matched = masterByNameClass.get(`${nCanon}_${cCanon}`) || null;
+        if (!matched && nCanon) {
+          const cand = masterByName.get(nCanon) || [];
+          if (cand.length === 1) matched = cand[0];
+        }
+      }
+      const normRec = matched
+        ? { ...rec, studentId: matched.id, studentName: matched.nama, kelas: matched.kelas }
+        : { ...rec, kelas: canonCls };
+      const key = `${normRec.studentId || cleanCanonical(normRec.studentName)}_${normRec.type}_${String(normRec.date || '').slice(0, 10)}`;
+      const prev = recMap.get(key);
+      if (!prev || (normRec.score || 0) >= (prev.score || 0)) {
+        recMap.set(key, normRec);
+      }
+    });
+    db.litnumRecords = Array.from(recMap.values());
+  }
 
   // 4. Sanitize & Deduplicate Master Subjects
   if (Array.isArray(db.subjects)) {

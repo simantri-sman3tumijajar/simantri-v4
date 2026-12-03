@@ -1743,7 +1743,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                                   Rekapitulasi Nilai Siswa
                                 </h4>
                                 <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed mt-1 break-words whitespace-normal line-clamp-2">
-                                  Daftar nilai siswa per kelas, filter Literasi/Numerasi, batas KKTP, &amp; unduh laporan.
+                                  Daftar nilai siswa per kelas, filter Literasi/Numerasi, capaian Kemendikdasmen, &amp; unduh laporan.
                                 </p>
                               </div>
                             </div>

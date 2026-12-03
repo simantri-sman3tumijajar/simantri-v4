@@ -64,6 +64,13 @@ import {
 } from '../utils/googleFormExcelImporter';
 import { getScoreDiagnosis } from '../utils/litnumRealtimeHelper';
 import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
+import {
+  reconcileLitNumRecords,
+  resolveCanonicalClassName,
+  detectGradeLevel,
+  createMasterStudentMatcher,
+  allocateExactPercentages,
+} from '../utils/masterDataMatcher';
 import { MCQQuestionItem, ReadingPassage, Assessment, LitNumRecord, RaporPendidikanDoc, LitNumScheduleConfig } from '../types';
 import {
   DEFAULT_LITNUM_SCHEDULE_CONFIG,
@@ -176,7 +183,14 @@ export const LitNumManagementView: React.FC = () => {
   // Bank Soal states
   const [selectedDay, setSelectedDay] = useState<'selasa' | 'rabu'>('selasa'); // Selasa = Literasi, Rabu = Numerasi
   const [assessmentTitle, setAssessmentTitle] = useState('Tes Literasi & Numerasi SMAN 3 Tumijajar');
-  const [selectedClass, setSelectedClass] = useState('X-1');
+  const [selectedClass, setSelectedClass] = useState(() => state?.classes?.[0]?.nama || 'X.1');
+
+  useEffect(() => {
+    const clsList = state?.classes || [];
+    if (clsList.length > 0 && !resolveCanonicalClassName(selectedClass, clsList, true)) {
+      setSelectedClass(clsList[0].nama);
+    }
+  }, [state?.classes, selectedClass]);
   const [readingPassages, setReadingPassages] = useState<ReadingPassage[]>([
     {
       id: 'wacana-1',
@@ -227,7 +241,7 @@ export const LitNumManagementView: React.FC = () => {
 
   // Filter states for rekap & estimator domain focus
   const [rekapFilterClass, setRekapFilterClass] = useState<string>('SEMUA');
-  const [rekapFilterType, setRekapFilterType] = useState<'SEMUA' | 'literasi' | 'numerasi'>('SEMUA');
+  const [rekapFilterType, setRekapFilterType] = useState<'SEMUA' | 'literasi' | 'numerasi' | 'unmatched'>('SEMUA');
   const [rekapSearchText, setRekapSearchText] = useState<string>('');
   const [estimatorDomainFocus, setEstimatorDomainFocus] = useState<'all' | 'literasi' | 'numerasi'>('all');
 
@@ -242,12 +256,25 @@ export const LitNumManagementView: React.FC = () => {
   const litnumRecords = state?.litnumRecords || [];
   const raportDocs = state?.raportPendidikanDocs || [];
 
+  // Reconcile litnumRecords strictly against Master Data Siswa & Kelas so counts never exceed master roster
+  const reconciledLitNum = React.useMemo(
+    () => reconcileLitNumRecords(litnumRecords, state?.students || [], state?.classes || []),
+    [litnumRecords, state?.students, state?.classes]
+  );
+  const cleanLitNumRecords = reconciledLitNum.deduplicatedLatestRecords;
+  const unmatchedLitNumRecords = reconciledLitNum.unmatchedRecords;
+
   // Calculate next-year Rapor Pendidikan estimation automatically from latest CBT + Excel results
-  const estimation2026 = calculateNextYearRaporPendidikanEstimation(
-    litnumRecords,
-    raportDocs,
-    state?.assessments || [],
-    state?.students || []
+  const estimation2026 = React.useMemo(
+    () =>
+      calculateNextYearRaporPendidikanEstimation(
+        litnumRecords,
+        raportDocs,
+        state?.assessments || [],
+        state?.students || [],
+        state?.classes || []
+      ),
+    [litnumRecords, raportDocs, state?.assessments, state?.students, state?.classes]
   );
 
   // File input refs
@@ -647,14 +674,14 @@ export const LitNumManagementView: React.FC = () => {
       judul: `Asesmen ${domainType} ${selectedDay === 'selasa' ? 'Selasa' : 'Rabu'} - ${selectedClass}`,
       mataPelajaran: `${domainType} SMAN 3 Tumijajar`,
       kelas: selectedClass,
-      fase: selectedClass.startsWith('X') ? 'Fase E' : 'Fase F',
+      fase: detectGradeLevel(selectedClass) === 'X' ? 'Fase E' : 'Fase F',
       tahunAjaran: state?.schoolInfo?.tahunAjaranAktif || '2026/2027',
       semester: state?.schoolInfo?.semesterAktif || 'Ganjil',
       hariTanggal: selectedDay === 'selasa' ? 'Selasa' : 'Rabu',
       pukul: '07:30 - 08:30 WIB',
       waktuMenit: 60,
       guruPengampu: currentUser?.nama || 'Koordinator Literasi Numerasi',
-      kktp: 75,
+      kktp: 0,
       jumlahSoal: questions.length,
       petunjukUmum: `Asesmen harian ${domainType} SMAN 3 Tumijajar. Bacalah wacana dengan teliti dan pilih jawaban terbaik.`,
       essayRubrik: [],
@@ -669,65 +696,88 @@ export const LitNumManagementView: React.FC = () => {
     }
   };
 
-  // Prepare real per-class chart data from both litnumRecords and CBT assessments (no synthetic fallback)
-  const classAnalyticsMap: Record<string, { class: string; litScores: number[]; numScores: number[] }> = {};
-  (state?.classes || []).forEach((c) => {
-    classAnalyticsMap[c.nama] = { class: c.nama, litScores: [], numScores: [] };
-  });
+  // Prepare real per-class chart data anchored to canonical Master Classes (no phantom classes)
+  const chartData = React.useMemo(() => {
+    const masterClasses = state?.classes || [];
+    const masterStudents = state?.students || [];
+    const hasMasterClasses = masterClasses.length > 0;
+    const hasMasterStudents = masterStudents.length > 0;
+    const matcher = createMasterStudentMatcher(masterStudents, masterClasses);
 
-  litnumRecords.forEach((r) => {
-    const cls = r.kelas || 'Umum';
-    if (!classAnalyticsMap[cls]) {
-      classAnalyticsMap[cls] = { class: cls, litScores: [], numScores: [] };
-    }
-    if (typeof r.score === 'number' && !isNaN(r.score)) {
-      if (r.type === 'numerasi') classAnalyticsMap[cls].numScores.push(r.score);
-      else classAnalyticsMap[cls].litScores.push(r.score);
-    }
-  });
+    const classAnalyticsMap: Record<string, { class: string; litScores: number[]; numScores: number[] }> = {};
+    masterClasses.forEach((c) => {
+      classAnalyticsMap[c.nama] = { class: c.nama, litScores: [], numScores: [] };
+    });
 
-  (state?.assessments || []).forEach((asm) => {
-    const isLitNum =
-      asm.jenis === 'DSMART' ||
-      (asm.mataPelajaran && (asm.mataPelajaran.toLowerCase().includes('literasi') || asm.mataPelajaran.toLowerCase().includes('numerasi'))) ||
-      (asm.judul && (asm.judul.toLowerCase().includes('literasi') || asm.judul.toLowerCase().includes('numerasi')));
-    if (!isLitNum || !asm.submissions) return;
-    const isNum = asm.mataPelajaran?.toLowerCase().includes('numerasi') || asm.judul?.toLowerCase().includes('numerasi');
-    asm.submissions.forEach((sub) => {
-      const cls = sub.kelas || asm.kelas || 'Umum';
+    cleanLitNumRecords.forEach((r) => {
+      const cls = resolveCanonicalClassName(r.kelas, masterClasses, hasMasterClasses);
+      if (!cls) return;
       if (!classAnalyticsMap[cls]) {
         classAnalyticsMap[cls] = { class: cls, litScores: [], numScores: [] };
       }
-      const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
-      if (typeof rawScore === 'number' && !isNaN(rawScore)) {
-        if (isNum) classAnalyticsMap[cls].numScores.push(rawScore);
-        else classAnalyticsMap[cls].litScores.push(rawScore);
+      if (typeof r.score === 'number' && !isNaN(r.score)) {
+        if (r.type === 'numerasi') classAnalyticsMap[cls].numScores.push(r.score);
+        else classAnalyticsMap[cls].litScores.push(r.score);
       }
     });
-  });
 
-  const chartData = Object.values(classAnalyticsMap).map((item) => {
-    const litAvg = item.litScores.length > 0 ? Math.round(item.litScores.reduce((a, b) => a + b, 0) / item.litScores.length) : 0;
-    const numAvg = item.numScores.length > 0 ? Math.round(item.numScores.reduce((a, b) => a + b, 0) / item.numScores.length) : 0;
+    (state?.assessments || []).forEach((asm) => {
+      const isLitNum =
+        asm.jenis === 'DSMART' ||
+        (asm.mataPelajaran && (asm.mataPelajaran.toLowerCase().includes('literasi') || asm.mataPelajaran.toLowerCase().includes('numerasi'))) ||
+        (asm.judul && (asm.judul.toLowerCase().includes('literasi') || asm.judul.toLowerCase().includes('numerasi')));
+      if (!isLitNum || !asm.submissions) return;
+      const isNum = asm.mataPelajaran?.toLowerCase().includes('numerasi') || asm.judul?.toLowerCase().includes('numerasi');
+      asm.submissions.forEach((sub) => {
+        const match = matcher.matchStudent({
+          studentId: sub.studentId,
+          studentName: sub.studentName || (sub as any).namaSiswa,
+          kelas: sub.kelas || asm.kelas,
+        });
+        if (hasMasterStudents && !match.matched) return;
+        const rawCls = match.student?.kelas || sub.kelas || asm.kelas;
+        const cls = resolveCanonicalClassName(rawCls, masterClasses, hasMasterClasses);
+        if (!cls) return;
+        if (!classAnalyticsMap[cls]) {
+          classAnalyticsMap[cls] = { class: cls, litScores: [], numScores: [] };
+        }
+        const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
+        if (typeof rawScore === 'number' && !isNaN(rawScore)) {
+          if (isNum) classAnalyticsMap[cls].numScores.push(rawScore);
+          else classAnalyticsMap[cls].litScores.push(rawScore);
+        }
+      });
+    });
 
-    return {
-      kelas: item.class,
-      Literasi: litAvg,
-      Numerasi: numAvg
-    };
-  });
+    return Object.values(classAnalyticsMap).map((item) => {
+      const litAvg = item.litScores.length > 0 ? Math.round((item.litScores.reduce((a, b) => a + b, 0) / item.litScores.length) * 10) / 10 : 0;
+      const numAvg = item.numScores.length > 0 ? Math.round((item.numScores.reduce((a, b) => a + b, 0) / item.numScores.length) * 10) / 10 : 0;
 
-  // Filtered Rekap List
-  const filteredRecords = litnumRecords.filter((r) => {
-    const matchesClass = rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass;
-    const matchesType = rekapFilterType === 'SEMUA' || r.type === rekapFilterType;
-    const matchesSearch =
-      !rekapSearchText.trim() ||
-      r.studentName.toLowerCase().includes(rekapSearchText.toLowerCase()) ||
-      r.kelas.toLowerCase().includes(rekapSearchText.toLowerCase());
+      return {
+        kelas: item.class,
+        Literasi: litAvg,
+        Numerasi: numAvg,
+      };
+    });
+  }, [cleanLitNumRecords, state?.assessments, state?.classes, state?.students]);
 
-    return matchesClass && matchesType && matchesSearch;
-  });
+  // Filtered Rekap List (Master-Data Reconciled, or explicit unmatched inspection)
+  const filteredRecords = React.useMemo(() => {
+    const sourceList = rekapFilterType === 'unmatched' ? unmatchedLitNumRecords : cleanLitNumRecords;
+    const masterClasses = state?.classes || [];
+    return sourceList.filter((r) => {
+      const canonRecordCls = resolveCanonicalClassName(r.kelas, masterClasses, false) || r.kelas;
+      const matchesClass = rekapFilterClass === 'SEMUA' || canonRecordCls === rekapFilterClass;
+      const matchesType =
+        rekapFilterType === 'SEMUA' || rekapFilterType === 'unmatched' || r.type === rekapFilterType;
+      const matchesSearch =
+        !rekapSearchText.trim() ||
+        r.studentName.toLowerCase().includes(rekapSearchText.toLowerCase()) ||
+        canonRecordCls.toLowerCase().includes(rekapSearchText.toLowerCase());
+
+      return matchesClass && matchesType && matchesSearch;
+    });
+  }, [cleanLitNumRecords, unmatchedLitNumRecords, rekapFilterType, rekapFilterClass, rekapSearchText, state?.classes]);
 
   const isAllRekap = rekapPageSize === -1 || rekapPageSize >= filteredRecords.length;
   const rekapTotalPages = isAllRekap ? 1 : Math.ceil(filteredRecords.length / rekapPageSize) || 1;
@@ -827,7 +877,7 @@ export const LitNumManagementView: React.FC = () => {
                   className="px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Layers className="w-4 h-4 text-indigo-300" />
-                  <span>Lihat Rekap Data Siswa ({litnumRecords.length})</span>
+                  <span>Lihat Rekap Data Siswa ({cleanLitNumRecords.length})</span>
                 </button>
               </div>
             </div>
@@ -897,15 +947,15 @@ export const LitNumManagementView: React.FC = () => {
               </div>
               <div>
                 <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {estimation2026.totalStudentsEvaluated || litnumRecords.length} <span className="text-sm font-bold text-slate-400">Siswa Teruji</span>
+                  {estimation2026.totalStudentsEvaluated} <span className="text-sm font-bold text-slate-400">Siswa Teruji</span>
                 </p>
                 <p className="text-xs font-extrabold text-indigo-700 mt-1">
-                  CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount}) + Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount})
+                  Lit: {reconciledLitNum.uniqueLiterasiStudents.length} • Num: {reconciledLitNum.uniqueNumerasiStudents.length} Siswa
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                 <span>Master Data Siswa:</span>
-                <span className="font-bold text-slate-800">{state?.students?.length || 0} Terdaftar</span>
+                <span className="font-bold text-slate-800">{state?.students?.length || 0} Terdaftar • {state?.classes?.length || 0} Kelas</span>
               </div>
             </div>
 
@@ -1017,16 +1067,16 @@ export const LitNumManagementView: React.FC = () => {
                   <h3 className="font-black text-slate-900 text-base">Hasil CBT &amp; Akumulasi Nilai Siswa</h3>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
-                  {litnumRecords.length} Rec
+                  {cleanLitNumRecords.length} Tervalidasi
                 </span>
               </div>
 
               {(() => {
-                const litRecs = litnumRecords.filter((r) => r.type === 'literasi');
-                const numRecs = litnumRecords.filter((r) => r.type === 'numerasi');
-                const avgLit = litRecs.length > 0 ? Math.round(litRecs.reduce((a, b) => a + b.score, 0) / litRecs.length) : 0;
-                const avgNum = numRecs.length > 0 ? Math.round(numRecs.reduce((a, b) => a + b.score, 0) / numRecs.length) : 0;
-                const zeroCount = litnumRecords.filter((r) => r.score === 0).length;
+                const litRecs = reconciledLitNum.uniqueLiterasiStudents;
+                const numRecs = reconciledLitNum.uniqueNumerasiStudents;
+                const avgLit = litRecs.length > 0 ? Math.round((litRecs.reduce((a, b) => a + b.score, 0) / litRecs.length) * 10) / 10 : 0;
+                const avgNum = numRecs.length > 0 ? Math.round((numRecs.reduce((a, b) => a + b.score, 0) / numRecs.length) * 10) / 10 : 0;
+                const zeroCount = cleanLitNumRecords.filter((r) => r.score === 0).length;
 
                 return (
                   <div className="space-y-4 text-xs">
@@ -1034,14 +1084,33 @@ export const LitNumManagementView: React.FC = () => {
                       <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-1 text-center">
                         <span className="text-[10px] font-bold text-indigo-700 uppercase">Rata-rata Literasi</span>
                         <p className="text-2xl font-black text-indigo-900 font-mono">{avgLit || '-'}</p>
-                        <span className="text-[10px] text-slate-500 font-medium block">{litRecs.length} Siswa Tes</span>
+                        <span className="text-[10px] text-slate-500 font-medium block">{litRecs.length} / {state?.students?.length || 0} Siswa Master</span>
                       </div>
                       <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1 text-center">
                         <span className="text-[10px] font-bold text-amber-800 uppercase">Rata-rata Numerasi</span>
                         <p className="text-2xl font-black text-amber-950 font-mono">{avgNum || '-'}</p>
-                        <span className="text-[10px] text-slate-500 font-medium block">{numRecs.length} Siswa Tes</span>
+                        <span className="text-[10px] text-slate-500 font-medium block">{numRecs.length} / {state?.students?.length || 0} Siswa Master</span>
                       </div>
                     </div>
+
+                    {unmatchedLitNumRecords.length > 0 && (
+                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-center justify-between text-xs gap-2">
+                        <span className="font-bold flex items-center gap-1.5">
+                          <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>{unmatchedLitNumRecords.length} baris Excel di luar Master Siswa ({state?.students?.length || 0} siswa) disaring agar data tidak berlebih.</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRekapFilterType('unmatched');
+                            handleSwitchTab('rekap');
+                          }}
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10.5px] cursor-pointer shrink-0"
+                        >
+                          Periksa
+                        </button>
+                      </div>
+                    )}
 
                     {zeroCount > 0 && (
                       <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 flex items-center justify-between text-xs">
@@ -1949,7 +2018,7 @@ export const LitNumManagementView: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-black text-slate-900">{coh.tingkat}</span>
                         <span className="text-[10px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-                          {coh.totalStudents} Siswa
+                          {coh.totalStudents} / {coh.registeredStudents || coh.totalStudents} Siswa Teruji
                         </span>
                       </div>
 
@@ -3233,13 +3302,23 @@ export const LitNumManagementView: React.FC = () => {
                   </div>
 
                   {/* Visual Competency Distribution Bar (6-Tier Diagnostic Spectrum) */}
+                  {(() => {
+                    const tierPct = allocateExactPercentages([
+                      activeResult.distribution.zeroScore,
+                      activeResult.distribution.perluIntervensi,
+                      activeResult.distribution.intervensiAwal,
+                      activeResult.distribution.dasar,
+                      activeResult.distribution.cakap,
+                      activeResult.distribution.mahir,
+                    ]);
+                    return (
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
                     <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                       <span className="flex items-center gap-1.5">
                         <Award className="w-4 h-4 text-indigo-600" />
                         <span>Sebaran Tingkat Kemampuan Siswa ({activeResult.uniqueStudentsCount} Siswa):</span>
                       </span>
-                      <span className="text-slate-500 font-mono text-[11px]">Rentang Skor 0 s.d 100</span>
+                      <span className="text-slate-500 font-mono text-[11px]">Rentang Skor 0 s.d 100 (Total 100%)</span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
                       {/* Skor 0 (Tidak Mengerjakan / Abstain) */}
@@ -3249,7 +3328,7 @@ export const LitNumManagementView: React.FC = () => {
                           <span className="text-sm font-black font-mono text-white mt-0.5 block">{activeResult.distribution.zeroScore} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-slate-300 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.zeroScore / activeResult.uniqueStudentsCount) * 100) : 0}% (Kosong)
+                          {tierPct[0]}% (Kosong)
                         </span>
                       </div>
 
@@ -3260,55 +3339,57 @@ export const LitNumManagementView: React.FC = () => {
                           <span className="text-sm font-black font-mono text-rose-950 mt-0.5 block">{activeResult.distribution.perluIntervensi} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-rose-700 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.perluIntervensi / activeResult.uniqueStudentsCount) * 100) : 0}% (Sangat Rendah)
+                          {tierPct[1]}% (Perlu Bimbingan)
                         </span>
                       </div>
 
-                      {/* Tier 2: Intervensi Awal (40-53) */}
+                      {/* Tier 2: Dasar Awal (40-54) */}
                       <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200 text-orange-950 flex flex-col justify-between">
                         <div>
-                          <span className="text-[10px] font-black uppercase text-orange-800 block">2. Intv. Awal (40-53)</span>
+                          <span className="text-[10px] font-black uppercase text-orange-800 block">2. Dasar Awal (40-54)</span>
                           <span className="text-sm font-black font-mono text-orange-950 mt-0.5 block">{activeResult.distribution.intervensiAwal} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-orange-700 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.intervensiAwal / activeResult.uniqueStudentsCount) * 100) : 0}% (Perintisan)
+                          {tierPct[2]}% (Dasar)
                         </span>
                       </div>
 
-                      {/* Tier 3: Dasar (54-70) */}
+                      {/* Tier 3: Dasar Lanjut (55-69) */}
                       <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col justify-between">
                         <div>
-                          <span className="text-[10px] font-black uppercase text-amber-800 block">3. Dasar (54-70)</span>
+                          <span className="text-[10px] font-black uppercase text-amber-800 block">3. Dasar (55-69)</span>
                           <span className="text-sm font-black font-mono text-amber-950 mt-0.5 block">{activeResult.distribution.dasar} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-amber-700 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.dasar / activeResult.uniqueStudentsCount) * 100) : 0}% (Standar Min)
+                          {tierPct[3]}% (Menuju Cakap)
                         </span>
                       </div>
 
-                      {/* Tier 4: Cakap (71-85) */}
+                      {/* Tier 4: Cakap (70-84) */}
                       <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col justify-between">
                         <div>
-                          <span className="text-[10px] font-black uppercase text-emerald-800 block">4. Cakap (71-85)</span>
+                          <span className="text-[10px] font-black uppercase text-emerald-800 block">4. Cakap (70-84)</span>
                           <span className="text-sm font-black font-mono text-emerald-950 mt-0.5 block">{activeResult.distribution.cakap} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-emerald-700 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.cakap / activeResult.uniqueStudentsCount) * 100) : 0}% (Standar ANBK)
+                          {tierPct[4]}% (Kompeten)
                         </span>
                       </div>
 
-                      {/* Tier 5: Mahir (86-100) */}
+                      {/* Tier 5: Mahir (85-100) */}
                       <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 flex flex-col justify-between">
                         <div>
-                          <span className="text-[10px] font-black uppercase text-blue-800 block">5. Mahir (86-100)</span>
+                          <span className="text-[10px] font-black uppercase text-blue-800 block">5. Mahir (85-100)</span>
                           <span className="text-sm font-black font-mono text-blue-950 mt-0.5 block">{activeResult.distribution.mahir} Siswa</span>
                         </div>
                         <span className="text-[10px] font-mono font-bold text-blue-700 mt-1 block">
-                          {activeResult.uniqueStudentsCount ? Math.round((activeResult.distribution.mahir / activeResult.uniqueStudentsCount) * 100) : 0}% (Unggul/HOTS)
+                          {tierPct[5]}% (Unggul/HOTS)
                         </span>
                       </div>
                     </div>
                   </div>
+                    );
+                  })()}
 
                   {/* Filter & Action Toolbar */}
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
@@ -3684,7 +3765,7 @@ export const LitNumManagementView: React.FC = () => {
                     rekapFilterType === 'SEMUA' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Semua ({litnumRecords.length})
+                  Semua ({cleanLitNumRecords.length})
                 </button>
                 <button
                   type="button"
@@ -3694,7 +3775,7 @@ export const LitNumManagementView: React.FC = () => {
                   }`}
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Literasi ({litnumRecords.filter((r) => r.type === 'literasi').length})</span>
+                  <span>Literasi ({reconciledLitNum.uniqueLiterasiStudents.length})</span>
                 </button>
                 <button
                   type="button"
@@ -3704,17 +3785,46 @@ export const LitNumManagementView: React.FC = () => {
                   }`}
                 >
                   <Calculator className="w-3.5 h-3.5" />
-                  <span>Numerasi ({litnumRecords.filter((r) => r.type === 'numerasi').length})</span>
+                  <span>Numerasi ({reconciledLitNum.uniqueNumerasiStudents.length})</span>
                 </button>
+                {unmatchedLitNumRecords.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRekapFilterType('unmatched')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                      rekapFilterType === 'unmatched' ? 'bg-amber-600 text-white shadow-2xs' : 'text-amber-800 hover:bg-amber-50'
+                    }`}
+                    title="Baris data luar Master Data yang otomatis tidak dihitung dalam rekap resmi"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    <span>Luar Master ({unmatchedLitNumRecords.length})</span>
+                  </button>
+                )}
               </div>
             </div>
 
+            {unmatchedLitNumRecords.length > 0 && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-bold flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Filter Master Data aktif: {unmatchedLitNumRecords.length} baris yang tidak terdaftar di Master Siswa ({state?.students?.length || 0} siswa) dipisahkan agar jumlah siswa per domain tidak melebihi populasi sekolah.
+                  </span>
+                </span>
+              </div>
+            )}
+
             {/* Domain Quick Summary Stats */}
             {(() => {
-              const litList = litnumRecords.filter((r) => (rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass) && r.type === 'literasi');
-              const numList = litnumRecords.filter((r) => (rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass) && r.type === 'numerasi');
-              const litAvg = litList.length > 0 ? Math.round(litList.reduce((a, b) => a + b.score, 0) / litList.length) : 0;
-              const numAvg = numList.length > 0 ? Math.round(numList.reduce((a, b) => a + b.score, 0) / numList.length) : 0;
+              const masterClasses = state?.classes || [];
+              const litList = reconciledLitNum.uniqueLiterasiStudents.filter(
+                (r) => rekapFilterClass === 'SEMUA' || (resolveCanonicalClassName(r.kelas, masterClasses, false) || r.kelas) === rekapFilterClass
+              );
+              const numList = reconciledLitNum.uniqueNumerasiStudents.filter(
+                (r) => rekapFilterClass === 'SEMUA' || (resolveCanonicalClassName(r.kelas, masterClasses, false) || r.kelas) === rekapFilterClass
+              );
+              const litAvg = litList.length > 0 ? Math.round((litList.reduce((a, b) => a + b.score, 0) / litList.length) * 10) / 10 : 0;
+              const numAvg = numList.length > 0 ? Math.round((numList.reduce((a, b) => a + b.score, 0) / numList.length) * 10) / 10 : 0;
               return (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="px-4 py-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between">
@@ -3722,7 +3832,7 @@ export const LitNumManagementView: React.FC = () => {
                       <BookOpen className="w-4 h-4 text-indigo-600" /> Ringkasan Literasi:
                     </span>
                     <span className="font-mono font-black text-indigo-800">
-                      {litList.length} data • Rata-rata {litAvg}
+                      {litList.length} siswa unik • Rata-rata {litAvg}
                     </span>
                   </div>
                   <div className="px-4 py-2.5 rounded-2xl bg-teal-50/70 border border-teal-200 flex items-center justify-between">
@@ -3730,7 +3840,7 @@ export const LitNumManagementView: React.FC = () => {
                       <Calculator className="w-4 h-4 text-teal-600" /> Ringkasan Numerasi:
                     </span>
                     <span className="font-mono font-black text-teal-800">
-                      {numList.length} data • Rata-rata {numAvg}
+                      {numList.length} siswa unik • Rata-rata {numAvg}
                     </span>
                   </div>
                 </div>
@@ -3767,8 +3877,10 @@ export const LitNumManagementView: React.FC = () => {
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {(['literasi', 'numerasi', 'SEMUA'] as const).map((dom) => {
-                  const baseList = litnumRecords.filter((r) => {
-                    const mClass = rekapFilterClass === 'SEMUA' || r.kelas === rekapFilterClass;
+                  const masterClasses = state?.classes || [];
+                  const baseList = cleanLitNumRecords.filter((r) => {
+                    const canonCls = resolveCanonicalClassName(r.kelas, masterClasses, false) || r.kelas;
+                    const mClass = rekapFilterClass === 'SEMUA' || canonCls === rekapFilterClass;
                     const mType = dom === 'SEMUA' || r.type === dom;
                     return mClass && mType;
                   });

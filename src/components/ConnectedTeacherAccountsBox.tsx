@@ -64,14 +64,17 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
     dueDate: string;
     targetQuestions: number;
     notes: string;
-  }>({
-    teacherId: '',
-    category: 'ASAS',
-    subjectName: '',
-    targetClasses: ['X-1', 'X-2'],
-    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-    targetQuestions: 40,
-    notes: '',
+  }>(() => {
+    const defaultClasses = (state?.classes || []).slice(0, 2).map((c) => c.nama);
+    return {
+      teacherId: '',
+      category: 'ASAS',
+      subjectName: '',
+      targetClasses: defaultClasses.length > 0 ? defaultClasses : ['X.1', 'X.2'],
+      dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+      targetQuestions: 40,
+      notes: '',
+    };
   });
 
   const isAdmin = currentUser?.role === 'admin';
@@ -208,11 +211,12 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
       });
     } else {
       const defaultSubject = t.mataPelajaran && t.mataPelajaran[0] ? t.mataPelajaran[0] : 'Matematika';
+      const defaultTargets = (state?.classes || []).slice(0, 3).map((c) => c.nama);
       setAssignForm({
         teacherId: t.id,
         category: 'ASAS',
         subjectName: defaultSubject,
-        targetClasses: ['X-1', 'X-2', 'XI-1'],
+        targetClasses: defaultTargets.length > 0 ? defaultTargets : ['X.1', 'X.2', 'XI.1'],
         dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
         targetQuestions: 40,
         notes: '',

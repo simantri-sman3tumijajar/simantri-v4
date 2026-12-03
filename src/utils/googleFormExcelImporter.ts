@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { LitNumRecord, Student, ClassItem } from '../types';
+import { createMasterStudentMatcher, resolveCanonicalClassName } from './masterDataMatcher';
 
 export type DeduplicationStrategy = 'highest_score' | 'latest_entry' | 'first_entry' | 'average';
 
@@ -18,8 +19,13 @@ export interface LitNumCapaianInfo {
 }
 
 /**
- * Enhanced Diagnostic Kemendikbudristek Rapor Pendidikan & ANBK Competency Category for LitNum
- * Detects score 0 (Abstain/Tidak Mengerjakan vs Jawaban Kosong) and 6-tier competency spectrum
+ * Enhanced Diagnostic Kemendikdasmen Rapor Pendidikan & ANBK Competency Category for LitNum
+ * Strictly aligned with Kemendikdasmen bands:
+ * - Mahir: 85 - 100
+ * - Cakap: 70 - 84 (Mencapai Kompetensi Minimum)
+ * - Dasar: 40 - 69 (sub-tiers: Intervensi Awal 40-54, Dasar 55-69)
+ * - Perlu Intervensi Khusus: 1 - 39
+ * - Skor 0: Kosong / Abstain
  */
 export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' = 'literasi'): LitNumCapaianInfo {
   const rounded = Math.round(isNaN(score) ? 0 : score);
@@ -60,10 +66,10 @@ export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' 
     };
   }
 
-  // TIER 2: INTERVENSI AWAL (SKOR 40 - 53)
-  if (rounded < 54) {
+  // TIER 2: DASAR TAHAP AWAL (SKOR 40 - 54)
+  if (rounded < 55) {
     return {
-      label: 'Intervensi Awal (40-53)',
+      label: 'Dasar Awal (40-54)',
       levelCode: 'L2_INTERVENSI_AWAL',
       badgeBg: 'bg-orange-100',
       badgeText: 'text-orange-950',
@@ -73,16 +79,16 @@ export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' 
         ? 'Indikasi: Memahami Informasi Tersurat Sederhana, Namun Belum Mampu Menyimpulkan Ide Pokok Paragraf'
         : 'Indikasi: Menguasai Hitungan Dasar, Namun Belum Mampu Menerapkan Rumus ke Soal Cerita',
       rekomendasiTindakan: 'Latihan terbimbing (scaffolding) dengan panduan langkah demi langkah.',
-      description: 'Tahap perintisan kompetensi dasar, membutuhkan bimbingan berkala.',
+      description: 'Tahap dasar awal, membutuhkan pendampingan menuju kompetensi minimum.',
       isZeroScore: false,
-      scoreRange: '40 - 53'
+      scoreRange: '40 - 54'
     };
   }
 
-  // TIER 3: DASAR / KOMPETENSI MINIMUM (SKOR 54 - 70)
-  if (rounded < 71) {
+  // TIER 3: DASAR (SKOR 55 - 69)
+  if (rounded < 70) {
     return {
-      label: 'Dasar (54-70)',
+      label: 'Dasar (55-69)',
       levelCode: 'L3_DASAR',
       badgeBg: 'bg-amber-100',
       badgeText: 'text-amber-950',
@@ -92,16 +98,16 @@ export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' 
         ? 'Indikasi: Memahami Wacana Utama & Ide Pokok, Namun Perlu Penguatan Analisis Ide Tersirat'
         : 'Indikasi: Memahami Operasi Hitung & Rumus Standar, Namun Perlu Penguatan Analisis Grafik/Tabel',
       rekomendasiTindakan: 'Pengayaan variasi soal sedang, latihan mandiri, & diskusi kelompok.',
-      description: 'Capaian kompetensi dasar minimum tercapai.',
+      description: 'Capaian tingkat Dasar (mendekati kompetensi minimum Cakap >= 70).',
       isZeroScore: false,
-      scoreRange: '54 - 70'
+      scoreRange: '55 - 69'
     };
   }
 
-  // TIER 4: CAKAP / MEMENUHI STANDAR ANBK (SKOR 71 - 85)
-  if (rounded < 86) {
+  // TIER 4: CAKAP / KOMPETENSI MINIMUM KEMENDIKDASMEN (SKOR 70 - 84)
+  if (rounded < 85) {
     return {
-      label: 'Cakap (71-85)',
+      label: 'Cakap (70-84)',
       levelCode: 'L4_CAKAP',
       badgeBg: 'bg-emerald-100',
       badgeText: 'text-emerald-950',
@@ -111,15 +117,15 @@ export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' 
         ? 'Indikasi: Mampu Memahami Ide Tersirat, Menganalisis Argumen Penulis, & Membandingkan Teks'
         : 'Indikasi: Mampu Mengolah Data Tabel/Grafik, Menerapkan Penalaran Matematika, & Memecahkan Soal Multilangkah',
       rekomendasiTindakan: 'Pemberian soal HOTS tingkat menengah, proyek literasi/sains, & problem solving.',
-      description: 'Memenuhi standar kompetensi kelulusan nasional.',
+      description: 'Mencapai standar kompetensi minimum Kemendikdasmen (>= 70).',
       isZeroScore: false,
-      scoreRange: '71 - 85'
+      scoreRange: '70 - 84'
     };
   }
 
-  // TIER 5: MAHIR / UNGGUL (SKOR 86 - 100)
+  // TIER 5: MAHIR / UNGGUL (SKOR 85 - 100)
   return {
-    label: 'Mahir (86-100)',
+    label: 'Mahir (85-100)',
     levelCode: 'L5_MAHIR',
     badgeBg: 'bg-blue-100',
     badgeText: 'text-blue-950',
@@ -129,9 +135,9 @@ export function getLitNumCapaian(score: number, domain: 'literasi' | 'numerasi' 
       ? 'Indikasi: Mampu Mengevaluasi Wacana Kritis, Membandingkan Berbagai Teks Kompleks, & Berpikir Analitis Unggul'
       : 'Indikasi: Mampu Menganalisis Model Matematika Kompleks, Mengintegrasikan Konsep Eksak, & Pemecahan Masalah Kritis',
     rekomendasiTindakan: 'Dilibatkan sebagai Tutor Sebaya, persiapan Olimpiade Sains/OSN, & penelitian ilmiah.',
-    description: 'Capaian kompetensi sangat tinggi dan berada di atas standar nasional.',
+    description: 'Capaian kompetensi sangat tinggi (Mahir >= 85).',
     isZeroScore: false,
-    scoreRange: '86 - 100'
+    scoreRange: '85 - 100'
   };
 }
 
@@ -314,6 +320,7 @@ export async function parseGoogleFormExcel(
   let nameCol = '';
   let scoreCol = '';
   let classCol = '';
+  let nisnCol = '';
 
   for (const key of firstRowKeys) {
     const k = key.toLowerCase().trim();
@@ -326,6 +333,9 @@ export async function parseGoogleFormExcel(
     if (!classCol && (k.includes('kelas') || k.includes('rombel') || k.includes('ruang') || k.includes('fase'))) {
       classCol = key;
     }
+    if (!nisnCol && (k.includes('nisn') || k.includes('nis'))) {
+      nisnCol = key;
+    }
   }
 
   // Fallbacks if not detected by exact keywords
@@ -333,24 +343,11 @@ export async function parseGoogleFormExcel(
   if (!scoreCol) scoreCol = firstRowKeys.find((k) => /skor|score|nilai/i.test(k)) || firstRowKeys[2] || firstRowKeys[1];
   if (!classCol) classCol = firstRowKeys.find((k) => /kelas/i.test(k)) || firstRowKeys[3] || firstRowKeys[2];
 
-  // Pre-index registered students for lightning fast O(1) lookups
-  // 1. Direct lowercase map
+  // Canonical Master Data Matcher + exact case-insensitive checks
+  const matcher = createMasterStudentMatcher(registeredStudents, registeredClasses);
   const exactLowerMap = new Map<string, Student>();
-  // 2. Normalized alphanumeric map
-  const normalizedMap = new Map<string, Student>();
-  // 3. Token sorted map
-  const tokenSortedMap = new Map<string, Student>();
-
-  registeredStudents.forEach((st) => {
-    if (!st.nama) return;
-    const lower = st.nama.toLowerCase().trim();
-    exactLowerMap.set(lower, st);
-
-    const norm = normalizeStudentName(st.nama);
-    normalizedMap.set(norm, st);
-
-    const tokens = norm.split(' ').filter(Boolean).sort().join(' ');
-    tokenSortedMap.set(tokens, st);
+  matcher.masterStudents.forEach((st) => {
+    if (st.nama) exactLowerMap.set(st.nama.toLowerCase().trim(), st);
   });
 
   const parsedInitialRows: ParsedGoogleFormRow[] = [];
@@ -361,6 +358,7 @@ export async function parseGoogleFormExcel(
     const rawName = String(row[nameCol] || '').trim();
     const rawClass = String(row[classCol] || '').trim();
     const rawScore = String(row[scoreCol] || '').trim();
+    const rawNisn = nisnCol ? String(row[nisnCol] || '').trim() : '';
 
     if (!rawName) return; // Skip completely empty rows
 
@@ -380,92 +378,56 @@ export async function parseGoogleFormExcel(
       }
     }
 
-    // Matching against Master Data with intelligent multi-tier checks
-    const rawLower = rawName.toLowerCase();
     const rawNorm = normalizeStudentName(rawName);
-    const rawTokens = rawNorm.split(' ').filter(Boolean).sort().join(' ');
+    const canonicalInputClass = resolveCanonicalClassName(rawClass, registeredClasses, false) || rawClass;
 
-    let matchedStudent: Student | undefined;
+    // Matching against Master Data via canonical matcher
+    const masterMatch = matcher.matchStudent({
+      studentName: rawName,
+      nisn: rawNisn,
+      kelas: canonicalInputClass,
+    });
+
+    const matchedStudent = masterMatch.matched ? masterMatch.student || undefined : undefined;
     let matchMethod: MatchMethodType = 'unmatched';
     let confidence: 'High' | 'Medium' | 'Low' = 'Low';
-    let matchScorePercent = 0;
-
-    // Level 1: Exact Case-Insensitive
-    if (exactLowerMap.has(rawLower)) {
-      matchedStudent = exactLowerMap.get(rawLower);
-      matchMethod = rawName === matchedStudent?.nama ? 'exact_case' : 'case_insensitive';
-      confidence = 'High';
-      matchScorePercent = 100;
-    }
-    // Level 2: Normalized Alphanumeric (ignores dots, extra spaces, accents, dashes)
-    else if (normalizedMap.has(rawNorm)) {
-      matchedStudent = normalizedMap.get(rawNorm);
-      matchMethod = 'normalized';
-      confidence = 'High';
-      matchScorePercent = 98;
-    }
-    // Level 3: Token Sorted (e.g. "FAUZI, AHMAD" vs "AHMAD FAUZI")
-    else if (tokenSortedMap.has(rawTokens)) {
-      matchedStudent = tokenSortedMap.get(rawTokens);
-      matchMethod = 'token_set';
-      confidence = 'High';
-      matchScorePercent = 95;
-    }
-    // Level 4: Fuzzy / Levenshtein & Substring fallback
-    else {
-      let bestFuzzyMatch: Student | undefined;
-      let highestSimilarity = 0;
-
-      for (const st of registeredStudents) {
-        const stNorm = normalizeStudentName(st.nama);
-        // Direct substring check
-        if (stNorm.length > 5 && (rawNorm.includes(stNorm) || stNorm.includes(rawNorm))) {
-          const sim = Math.min(stNorm.length, rawNorm.length) / Math.max(stNorm.length, rawNorm.length);
-          if (sim > highestSimilarity && sim >= 0.75) {
-            highestSimilarity = sim;
-            bestFuzzyMatch = st;
-          }
-        } else {
-          const sim = similarityScore(rawNorm, stNorm);
-          if (sim > highestSimilarity && sim >= 0.82) {
-            highestSimilarity = sim;
-            bestFuzzyMatch = st;
-          }
-        }
-      }
-
-      if (bestFuzzyMatch && highestSimilarity >= 0.82) {
-        matchedStudent = bestFuzzyMatch;
-        matchMethod = 'fuzzy';
-        confidence = highestSimilarity >= 0.90 ? 'High' : 'Medium';
-        matchScorePercent = Math.round(highestSimilarity * 100);
-      }
-    }
+    const matchScorePercent = masterMatch.confidencePercent;
 
     if (matchedStudent) {
       matchedCount++;
+      if (masterMatch.method === 'id' || masterMatch.method === 'nisn' || masterMatch.method === 'name_class') {
+        matchMethod = rawName === matchedStudent.nama ? 'exact_case' : 'case_insensitive';
+        confidence = 'High';
+      } else if (masterMatch.method === 'name_unique') {
+        matchMethod = exactLowerMap.has(rawName.toLowerCase()) ? 'case_insensitive' : 'normalized';
+        confidence = 'High';
+      } else if (masterMatch.method === 'token_sorted') {
+        matchMethod = 'token_set';
+        confidence = 'High';
+      } else {
+        matchMethod = 'fuzzy';
+        confidence = matchScorePercent >= 90 ? 'High' : 'Medium';
+      }
     } else {
       unmatchedCount++;
     }
 
     const capaian = getLitNumCapaian(numericScore, type);
+    const defaultMasterClass = registeredClasses[0]?.nama || 'X.1';
 
-    // Duplicate grouping key:
-    // If matched to master data, use canonical student ID (or canonical normalized name)
-    // If unmatched, use raw normalized name
     const duplicateGroupKey = matchedStudent
       ? `id_${matchedStudent.id}`
-      : `name_${rawNorm}`;
+      : `name_${rawNorm}_${canonicalInputClass || 'unknown'}`;
 
     parsedInitialRows.push({
       rowNumber: idx + 1,
       studentName: rawName,
-      kelas: rawClass || matchedStudent?.kelas || 'X-1',
+      kelas: canonicalInputClass || matchedStudent?.kelas || defaultMasterClass,
       score: numericScore,
       capaian,
       matchedStudentId: matchedStudent?.id,
-      matchedStudentName: matchedStudent?.nama, // CANONICAL NAME FROM MASTER DATA!
-      matchedClass: matchedStudent?.kelas || rawClass,
+      matchedStudentName: matchedStudent?.nama,
+      matchedClass: matchedStudent?.kelas || canonicalInputClass,
       matchedNisn: matchedStudent?.nisn,
       confidence,
       matchMethod,

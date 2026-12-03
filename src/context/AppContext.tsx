@@ -27,6 +27,7 @@ import { normalizeStateSubjects, normalizeTeacherSubjectList } from '../utils/su
 import { deduplicateAppState } from '../utils/deduplication';
 import { buildUnifiedGradeUpsertState, UnifiedGradeUpsertEntry } from '../utils/unifiedGradeSync';
 import { isClassMatch } from '../utils/classHelper';
+import { createMasterStudentMatcher, detectGradeLevel } from '../utils/masterDataMatcher';
 import { webrtcSession } from '../utils/webrtcManager';
 import {
   cleanStateForLocalStorage,
@@ -3741,9 +3742,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedClasses.push({
             id: `cls-auto-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             nama: clsName,
-            fase: clsName.startsWith('X.') ? 'Fase E' : 'Fase F',
+            fase: detectGradeLevel(clsName) === 'X' ? 'Fase E' : 'Fase F',
             waliKelas: '-',
-            totalSiswa: (cur.students || []).filter((st) => st.kelas === clsName).length,
+            totalSiswa: (cur.students || []).filter((st) => isClassMatch(st.kelas, clsName)).length,
           });
         }
       });
@@ -6318,16 +6319,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const existing = cur.litnumRecords || [];
     const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const matcher = createMasterStudentMatcher(cur.students || [], cur.classes || []);
 
     const updated = [...existing];
     let insertedCount = 0;
     let updatedCount = 0;
 
-    records.forEach((newRec) => {
+    records.forEach((rawNewRec) => {
+      const m = matcher.matchStudent({
+        studentId: rawNewRec.studentId,
+        studentName: rawNewRec.studentName,
+        kelas: rawNewRec.kelas,
+      });
+      const newRec: LitNumRecord =
+        m.matched && m.student
+          ? {
+              ...rawNewRec,
+              studentId: m.student.id,
+              studentName: m.student.nama,
+              kelas: m.student.kelas,
+            }
+          : rawNewRec;
+
       const existingIdx = updated.findIndex((r) => {
         if (r.id === newRec.id) return true;
+        const rMatch = matcher.matchStudent({
+          studentId: r.studentId,
+          studentName: r.studentName,
+          kelas: r.kelas,
+        });
+        const rCanonId = rMatch.matched && rMatch.student ? rMatch.student.id : r.studentId;
+        const nCanonId = m.matched && m.student ? m.student.id : newRec.studentId;
         const matchesStudent =
-          (r.studentId && newRec.studentId && r.studentId === newRec.studentId && !r.studentId.startsWith('st-unmatched')) ||
+          (rCanonId && nCanonId && rCanonId === nCanonId && !rCanonId.startsWith('st-unmatched')) ||
           cleanCanonical(r.studentName) === cleanCanonical(newRec.studentName);
         return matchesStudent && r.type === newRec.type && r.date === newRec.date;
       });

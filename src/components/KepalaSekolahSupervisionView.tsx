@@ -82,6 +82,7 @@ import { getKKTPKategori, formatAcademicTitles } from '../utils/kktpHelper';
 import { exportSupervisionReportPDF } from '../utils/pdfExport';
 import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
 import { cleanCanonicalClass } from '../utils/classHelper';
+import { resolveCanonicalClassName } from '../utils/masterDataMatcher';
 import { isTeacherTrulyOnline } from '../utils/teacherActivityHelper';
 
 export type SupervisiTabType =
@@ -224,6 +225,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
   const assessments = state?.assessments || [];
   const teachers = state?.teachers || [];
   const students = state?.students || [];
+  const classes = state?.classes || [];
   const supervisiCatatanList = state?.supervisiCatatanList || [];
   const raportDocs = state?.raportPendidikanDocs || [];
   const litnumRecords = state?.litnumRecords || [];
@@ -271,8 +273,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
   // Real-time Empirical Estimations & Projections for Next-Year Kemendikdasmen Rapor Pendidikan (CBT + Excel + Official Rapor)
   const estimation2026 = useMemo(() => {
-    return calculateNextYearRaporPendidikanEstimation(litnumRecords, raportDocs, assessments, students);
-  }, [litnumRecords, raportDocs, assessments, students]);
+    return calculateNextYearRaporPendidikanEstimation(litnumRecords, raportDocs, assessments, students, classes);
+  }, [litnumRecords, raportDocs, assessments, students, classes]);
 
   // Real-Time Presence Monitoring Data for Kepala Sekolah
   const presenceMonitoringData = useMemo(() => {
@@ -296,7 +298,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     });
 
     const totalTercatat = totalHadir + totalTerlambat + totalSakit + totalIzin + totalAlpha;
-    const totalSiswaSekolah = (state?.students || []).length || 323;
+    const totalSiswaSekolah = (state?.students || []).length;
     const persenKehadiran = totalTercatat > 0 ? Math.round(((totalHadir + totalTerlambat) / totalTercatat) * 100) : 0;
 
     // Breakdown for all classes in school
@@ -368,7 +370,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       totalAlpha,
       persenKehadiran,
       kelasTercatatCount: docsForDate.length,
-      totalKelasCount: (state?.classes || []).length || 10,
+      totalKelasCount: (state?.classes || []).length,
       classBreakdown,
       atRiskStudents,
     };
@@ -493,14 +495,20 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
   const uniqueClasses = useMemo(() => {
     const set = new Set<string>();
-    assessments.forEach((a) => {
-      if (a.kelas) set.add(a.kelas);
+    const hasMaster = classes.length > 0;
+    classes.forEach((c) => {
+      if (c.nama) set.add(c.nama);
     });
-    students.forEach((s) => {
-      if (s.kelas) set.add(s.kelas);
-    });
+    if (!hasMaster) {
+      assessments.forEach((a) => {
+        if (a.kelas) set.add(resolveCanonicalClassName(a.kelas, classes, false) || a.kelas);
+      });
+      students.forEach((s) => {
+        if (s.kelas) set.add(resolveCanonicalClassName(s.kelas, classes, false) || s.kelas);
+      });
+    }
     return Array.from(set).sort();
-  }, [assessments, students]);
+  }, [assessments, students, classes]);
 
   // Handler: Verifikasi Berita Acara
   const handleOpenVerifyModal = (ba: BeritaAcaraItem) => {
@@ -847,7 +855,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                 </div>
                 <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-                  {activeRaporDoc ? `${activeRaporDoc.skorLiterasi} · ${activeRaporDoc.skorNumerasi}` : '70.0 · 68.5'}
+                  {activeRaporDoc ? `${activeRaporDoc.skorLiterasi} · ${activeRaporDoc.skorNumerasi}` : `${estimation2026.baselineLitScore} · ${estimation2026.baselineNumScore}`}
                 </h3>
                 <p className="text-[11px] text-amber-800 font-bold mt-0.5 flex items-center gap-1">
                   <TrendingUp className="w-3 h-3 text-amber-600" />
@@ -881,7 +889,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 </div>
                 <span className="text-base font-black text-white block">{students.length} Siswa</span>
-                <span className="text-[10px] text-slate-300 font-semibold block">10 Rombel Aktif</span>
+                <span className="text-[10px] text-slate-300 font-semibold block">{classes.length} Rombel Aktif</span>
               </div>
 
               <div className="p-3 rounded-2xl bg-slate-800/80 border border-slate-700/80 space-y-1">
@@ -1384,7 +1392,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-2xs">
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Siswa</span>
                 <span className="text-2xl font-black text-slate-900 block mt-1">{presenceMonitoringData.totalSiswaSekolah}</span>
-                <span className="text-[10.5px] text-slate-400 font-semibold block mt-0.5">10 Rombel Kelas</span>
+                <span className="text-[10.5px] text-slate-400 font-semibold block mt-0.5">{classes.length} Rombel Kelas</span>
               </div>
 
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 shadow-2xs">
@@ -2877,7 +2885,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-extrabold text-sm text-slate-900">{cohort.tingkat}</span>
                         <span className="text-xs font-mono font-bold bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700">
-                          {cohort.totalStudents} Siswa Terdaftar
+                          {cohort.totalStudents} / {cohort.registeredStudents || cohort.totalStudents} Siswa Teruji
                         </span>
                       </div>
 
@@ -2888,7 +2896,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                             {cohort.avgLitScore} <span className="text-[10px] text-slate-500">rata-rata</span>
                           </div>
                           <span className="text-[11px] text-slate-600 block font-medium">
-                            Ketuntasan: <strong>{cohort.litCompetenceRate}%</strong>
+                            Kompetensi Min.: <strong>{cohort.litCompetenceRate}%</strong>
                           </span>
                         </div>
 
@@ -2898,7 +2906,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                             {cohort.avgNumScore} <span className="text-[10px] text-slate-500">rata-rata</span>
                           </div>
                           <span className="text-[11px] text-slate-600 block font-medium">
-                            Ketuntasan: <strong>{cohort.numCompetenceRate}%</strong>
+                            Kompetensi Min.: <strong>{cohort.numCompetenceRate}%</strong>
                           </span>
                         </div>
                       </div>
@@ -3205,7 +3213,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 shadow-2xs">
                 <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider block">Murid Terpantau</span>
                 <span className="text-2xl font-black text-purple-950 block mt-1">{students.length} Siswa</span>
-                <span className="text-[10.5px] text-purple-700 font-semibold block mt-0.5">10 Rombel Kelas</span>
+                <span className="text-[10.5px] text-purple-700 font-semibold block mt-0.5">{classes.length} Rombel Kelas</span>
               </div>
 
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 shadow-2xs">
