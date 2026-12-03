@@ -424,12 +424,12 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
           else if (colIntervensiIdx === -1) colIntervensiIdx = c;
         }
 
-        // Recommendation headers
+        // Recommendation headers (ensure distinct columns without colliding on "Deskripsi Indikator")
         if (/prioritas/i.test(cell) && !/indikator prioritas/i.test(cell) && colPrioritasIdx === -1) colPrioritasIdx = c;
-        if (/identifikasi|masalah/i.test(cell) && !/akar/i.test(cell)) colMasalahIdx = c;
-        if (/akar masalah|refleksi/i.test(cell)) colAkarMasalahIdx = c;
+        if (/identifikasi|masalah/i.test(cell) && !/akar/i.test(cell) && c !== colNameIdx) colMasalahIdx = c;
+        if (/akar masalah|refleksi/i.test(cell) && c !== colNameIdx && c !== colMasalahIdx) colAkarMasalahIdx = c;
         if (/inspirasi kegiatan benahi|benahi|kegiatan benahi/i.test(cell)) colInspirasiBenahiIdx = c;
-        if (/penjelasan|uraian|deskripsi/i.test(cell)) colPenjelasanIdx = c;
+        if (/penjelasan|uraian|deskripsi/i.test(cell) && !/indikator/i.test(cell) && c !== colNameIdx && c !== colMasalahIdx && c !== colAkarMasalahIdx) colPenjelasanIdx = c;
         if (/tautan|link|pmm|referensi/i.test(cell)) colTautanPmmIdx = c;
         if (/arkas|kegiatan arkas|bos/i.test(cell)) colArkasIdx = c;
       }
@@ -482,14 +482,30 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         const arkas = (colArkasIdx !== -1 && row[colArkasIdx]) ? String(row[colArkasIdx]).trim() : '';
         const prioritasRaw = (colPrioritasIdx !== -1 && row[colPrioritasIdx]) ? String(row[colPrioritasIdx]).trim() : '';
 
+        const normRecTxt = (s: string) =>
+          s
+            .toLowerCase()
+            .replace(/^[a-e]\.\d+(?:\.\d+)?[\s\-:.]*/i, '')
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
         const effectiveInd = indName || masalahStr;
         if ((akarMasalah && akarMasalah.length > 5) || (inspirasi && inspirasi.length > 5) || (effectiveInd && effectiveInd.length > 5 && isRecomSheet)) {
           let steps: string[] = [];
           if (inspirasi) {
-            steps = inspirasi
+            const rawSplit = inspirasi
               .split(/(?:\r?\n|;|\d+\.\s+)/)
-              .map((s) => s.trim())
+              .map((s) => s.replace(/\s+/g, ' ').trim())
               .filter((s) => s.length > 5);
+            const seenStepSet = new Set<string>();
+            for (const st of rawSplit) {
+              const ns = normRecTxt(st);
+              if (ns && !seenStepSet.has(ns)) {
+                seenStepSet.add(ns);
+                steps.push(st);
+              }
+            }
             if (steps.length === 0) steps = [inspirasi];
           }
 
@@ -505,8 +521,38 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
             isPrioritySheet ||
             /utama|prioritas\s*[1-6]|a\.1|a\.2|a\.3|d\.1|d\.4|d\.8/i.test(`${prioritasRaw} ${kodeInd || ''} ${effectiveInd}`);
 
-          const recKey = `${effectiveInd}-${akarMasalah}`;
-          if (!recommendationsList.some((re) => `${re.indikator}-${re.akarMasalah}` === recKey)) {
+          const normEffInd = normRecTxt(effectiveInd);
+          const normAkar = normRecTxt(akarMasalah);
+          const normPenj = normRecTxt(penjelasan);
+          const cleanedPenjelasan =
+            normPenj && normPenj !== normEffInd && normPenj !== normAkar ? penjelasan : '';
+
+          const existingMatch = recommendationsList.find((re) => {
+            const reInd = normRecTxt(re.indikator || '');
+            const reAkar = normRecTxt(re.akarMasalah || '');
+            if (normEffInd && reInd === normEffInd && normAkar === reAkar) return true;
+            if (kodeInd && re.kodeIndikator === kodeInd && (!normAkar || !reAkar || normAkar === reAkar)) return true;
+            if (normAkar.length > 15 && reAkar === normAkar) return true;
+            return false;
+          });
+
+          if (existingMatch) {
+            if (isMainPriority) existingMatch.tingkatPrioritas = 'Prioritas Utama';
+            if (!existingMatch.akarMasalah && akarMasalah) existingMatch.akarMasalah = akarMasalah;
+            if (!existingMatch.penjelasan && cleanedPenjelasan) existingMatch.penjelasan = cleanedPenjelasan;
+            if (!existingMatch.programKegiatanArkas && arkas) existingMatch.programKegiatanArkas = arkas;
+            if (!existingMatch.tautanReferensi && tautan) existingMatch.tautanReferensi = tautan;
+            if (existingMatch.skor === undefined && recScore !== null) existingMatch.skor = recScore;
+            if (!existingMatch.capaian && recCapaian) existingMatch.capaian = recCapaian;
+            const existingStepNorms = new Set(existingMatch.inspirasiBenahi.map((s) => normRecTxt(s)));
+            for (const st of steps) {
+              const ns = normRecTxt(st);
+              if (ns && !existingStepNorms.has(ns)) {
+                existingStepNorms.add(ns);
+                existingMatch.inspirasiBenahi.push(st);
+              }
+            }
+          } else {
             recommendationsList.push({
               id: `rec-${recommendationsList.length + 1}`,
               prioritas: prioritasRaw || `Prioritas ${recommendationsList.length + 1}`,
@@ -516,9 +562,9 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
               tingkatPrioritas: isMainPriority ? 'Prioritas Utama' : 'Rekomendasi Pendukung',
               capaian: recCapaian,
               skor: recScore ?? undefined,
-              akarMasalah: akarMasalah || 'Peningkatan kapasitas pendidik dan kualitas proses pembelajaran',
-              inspirasiBenahi: steps.length > 0 ? steps : ['Pemanfaatan modul pelatihan PMM & Komunitas Belajar sekolah', 'Penguatan literasi dan numerasi dalam pembelajaran bermakna'],
-              penjelasan: penjelasan || '',
+              akarMasalah: akarMasalah || '',
+              inspirasiBenahi: steps,
+              penjelasan: cleanedPenjelasan,
               tautanReferensi: tautan || '',
               programKegiatanArkas: arkas || ''
             });
