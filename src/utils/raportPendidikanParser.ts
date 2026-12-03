@@ -129,35 +129,45 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
   const arrayBuffer = await file.arrayBuffer();
   const workbook = XLSX.read(arrayBuffer, { type: 'array' });
 
-  // 1. YEAR DETECTION - Deep, multi-layered detection directly from file content (2020-2039)
+  // 1. SMART WEIGHTED YEAR DETECTION (immune to future planning mentions like "RKT 2026" inside a 2025 Rapor)
   const YEAR_REGEX = /\b(202[0-9]|203[0-9])\b/g;
   const YEAR_CAPTURE = /(202[0-9]|203[0-9])/;
 
   const detectedCandidateYears = new Set<number>();
-  let titleYear: number | null = null;
-  let columnMaxYear: number | null = null;
+  const yearScores = new Map<number, number>();
+  const addYearWeight = (year: number, weight: number) => {
+    if (year < 2020 || year > 2039) return;
+    detectedCandidateYears.add(year);
+    yearScores.set(year, (yearScores.get(year) || 0) + weight);
+  };
+
   let detectedSchoolName: string | undefined = undefined;
   let detectedNpsn: string | undefined = undefined;
 
-  // A. Check file name for 4-digit year (e.g. "RAPOR-PBD-10809544-SMA NEGERI 3 TUMIJAJAR-2026.xlsx")
+  const isPlanningContext = (text: string): boolean =>
+    /\b(?:rkt|arkas|bos|anggaran|rencana\s*kerja|perencanaan|tindak\s*lanjut\s*tahun)\b/i.test(text);
+
+  // A. Check file name for 4-digit year (e.g. "RAPOR-PBD-10809544-SMA NEGERI 3 TUMIJAJAR-2025.xlsx")
   const fileNameYearMatches = file.name.match(YEAR_REGEX);
   if (fileNameYearMatches) {
-    fileNameYearMatches.forEach((y) => detectedCandidateYears.add(parseInt(y, 10)));
+    fileNameYearMatches.forEach((y) => addYearWeight(parseInt(y, 10), 22));
   }
 
-  // B. Check all sheet names for year (e.g. "Laporan 2026", "Rapor 2025")
+  // B. Check all sheet names for year (e.g. "Laporan Rapor 2025")
   for (const name of workbook.SheetNames) {
     const sheetYearMatches = name.match(YEAR_REGEX);
     if (sheetYearMatches) {
-      sheetYearMatches.forEach((y) => detectedCandidateYears.add(parseInt(y, 10)));
+      const w = isPlanningContext(name) ? 2 : 12;
+      sheetYearMatches.forEach((y) => addYearWeight(parseInt(y, 10), w));
     }
   }
 
-  // C. Deep cell scan for explicit titles and table header comparison columns
+  // C. Deep cell scan for explicit titles, school identity, and table header comparison columns
   for (const sheetName of workbook.SheetNames) {
     const worksheet = workbook.Sheets[sheetName];
     if (!worksheet) continue;
     const jsonData = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+    const isReportSheet = /laporan|ringkasan|rapor|prioritas|utama/i.test(sheetName) && !/arkas|rkt|panduan/i.test(sheetName);
 
     for (let r = 0; r < Math.min(jsonData.length, 40); r++) {
       const row = jsonData[r];
@@ -165,6 +175,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
       const rowText = row
         .map((c) => (c !== null && c !== undefined ? String(c).trim() : ''))
         .join(' ');
+      if (!rowText.trim()) continue;
 
       if (!detectedSchoolName) {
         const schMatch = rowText.match(/(?:Nama Satuan Pendidikan|Nama Sekolah|Satuan Pendidikan)\s*[:=]?\s*([A-Za-z0-9\s.]+)/i);
@@ -187,45 +198,57 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         }
       }
 
+      const planningLine = isPlanningContext(rowText);
+
+      // Explicit Rapor Pendidikan document title
       const explicitTitleMatch = rowText.match(
-        /(?:Laporan\s*Rapor\s*Pendidikan|Rapor\s*Pendidikan|Tahun\s*Rapor|Tahun\s*Evaluasi|Tahun\s*Rilis|Tahun\s*Penerbitan|Periode\s*Rapor|RAPOR-PBD)\s*(?:Satuan\s*Pendidikan)?\s*(?:Tahun|T\.A\.)?\s*[:=]?\s*(202[0-9]|203[0-9])/i
+        /(?:Laporan\s*Rapor\s*Pendidikan|Rapor\s*Pendidikan(?:\s*Indonesia)?|Tahun\s*Rapor|Tahun\s*Evaluasi|Tahun\s*Rilis|Tahun\s*Penerbitan|Periode\s*Rapor|RAPOR-PBD)\s*(?:Satuan\s*Pendidikan)?\s*(?:Tahun|T\.A\.)?\s*[:=]?\s*(202[0-9]|203[0-9])/i
       );
-      if (explicitTitleMatch) {
+      if (explicitTitleMatch && !planningLine) {
         const y = parseInt(explicitTitleMatch[1], 10);
-        detectedCandidateYears.add(y);
-        if (!titleYear || y > titleYear) {
-          titleYear = y;
-        }
+        addYearWeight(y, isReportSheet ? 30 : 25);
       }
 
-      const colYearMatches = rowText.match(/(?:Capaian|Nilai|Skor|Tahun)\s*(?:Satuan\s*Pendidikan)?\s*(?:Tahun)?\s*(202[0-9]|203[0-9])/gi);
-      if (colYearMatches) {
+      // Score / Capaian column headers (e.g. "Skor Rapor Pendidikan 2025" vs "Skor Rapor Pendidikan 2024")
+      const colYearMatches = rowText.match(/(?:Capaian|Nilai|Skor(?:\s*Rapor(?:\s*Pendidikan)?)?)\s*(?:Satuan\s*Pendidikan)?\s*(?:Tahun)?\s*(202[0-9]|203[0-9])/gi);
+      if (colYearMatches && !planningLine) {
+        const colYears: number[] = [];
         colYearMatches.forEach((m) => {
           const yMatch = m.match(YEAR_CAPTURE);
-          if (yMatch) {
-            const y = parseInt(yMatch[1], 10);
-            detectedCandidateYears.add(y);
-            if (!columnMaxYear || y > columnMaxYear) {
-              columnMaxYear = y;
-            }
-          }
+          if (yMatch) colYears.push(parseInt(yMatch[1], 10));
         });
+        if (colYears.length > 0) {
+          const maxColYear = Math.max(...colYears);
+          colYears.forEach((y) => {
+            // Give the newest score column higher weight than the previous-year comparison column
+            addYearWeight(y, y === maxColYear ? 18 : 4);
+          });
+        }
       }
 
       if (r < 20) {
         const anyYear = rowText.match(YEAR_REGEX);
         if (anyYear) {
-          anyYear.forEach((y) => detectedCandidateYears.add(parseInt(y, 10)));
+          anyYear.forEach((yStr) => {
+            const y = parseInt(yStr, 10);
+            if (planningLine) {
+              addYearWeight(y, 1);
+            } else {
+              addYearWeight(y, isReportSheet ? 3 : 2);
+            }
+          });
         }
       }
     }
   }
 
   let finalYear: number;
-  if (titleYear) {
-    finalYear = titleYear;
-  } else if (columnMaxYear) {
-    finalYear = columnMaxYear;
+  if (yearScores.size > 0) {
+    const rankedYears = Array.from(yearScores.entries()).sort((a, b) => {
+      if (b[1] !== a[1]) return b[1] - a[1];
+      return b[0] - a[0];
+    });
+    finalYear = rankedYears[0][0];
   } else if (detectedCandidateYears.size > 0) {
     finalYear = Math.max(...Array.from(detectedCandidateYears));
   } else {
@@ -323,6 +346,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
 
     // Track column index positions in header row (with priority for target year!)
     let headerRowIdx = -1;
+    let colNoIdx = -1;
     let colCodeIdx = -1;
     let colNameIdx = -1;
     let colScoreIdx = -1;
@@ -342,6 +366,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
     let colPenjelasanIdx = -1;
     let colTautanPmmIdx = -1;
     let colArkasIdx = -1;
+    let colPrioritasIdx = -1;
 
     // Scan first 25 rows for header row
     for (let r = 0; r < Math.min(jsonData.length, 25); r++) {
@@ -356,10 +381,11 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         const cell = String(row[c] || '').toLowerCase().trim();
         if (!cell) continue;
 
+        if (/^no\.?$|^nomor$|^urut$/i.test(cell) && colNoIdx === -1) colNoIdx = c;
         if (/kode|no\.?\s*indikator|nomor indikator/i.test(cell) && colCodeIdx === -1) colCodeIdx = c;
         else if (/^kode$/i.test(cell) && colCodeIdx === -1) colCodeIdx = c;
 
-        if (/nama indikator|indikator prioritas|deskripsi indikator|^indikator$/i.test(cell) && colNameIdx === -1) colNameIdx = c;
+        if (/nama indikator|indikator prioritas|indikator yang menjadi|deskripsi indikator|^indikator$/i.test(cell) && colNameIdx === -1) colNameIdx = c;
 
         const isScoreLike = /nilai|skor|capaian\s*(?:satuan|sekolah)|persentase\s*(?:tuntas|kompetensi)|indeks/i.test(cell)
           && !/rentang|definisi|perubahan|delta|peringkat|status|label|kategori/i.test(cell);
@@ -368,7 +394,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
             candidateScoreYearSpecific = c;
           } else if (/tahun lalu|sebelumnya/i.test(cell) || cell.includes(prevYearStr)) {
             if (colPrevScoreIdx === -1) colPrevScoreIdx = c;
-          } else if (candidateScoreCurrent === -1 && /capaian satuan|skor terbaru|nilai rapor/i.test(cell)) {
+          } else if (candidateScoreCurrent === -1 && /capaian satuan|skor terbaru|nilai rapor|skor rapor/i.test(cell)) {
             candidateScoreCurrent = c;
           } else if (candidateScoreGeneric === -1) {
             candidateScoreGeneric = c;
@@ -399,6 +425,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         }
 
         // Recommendation headers
+        if (/prioritas/i.test(cell) && !/indikator prioritas/i.test(cell) && colPrioritasIdx === -1) colPrioritasIdx = c;
         if (/identifikasi|masalah/i.test(cell) && !/akar/i.test(cell)) colMasalahIdx = c;
         if (/akar masalah|refleksi/i.test(cell)) colAkarMasalahIdx = c;
         if (/inspirasi kegiatan benahi|benahi|kegiatan benahi/i.test(cell)) colInspirasiBenahiIdx = c;
@@ -422,10 +449,10 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         const direct = parseNum(row[colScoreIdx], false);
         if (direct !== null && direct >= 0 && direct <= 100) return direct;
       }
-      // Fallback: collect candidate numbers excluding prevScore column, change column, and code column
+      // Fallback: collect candidate numbers excluding No, prevScore, change, and code columns
       const nums: number[] = [];
       for (let c = 0; c < row.length; c++) {
-        if (c === colCodeIdx || c === colPrevScoreIdx || c === colChangeIdx) continue;
+        if (c === colNoIdx || c === colCodeIdx || c === colPrevScoreIdx || c === colChangeIdx) continue;
         const n = parseNum(row[c], false);
         if (n !== null && n > 0 && n <= 100) nums.push(n);
       }
@@ -433,6 +460,9 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
     };
 
     const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
+    const isPrioritySheet = /prioritas/i.test(sheetName);
+    const isRecomSheet = /rekomendasi|benahi|prioritas|pbd|rkt/i.test(sheetName);
+
     for (let r = startRow; r < jsonData.length; r++) {
       const row = jsonData[r];
       if (!row || !Array.isArray(row)) continue;
@@ -440,9 +470,9 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
       const rowStr = row.map((cell) => (cell !== null && cell !== undefined ? String(cell) : '')).join(' ');
       if (!rowStr.trim()) continue;
 
-      // A. EXTRACT RECOMMENDATIONS
-      const isRecomSheet = /rekomendasi|benahi|prioritas|pbd|rkt/i.test(sheetName);
+      // A. EXTRACT RECOMMENDATIONS (Prioritas & Keseluruhan)
       if (isRecomSheet || colAkarMasalahIdx !== -1 || colInspirasiBenahiIdx !== -1) {
+        const rawCode = (colCodeIdx !== -1 && row[colCodeIdx]) ? String(row[colCodeIdx]).trim() : '';
         const indName = (colNameIdx !== -1 && row[colNameIdx]) ? String(row[colNameIdx]).trim() : '';
         const masalahStr = (colMasalahIdx !== -1 && row[colMasalahIdx]) ? String(row[colMasalahIdx]).trim() : '';
         const akarMasalah = (colAkarMasalahIdx !== -1 && row[colAkarMasalahIdx]) ? String(row[colAkarMasalahIdx]).trim() : '';
@@ -450,6 +480,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
         const penjelasan = (colPenjelasanIdx !== -1 && row[colPenjelasanIdx]) ? String(row[colPenjelasanIdx]).trim() : '';
         const tautan = (colTautanPmmIdx !== -1 && row[colTautanPmmIdx]) ? String(row[colTautanPmmIdx]).trim() : '';
         const arkas = (colArkasIdx !== -1 && row[colArkasIdx]) ? String(row[colArkasIdx]).trim() : '';
+        const prioritasRaw = (colPrioritasIdx !== -1 && row[colPrioritasIdx]) ? String(row[colPrioritasIdx]).trim() : '';
 
         const effectiveInd = indName || masalahStr;
         if ((akarMasalah && akarMasalah.length > 5) || (inspirasi && inspirasi.length > 5) || (effectiveInd && effectiveInd.length > 5 && isRecomSheet)) {
@@ -462,14 +493,31 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
             if (steps.length === 0) steps = [inspirasi];
           }
 
+          const detectedCodeMatch = (rawCode || effectiveInd || akarMasalah).match(/\b([A-E]\.\d+(?:\.\d+)?)\b/i);
+          const kodeInd = detectedCodeMatch ? detectedCodeMatch[1].toUpperCase() : undefined;
+          const recKategori = categorizeIndicator(kodeInd || '', `${effectiveInd} ${akarMasalah}`);
+          const recScore = extractScoreFromRow(row);
+          const recCapaian = (colCapaianIdx !== -1 && row[colCapaianIdx])
+            ? String(row[colCapaianIdx]).trim()
+            : (recScore !== null ? getKemendikdasmenCapaianLabel(recScore) : undefined);
+
+          const isMainPriority =
+            isPrioritySheet ||
+            /utama|prioritas\s*[1-6]|a\.1|a\.2|a\.3|d\.1|d\.4|d\.8/i.test(`${prioritasRaw} ${kodeInd || ''} ${effectiveInd}`);
+
           const recKey = `${effectiveInd}-${akarMasalah}`;
           if (!recommendationsList.some((re) => `${re.indikator}-${re.akarMasalah}` === recKey)) {
             recommendationsList.push({
               id: `rec-${recommendationsList.length + 1}`,
-              prioritas: `Prioritas ${recommendationsList.length + 1}`,
+              prioritas: prioritasRaw || `Prioritas ${recommendationsList.length + 1}`,
+              kodeIndikator: kodeInd,
               indikator: effectiveInd || 'Indikator Prioritas Sekolah',
+              kategori: recKategori,
+              tingkatPrioritas: isMainPriority ? 'Prioritas Utama' : 'Rekomendasi Pendukung',
+              capaian: recCapaian,
+              skor: recScore ?? undefined,
               akarMasalah: akarMasalah || 'Peningkatan kapasitas pendidik dan kualitas proses pembelajaran',
-              inspirasiBenahi: steps.length > 0 ? steps : ['Pemanfaatan modul pelatihan Platform Merdeka Mengajar (PMM)', 'Penguatan literasi dan numerasi dalam pembelajaran bermakna'],
+              inspirasiBenahi: steps.length > 0 ? steps : ['Pemanfaatan modul pelatihan PMM & Komunitas Belajar sekolah', 'Penguatan literasi dan numerasi dalam pembelajaran bermakna'],
               penjelasan: penjelasan || '',
               tautanReferensi: tautan || '',
               programKegiatanArkas: arkas || ''
@@ -763,20 +811,59 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
     });
   }
 
-  // Synthesize official Kemendikdasmen PBD Recommendations only if sheet did not supply any
-  if (recommendationsList.length === 0) {
-    recommendationsList.push(
+  // Cross-link parsed recommendations with parsed indicators so skor, capaian, and kategori are always accurate
+  const enrichedRecommendations: RaporPendidikanRekomendasi[] = recommendationsList.map((rec, idx) => {
+    const code = rec.kodeIndikator?.toUpperCase();
+    let matchedInd = code ? indicatorsMap.get(code) : undefined;
+    if (!matchedInd) {
+      const lowerName = (rec.indikator || '').toLowerCase();
+      for (const ind of indicatorsMap.values()) {
+        const indNameLower = ind.namaIndikator.toLowerCase();
+        if (
+          (code && ind.code?.toUpperCase() === code) ||
+          (lowerName && (indNameLower.includes(lowerName) || lowerName.includes(indNameLower.replace(/^[a-e]\.\d+(?:\.\d+)?\s*/i, ''))))
+        ) {
+          matchedInd = ind;
+          break;
+        }
+      }
+    }
+
+    const resolvedSkor = rec.skor ?? matchedInd?.skor;
+    const resolvedCapaian = rec.capaian || matchedInd?.capaian || (resolvedSkor !== undefined ? getKemendikdasmenCapaianLabel(resolvedSkor) : undefined);
+    const resolvedKategori = rec.kategori || matchedInd?.kategori || categorizeIndicator(code || matchedInd?.code || '', rec.indikator);
+
+    return {
+      ...rec,
+      id: rec.id || `rec-${idx + 1}`,
+      kodeIndikator: code || matchedInd?.code,
+      kategori: resolvedKategori,
+      skor: resolvedSkor,
+      capaian: resolvedCapaian,
+    };
+  });
+
+  // Synthesize official Kemendikdasmen PBD Recommendations anchored to parsed Excel indicators only if sheet supplied none
+  if (enrichedRecommendations.length === 0) {
+    const d1Ind = indicatorsMap.get('D.1');
+    const a3Ind = indicatorsMap.get('A.3');
+    const d4Ind = indicatorsMap.get('D.4');
+    const d8Ind = indicatorsMap.get('D.8');
+
+    enrichedRecommendations.push(
       {
         id: 'rec-1',
-        prioritas: 'Prioritas 1 (Akar Masalah A.1)',
+        prioritas: 'Prioritas 1',
         kodeIndikator: 'A.1',
         indikator: 'A.1 Kemampuan Literasi',
+        kategori: 'Literasi',
+        tingkatPrioritas: 'Prioritas Utama',
         capaian: capaianLiterasi || getKemendikdasmenCapaianLabel(finalLitScore),
         skor: finalLitScore,
         akarMasalah: 'A.1.1 Kompetensi membaca teks informasi dan kemampuan mengevaluasi & merefleksikan isi teks (Level Kognitif L3).',
         inspirasiBenahi: [
           'Pemanfaatan buku pengayaan wacana non-fiksi & karya ilmiah remaja di pojok baca dan perpustakaan sekolah.',
-          'Pelatihan guru lintas mapel melalui Platform Merdeka Mengajar (PMM) topik "Literasi: Meningkatkan Kompetensi Membaca Teks Informasi".',
+          'Pelatihan guru lintas mapel melalui PMM topik "Literasi: Meningkatkan Kompetensi Membaca Teks Informasi".',
           'Penguatan stimulus wacana bertingkat dalam pembuatan soal formatif harian dan asesmen sumatif sekolah.'
         ],
         penjelasan: 'Peningkatan difokuskan pada pembiasaan siswa menganalisis teks berbasis data, artikel ilmiah populer, dan infografis kontekstual.',
@@ -785,40 +872,87 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
       },
       {
         id: 'rec-2',
-        prioritas: 'Prioritas 2 (Akar Masalah A.2)',
+        prioritas: 'Prioritas 2',
         kodeIndikator: 'A.2',
         indikator: 'A.2 Kemampuan Numerasi',
+        kategori: 'Numerasi',
+        tingkatPrioritas: 'Prioritas Utama',
         capaian: capaianNumerasi || getKemendikdasmenCapaianLabel(finalNumScore),
         skor: finalNumScore,
         akarMasalah: 'A.2.4 Kompetensi pada domain Data & Ketidakpastian serta domain Geometri dan Pengukuran terapan.',
         inspirasiBenahi: [
-          'Guru matematika dan IPA mengintegrasikan studi kasus kehidupan nyata (statistika terapan, estimasi belanja, dan rasio sains) dalam aktivitas kelas.',
+          'Guru matematika dan IPA mengintegrasikan studi kasus kehidupan nyata (statistika terapan, estimasi, dan rasio sains) dalam aktivitas kelas.',
           'Pemanfaatan perangkat ajar numerasi interaktif di PMM topik "Numerasi: Pemanfaatan Alat Matematika Sederhana".',
           'Penyelenggaraan klinik numerasi terjadwal setiap Rabu untuk siswa yang memerlukan penguatan konsep dasar.'
         ],
         penjelasan: 'Fokus pada penalaran logika angka dan pemecahan masalah (Problem-Based Learning) bukan sekadar rumus hafalan.',
         tautanReferensi: 'https://guru.kemdikbud.go.id/pelatihan-mandiri/topik/15',
-        programKegiatanArkas: 'Penyusunan modul ajar numerasi kontekstual dan langganan platform media simulasi sains.'
+        programKegiatanArkas: 'Penyusunan modul ajar numerasi kontekstual dan media pembelajaran numerasi.'
       },
       {
         id: 'rec-3',
-        prioritas: 'Prioritas 3 (Akar Masalah D.1)',
-        kodeIndikator: 'D.1',
-        indikator: 'D.1 Kualitas Pembelajaran',
-        capaian: 'Baik (Mencapai Kompetensi Minimum)',
-        skor: 74.2,
-        akarMasalah: 'D.1.3 Metode Pembelajaran interaktif yang berpusat pada siswa dan diferensiasi gaya belajar.',
+        prioritas: 'Prioritas 3',
+        kodeIndikator: d1Ind?.code || 'D.1',
+        indikator: d1Ind?.namaIndikator || 'D.1 Kualitas Pembelajaran',
+        kategori: 'Kualitas Pembelajaran',
+        tingkatPrioritas: 'Prioritas Utama',
+        capaian: d1Ind?.capaian || getKemendikdasmenCapaianLabel(d1Ind?.skor ?? Math.round(((finalLitScore + finalNumScore) / 2) * 10) / 10),
+        skor: d1Ind?.skor ?? Math.round(((finalLitScore + finalNumScore) / 2) * 10) / 10,
+        akarMasalah: 'D.1.3 Metode pembelajaran interaktif yang berpusat pada siswa dan diferensiasi gaya belajar.',
         inspirasiBenahi: [
-          'Penerapan siklus Deep Learning (Mindful, Meaningful, Joyful Learning) dan pembelajaran berdiferensiasi di ruang kelas.',
-          'Supervisi akademik klinis oleh Kepala Sekolah dan Guru Penggerak dengan umpan balik reflektif.',
-          'Aktivasi Komunitas Praktisi mingguan untuk saling berbagi praktik baik (Best Practice Sharing).'
+          'Penerapan pembelajaran aktif, mindful, dan berdiferensiasi sesuai kebutuhan siswa di kelas.',
+          'Supervisi akademik klinis berkala dengan umpan balik reflektif bagi guru.',
+          'Aktivasi Komunitas Belajar mingguan untuk saling berbagi praktik baik pembelajaran.'
         ],
-        penjelasan: 'Mendorong pembelajaran aktif di mana murid mengeksplorasi konsep melalui proyek kolaboratif nyata.',
+        penjelasan: 'Mendorong pembelajaran aktif di mana murid mengeksplorasi konsep melalui diskusi dan pemecahan masalah nyata.',
         tautanReferensi: 'https://guru.kemdikbud.go.id/pelatihan-mandiri/topik/18',
-        programKegiatanArkas: 'Kegiatan pengembangan keprofesian berkelanjutan (PKB) guru dan lokakarya kurikulum.'
+        programKegiatanArkas: 'Kegiatan pengembangan keprofesian berkelanjutan (PKB) guru dan lokakarya pembelajaran.'
       }
     );
+
+    if (a3Ind) {
+      enrichedRecommendations.push({
+        id: 'rec-4',
+        prioritas: 'Rekomendasi Pendukung 1',
+        kodeIndikator: a3Ind.code || 'A.3',
+        indikator: a3Ind.namaIndikator,
+        kategori: a3Ind.kategori || 'Karakter',
+        tingkatPrioritas: 'Rekomendasi Pendukung',
+        capaian: a3Ind.capaian,
+        skor: a3Ind.skor,
+        akarMasalah: `${a3Ind.namaIndikator} — penguatan nalar kritis, kemandirian, dan gotong royong peserta didik.`,
+        inspirasiBenahi: ['Integrasi projek penguatan karakter dalam kegiatan belajar dan pembiasaan pagi sekolah.'],
+        programKegiatanArkas: 'Kegiatan penguatan karakter dan pembiasaan positif siswa.'
+      });
+    }
+    if (d4Ind || d8Ind) {
+      const climateInd = (d4Ind && (!d8Ind || d4Ind.skor <= d8Ind.skor)) ? d4Ind : d8Ind!;
+      enrichedRecommendations.push({
+        id: `rec-${enrichedRecommendations.length + 1}`,
+        prioritas: 'Rekomendasi Pendukung 2',
+        kodeIndikator: climateInd.code,
+        indikator: climateInd.namaIndikator,
+        kategori: climateInd.kategori,
+        tingkatPrioritas: 'Rekomendasi Pendukung',
+        capaian: climateInd.capaian,
+        skor: climateInd.skor,
+        akarMasalah: `${climateInd.namaIndikator} — menjaga lingkungan belajar yang aman, nyaman, inklusif, dan bebas perundungan.`,
+        inspirasiBenahi: ['Optimalisasi layanan BK, wali kelas, dan sosialisasi tata tertib ramah anak.'],
+        programKegiatanArkas: 'Program penguatan iklim satuan pendidikan yang aman dan inklusif.'
+      });
+    }
   }
+
+  // Sort recommendations: Prioritas Utama first, then lowest score first so most urgent items lead
+  enrichedRecommendations.sort((a, b) => {
+    const aMain = a.tingkatPrioritas === 'Prioritas Utama' ? 0 : 1;
+    const bMain = b.tingkatPrioritas === 'Prioritas Utama' ? 0 : 1;
+    if (aMain !== bMain) return aMain - bMain;
+    const scoreA = typeof a.skor === 'number' ? a.skor : 999;
+    const scoreB = typeof b.skor === 'number' ? b.skor : 999;
+    if (scoreA !== scoreB) return scoreA - scoreB;
+    return 0;
+  });
 
   const indicators = Array.from(indicatorsMap.values()).sort((a, b) => {
     return (a.code || a.namaIndikator).localeCompare(b.code || b.namaIndikator);
@@ -842,7 +976,7 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
     numerasiDasarPercent: normalizedNum.dasar,
     numerasiPerluIntervensiPercent: normalizedNum.intervensi,
     indicators,
-    rekomendasi: recommendationsList,
+    rekomendasi: enrichedRecommendations,
     sheetNames: workbook.SheetNames,
     sheetSummaries,
     rawSummary: `Terbaca lengkap ${workbook.SheetNames.length} sheet Excel Kemendikdasmen RI (${file.name}): ${workbook.SheetNames.join(', ')}.`

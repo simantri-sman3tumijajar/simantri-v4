@@ -81,6 +81,7 @@ import { AuthenticProofModal } from './AuthenticProofModal';
 import { getKKTPKategori, formatAcademicTitles } from '../utils/kktpHelper';
 import { exportSupervisionReportPDF } from '../utils/pdfExport';
 import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
+import { buildSmartRaporRecommendations } from '../utils/raporRecommendationEngine';
 import { cleanCanonicalClass } from '../utils/classHelper';
 import { resolveCanonicalClassName } from '../utils/masterDataMatcher';
 import { isTeacherTrulyOnline } from '../utils/teacherActivityHelper';
@@ -213,12 +214,13 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
   const [isSavingCatatan, setIsSavingCatatan] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
 
-  // Tab 7 (Rapor Pendidikan & Proyeksi Mutu 2026) States
+  // Tab 7 (Rapor Pendidikan & Estimasi Periode Selanjutnya) States
   const [selectedRaporDocId, setSelectedRaporDocId] = useState<string>('LATEST');
   const [raporIndicatorCategory, setRaporIndicatorCategory] = useState<string>('ALL');
   const [raporIndicatorSearch, setRaporIndicatorSearch] = useState<string>('');
   const [raporActiveSubTab, setRaporActiveSubTab] = useState<'estimasi2026' | 'indikator' | 'rekomendasi'>('estimasi2026');
   const [selectedScenarioIdx, setSelectedScenarioIdx] = useState<number>(1); // Default: Realistis
+  const [raporRecomFilter, setRaporRecomFilter] = useState<'all' | 'priority' | 'literasi' | 'numerasi' | 'pembelajaran'>('all');
 
   const school = state?.schoolInfo;
   const beritaAcaraList = state?.beritaAcaraList || [];
@@ -271,10 +273,31 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
     return raportDocs.find((d) => d.id === selectedRaporDocId) || raportDocs[0];
   }, [raportDocs, selectedRaporDocId]);
 
-  // Real-time Empirical Estimations & Projections for Next-Year Kemendikdasmen Rapor Pendidikan (CBT + Excel + Official Rapor)
+  // Real-time Empirical Estimations & Projections for Next-Period Kemendikdasmen Rapor Pendidikan (CBT + Excel + Official Rapor)
   const estimation2026 = useMemo(() => {
-    return calculateNextYearRaporPendidikanEstimation(litnumRecords, raportDocs, assessments, students, classes);
-  }, [litnumRecords, raportDocs, assessments, students, classes]);
+    return calculateNextYearRaporPendidikanEstimation(
+      litnumRecords,
+      raportDocs,
+      assessments,
+      students,
+      classes,
+      activeRaporDoc?.id
+    );
+  }, [litnumRecords, raportDocs, assessments, students, classes, activeRaporDoc?.id]);
+
+  const smartRecommendations = useMemo(() => {
+    return buildSmartRaporRecommendations(activeRaporDoc, estimation2026);
+  }, [activeRaporDoc, estimation2026]);
+
+  const filteredSmartRecommendations = useMemo(() => {
+    return smartRecommendations.recommendations.filter((rec) => {
+      if (raporRecomFilter === 'priority') return rec.tingkatPrioritas === 'Prioritas Utama';
+      if (raporRecomFilter === 'literasi') return rec.domain === 'literasi';
+      if (raporRecomFilter === 'numerasi') return rec.domain === 'numerasi';
+      if (raporRecomFilter === 'pembelajaran') return rec.domain === 'pembelajaran';
+      return true;
+    });
+  }, [smartRecommendations.recommendations, raporRecomFilter]);
 
   // Real-Time Presence Monitoring Data for Kepala Sekolah
   const presenceMonitoringData = useMemo(() => {
@@ -843,11 +866,11 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               </div>
             </div>
 
-            {/* Stat 6: Rapor Pendidikan Mutu & Proyeksi 2026 */}
+            {/* Stat 6: Rapor Pendidikan & Estimasi Periode Selanjutnya */}
             <div
               onClick={() => setActiveTab('rapor-pendidikan')}
               className="p-4.5 rounded-2xl border-2 shadow-sm flex items-center justify-between cursor-pointer transition-all group bg-white hover:bg-amber-50/50 border-amber-300 hover:border-amber-400"
-              title="Klik untuk melihat Laporan Lengkap Rapor Pendidikan & Estimasi 2026"
+              title="Klik untuk melihat Laporan Lengkap Rapor Pendidikan & Estimasi Periode Selanjutnya"
             >
               <div>
                 <div className="flex items-center gap-1.5">
@@ -859,7 +882,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </h3>
                 <p className="text-[11px] text-amber-800 font-bold mt-0.5 flex items-center gap-1">
                   <TrendingUp className="w-3 h-3 text-amber-600" />
-                  <span>Est. '26: {estimation2026.literasiProjectedScore} &amp; {estimation2026.numerasiProjectedScore}</span>
+                  <span>Est. Berikut: {estimation2026.literasiProjectedScore} &amp; {estimation2026.numerasiProjectedScore}</span>
                 </p>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 group-hover:bg-amber-500 group-hover:text-slate-950 transition-all shadow-xs">
@@ -927,7 +950,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
               <div className="p-3 rounded-2xl bg-slate-800/80 border border-slate-700/80 space-y-1">
                 <div className="flex items-center justify-between text-slate-400 text-[10px] font-bold">
-                  <span>Rapor Mutu '26</span>
+                  <span>Estimasi Mutu</span>
                   <span className="w-2 h-2 rounded-full bg-amber-400" />
                 </div>
                 <span className="text-base font-black text-white block">{estimation2026.literasiProjectedScore} · {estimation2026.numerasiProjectedScore}</span>
@@ -1207,7 +1230,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </p>
               </div>
 
-              {/* PILAR 4: MUTU RAPOR PENDIDIKAN & LITNUM 2026 */}
+              {/* PILAR 4: MUTU RAPOR PENDIDIKAN & LITNUM PERIODE SELANJUTNYA */}
               <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4 hover:border-amber-400 transition-colors">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -1216,7 +1239,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 block">PILAR 4</span>
-                      <h4 className="text-base font-black text-slate-900">Rapor Pendidikan &amp; Mutu 2026</h4>
+                      <h4 className="text-base font-black text-slate-900">Rapor Pendidikan &amp; Estimasi Mutu</h4>
                     </div>
                   </div>
                   <button
@@ -1224,19 +1247,19 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     onClick={() => setActiveTab('rapor-pendidikan')}
                     className="text-xs font-bold text-amber-700 hover:text-amber-900 flex items-center gap-1 cursor-pointer"
                   >
-                    <span>Analisis Proyeksi 2026</span>
+                    <span>Analisis Estimasi</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-center text-xs">
                   <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200">
-                    <span className="text-[10px] font-bold text-indigo-700 block uppercase">Kemampuan Literasi 2026</span>
+                    <span className="text-[10px] font-bold text-indigo-700 block uppercase">Literasi (Periode Berikut)</span>
                     <span className="text-xl font-black text-indigo-900 block mt-1">{estimation2026.literasiProjectedScore}</span>
                     <span className="text-[10px] text-indigo-600 font-bold block mt-0.5">{estimation2026.literasiProjectedBand}</span>
                   </div>
                   <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200">
-                    <span className="text-[10px] font-bold text-teal-700 block uppercase">Kemampuan Numerasi 2026</span>
+                    <span className="text-[10px] font-bold text-teal-700 block uppercase">Numerasi (Periode Berikut)</span>
                     <span className="text-xl font-black text-teal-900 block mt-1">{estimation2026.numerasiProjectedScore}</span>
                     <span className="text-[10px] text-teal-600 font-bold block mt-0.5">{estimation2026.numerasiProjectedBand}</span>
                   </div>
@@ -2512,7 +2535,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 7: MONITORING EKSEKUTIF RAPOR PENDIDIKAN & ESTIMASI MUTU 2026        */}
+      {/* TAB 7: MONITORING EKSEKUTIF RAPOR PENDIDIKAN & ESTIMASI PERIODE SELANJUTNYA */}
       {/* ========================================================================= */}
       {activeTab === 'rapor-pendidikan' && (
         <div className="space-y-6">
@@ -2527,14 +2550,14 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <span>PANTAUAN KEPALA SEKOLAH</span>
                     </span>
                     <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400 text-slate-950 shadow-md">
-                      RAPOR PENDIDIKAN &amp; PERKIRAAN {estimation2026.targetYear}
+                      RAPOR PENDIDIKAN &amp; ESTIMASI PERIODE SELANJUTNYA
                     </span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    Ringkasan Rapor Pendidikan &amp; Perkiraan Nilai {estimation2026.targetYear}
+                    Ringkasan Rapor Pendidikan &amp; Estimasi Periode Selanjutnya
                   </h2>
                   <p className="text-xs text-amber-100/90 leading-relaxed font-medium">
-                    Pantau laporan Rapor Pendidikan sekolah, perkembangan hasil belajar Literasi &amp; Numerasi siswa dari CBT dan unggahan Excel, serta perkiraan capaian tahun {estimation2026.targetYear}.
+                    Pantau laporan Rapor Pendidikan sekolah sesuai berkas yang terunggah, perkembangan hasil belajar Literasi &amp; Numerasi siswa dari CBT dan Excel, serta estimasi periode selanjutnya.
                   </p>
                 </div>
 
@@ -2593,7 +2616,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     ))
                   ) : (
                     <span className="px-3 py-1 rounded-xl bg-white/15 text-white text-[11px] font-semibold border border-white/20">
-                      Baseline Baku Sekolah ({estimation2026.baselineYear}) — File Excel belum diunggah
+                      Belum ada file Excel Rapor Pendidikan yang diunggah (menggunakan data siswa terkini)
                     </span>
                   )}
                 </div>
@@ -2621,7 +2644,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               }`}
             >
               <TrendingUp className="w-4 h-4" />
-              <span>Perkiraan Rapor {estimation2026.targetYear}</span>
+              <span>Estimasi Periode Selanjutnya</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-amber-400 text-slate-950 font-black">
                 Otomatis
               </span>
@@ -2671,10 +2694,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   </div>
                   <div>
                     <h4 className="font-extrabold text-xs uppercase tracking-wide text-amber-950">
-                      Cara Hitung Perkiraan Rapor Pendidikan {estimation2026.targetYear}
+                      Cara Hitung Estimasi Rapor Pendidikan Periode Selanjutnya
                     </h4>
                     <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
-                      Perkiraan {estimation2026.targetYear} menggabungkan otomatis: (1) Data Rapor Pendidikan sebelumnya ({estimation2026.baselineYear}), (2) Nilai terbaru {estimation2026.totalStudentsEvaluated} siswa dari CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount} nilai) &amp; Upload Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount} nilai), dan (3) Aturan resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84).
+                      Estimasi periode selanjutnya menggabungkan otomatis: (1) {estimation2026.uploadedRaporYear ? `Data Rapor Pendidikan Tahun ${estimation2026.uploadedRaporYear}` : 'Data dasar tersedia'}, (2) Nilai terbaru {estimation2026.totalStudentsEvaluated} siswa dari CBT ({estimation2026.sourceBreakdown.cbtLitCount + estimation2026.sourceBreakdown.cbtNumCount} nilai) &amp; Upload Excel ({estimation2026.sourceBreakdown.excelLitCount + estimation2026.sourceBreakdown.excelNumCount} nilai), dan (3) Aturan resmi Kemendikdasmen (% Mahir &ge;85 + Cakap 70–84).
                     </p>
                   </div>
                 </div>
@@ -2699,7 +2722,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                         <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">
                           INDIKATOR PRIORITAS A.1
                         </span>
-                        <h3 className="text-lg font-black text-slate-900">Kemampuan Literasi {estimation2026.targetYear}</h3>
+                        <h3 className="text-lg font-black text-slate-900">Kemampuan Literasi (Periode Selanjutnya)</h3>
                         <span className="text-xs text-slate-500 font-semibold">{estimation2026.literasiProjectedBand}</span>
                       </div>
                     </div>
@@ -2709,7 +2732,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       </div>
                       <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                       <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.literasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
+                        {estimation2026.literasiGrowthDelta >= 0 ? `+${estimation2026.literasiGrowthDelta}%` : `${estimation2026.literasiGrowthDelta}%`}{' '}
+                        {estimation2026.uploadedRaporYear ? `vs Rapor ${estimation2026.uploadedRaporYear}` : 'vs Acuan Awal'}
                       </span>
                     </div>
                   </div>
@@ -2717,7 +2741,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   {/* Triangulation 3-Pillar Comparison */}
                   <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
                     <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Baseline {estimation2026.baselineYear}</span>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
+                        {estimation2026.uploadedRaporYear ? `1. Rapor ${estimation2026.uploadedRaporYear}` : '1. Data Awal'}
+                      </span>
                       <span className="text-base font-black text-slate-900 font-mono mt-0.5 block">{estimation2026.baselineLitCompetencePercent}%</span>
                       <span className="text-[10px] text-slate-500 block font-semibold mt-0.5">Skor: {estimation2026.baselineLitScore}</span>
                     </div>
@@ -2727,7 +2753,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <span className="text-[10px] text-indigo-600 block font-semibold mt-0.5">Rata2: {estimation2026.avgStudentLitScore}</span>
                     </div>
                     <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300">
-                      <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
+                      <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Periode Berikut</span>
                       <span className="text-base font-black text-emerald-900 font-mono mt-0.5 block">{estimation2026.literasiProjectedCompetencePercent}%</span>
                       <span className="text-[10px] text-emerald-700 block font-semibold mt-0.5">Indeks: {estimation2026.literasiProjectedScore}</span>
                     </div>
@@ -2736,7 +2762,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   {/* Sebaran Kemampuan 4 Kategori */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between text-xs font-bold text-slate-700">
-                      <span>Perkiraan Sebaran Kemampuan Siswa {estimation2026.targetYear}:</span>
+                      <span>Perkiraan Sebaran Kemampuan Siswa (Periode Selanjutnya):</span>
                       <span className="text-indigo-700 font-mono">100% Total Siswa</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -2787,7 +2813,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                         <span className="text-[10px] font-black uppercase tracking-wider text-teal-700 block">
                           INDIKATOR PRIORITAS A.2
                         </span>
-                        <h3 className="text-lg font-black text-slate-900">Kemampuan Numerasi {estimation2026.targetYear}</h3>
+                        <h3 className="text-lg font-black text-slate-900">Kemampuan Numerasi (Periode Selanjutnya)</h3>
                         <span className="text-xs text-slate-500 font-semibold">{estimation2026.numerasiProjectedBand}</span>
                       </div>
                     </div>
@@ -2797,7 +2823,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       </div>
                       <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
                       <span className={`text-[11px] font-black inline-block mt-0.5 ${estimation2026.numerasiGrowthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`} vs baseline {estimation2026.baselineYear}
+                        {estimation2026.numerasiGrowthDelta >= 0 ? `+${estimation2026.numerasiGrowthDelta}%` : `${estimation2026.numerasiGrowthDelta}%`}{' '}
+                        {estimation2026.uploadedRaporYear ? `vs Rapor ${estimation2026.uploadedRaporYear}` : 'vs Acuan Awal'}
                       </span>
                     </div>
                   </div>
@@ -2805,7 +2832,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   {/* Triangulation 3-Pillar Comparison */}
                   <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
                     <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">1. Baseline {estimation2026.baselineYear}</span>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
+                        {estimation2026.uploadedRaporYear ? `1. Rapor ${estimation2026.uploadedRaporYear}` : '1. Data Awal'}
+                      </span>
                       <span className="text-base font-black text-slate-900 font-mono mt-0.5 block">{estimation2026.baselineNumCompetencePercent}%</span>
                       <span className="text-[10px] text-slate-500 block font-semibold mt-0.5">Skor: {estimation2026.baselineNumScore}</span>
                     </div>
@@ -2815,7 +2844,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <span className="text-[10px] text-teal-600 block font-semibold mt-0.5">Rata2: {estimation2026.avgStudentNumScore}</span>
                     </div>
                     <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300">
-                      <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Proyeksi {estimation2026.targetYear}</span>
+                      <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Periode Berikut</span>
                       <span className="text-base font-black text-emerald-900 font-mono mt-0.5 block">{estimation2026.numerasiProjectedCompetencePercent}%</span>
                       <span className="text-[10px] text-emerald-700 block font-semibold mt-0.5">Indeks: {estimation2026.numerasiProjectedScore}</span>
                     </div>
@@ -2824,7 +2853,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   {/* Sebaran Kemampuan 4 Kategori */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between text-xs font-bold text-slate-700">
-                      <span>Perkiraan Sebaran Kemampuan Siswa {estimation2026.targetYear}:</span>
+                      <span>Perkiraan Sebaran Kemampuan Siswa (Periode Selanjutnya):</span>
                       <span className="text-teal-700 font-mono">100% Total Siswa</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5 border border-slate-200 flex shadow-inner">
@@ -2921,10 +2950,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <div>
                     <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
                       <Sliders className="w-5 h-5 text-amber-600" />
-                      <span>Simulasi Target Peningkatan Rapor {estimation2026.targetYear}</span>
+                      <span>Simulasi Target Peningkatan Rapor — Periode Selanjutnya</span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Pilih skenario program sekolah untuk melihat perkiraan kenaikan skor Literasi dan Numerasi.
+                      Pilih skenario program sekolah untuk melihat perkiraan kenaikan skor Literasi dan Numerasi pada periode selanjutnya.
                     </p>
                   </div>
                 </div>
@@ -2976,6 +3005,55 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   ))}
                 </div>
               </div>
+
+              {/* Smart Priority Recommendations & School Actions */}
+              {smartRecommendations.recommendations.length > 0 && (
+                <div className="bg-white p-6 rounded-3xl border border-amber-200 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-amber-600" />
+                        <span>Prioritas Tindak Lanjut Sekolah Menuju Periode Selanjutnya</span>
+                      </h3>
+                      <p className="text-xs text-slate-500">{smartRecommendations.headlineActionNote}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRaporActiveSubTab('rekomendasi')}
+                      className="px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-xs cursor-pointer self-start sm:self-auto"
+                    >
+                      Lihat Semua Rekomendasi ({smartRecommendations.totalCount})
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {smartRecommendations.recommendations.slice(0, 3).map((rec) => (
+                      <div key={rec.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 flex flex-col justify-between">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
+                              {rec.priorityBadge}
+                            </span>
+                            <span className="text-[10.5px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+                              {rec.kategoriLabel}
+                            </span>
+                          </div>
+                          <h4 className="font-black text-sm text-slate-900">{rec.judulSederhana}</h4>
+                          <p className="text-[11.5px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                          {rec.langkahPraktis[0] && (
+                            <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                              ✓ {rec.langkahPraktis[0]}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 pt-2 border-t border-slate-200/80">
+                          Pelaksana: <strong className="text-slate-700">{rec.targetPihak}</strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Official Disclaimer */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-500 flex items-start gap-2.5">
@@ -3097,68 +3175,111 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             </div>
           )}
 
-          {/* 5. SUB-TAB CONTENT: AKAR MASALAH & REKOMENDASI PBD */}
+          {/* 5. SUB-TAB CONTENT: AKAR MASALAH & REKOMENDASI PBD SEDERHANA */}
           {raporActiveSubTab === 'rekomendasi' && (
             <div className="space-y-4">
-              {(!activeRaporDoc?.rekomendasi || activeRaporDoc.rekomendasi.length === 0) ? (
-                <div className="p-12 text-center bg-white rounded-3xl border border-dashed border-slate-200 space-y-3">
-                  <Target className="w-10 h-10 text-slate-400 mx-auto" />
-                  <h4 className="font-bold text-slate-700 text-sm">Belum ada rincian rekomendasi PBD</h4>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    {activeRaporDoc
-                      ? 'Dokumen Rapor ini tidak memiliki lembar rekomendasi atau seluruh rekomendasi sudah tertangani.'
-                      : 'Unggah file Excel RAPOR-PBD Kemendikdasmen untuk memuat otomatis seluruh analisis akar masalah dan inspirasi benahi ARKAS.'}
-                  </p>
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-amber-950">
+                <div className="space-y-1">
+                  <span className="font-black uppercase tracking-wide block">
+                    {smartRecommendations.raporYear
+                      ? `Rekomendasi Prioritas & Keseluruhan (Rapor Tahun ${smartRecommendations.raporYear})`
+                      : 'Rekomendasi Prioritas Berdasarkan Data Siswa Terkini'}
+                  </span>
+                  <p className="font-medium leading-relaxed">{smartRecommendations.headlineActionNote}</p>
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  {activeRaporDoc.rekomendasi.map((rek, rIdx) => (
-                    <div key={rIdx} className="p-5 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-rose-50 text-rose-800 border border-rose-200">
-                            {rek.prioritas || `Prioritas #${rIdx + 1}`}
-                          </span>
-                          <h4 className="font-extrabold text-slate-900 text-sm">{rek.indikator}</h4>
-                        </div>
-                        {rek.capaian && (
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 self-start sm:self-auto">
-                            {rek.capaian} {rek.skor ? `(${rek.skor})` : ''}
-                          </span>
-                        )}
-                      </div>
 
-                      {rek.akarMasalah && (
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                          <span className="font-bold text-slate-700 block mb-0.5">Identifikasi Akar Masalah:</span>
-                          <p className="text-slate-600 leading-relaxed">{rek.akarMasalah}</p>
-                        </div>
-                      )}
-
-                      {rek.inspirasiBenahi && rek.inspirasiBenahi.length > 0 && (
-                        <div className="space-y-1.5 text-xs">
-                          <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                            <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                            <span>Inspirasi Benahi &amp; Langkah Tindak Lanjut:</span>
-                          </span>
-                          <ul className="list-disc list-inside space-y-1 text-slate-600 pl-1">
-                            {rek.inspirasiBenahi.map((step, sIdx) => (
-                              <li key={sIdx} className="leading-relaxed">{step}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {rek.programKegiatanArkas && (
-                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
-                          <span className="font-bold block mb-0.5">Rekomendasi Program Kegiatan ARKAS / BOS:</span>
-                          <p className="font-medium">{rek.programKegiatanArkas}</p>
-                        </div>
-                      )}
-                    </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {[
+                    { id: 'all', label: `Semua (${smartRecommendations.totalCount})` },
+                    { id: 'priority', label: `Prioritas Utama (${smartRecommendations.priorityCount})` },
+                    { id: 'literasi', label: `Literasi (${smartRecommendations.literasiCount})` },
+                    { id: 'numerasi', label: `Numerasi (${smartRecommendations.numerasiCount})` },
+                    { id: 'pembelajaran', label: `Pembelajaran (${smartRecommendations.pembelajaranCount})` },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setRaporRecomFilter(f.id as any)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-all ${
+                        raporRecomFilter === f.id
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'bg-white text-amber-950 border border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
                   ))}
                 </div>
-              )}
+              </div>
+
+              <div className="space-y-4">
+                {filteredSmartRecommendations.map((rek, rIdx) => (
+                  <div key={rek.id || rIdx} className="p-5 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-xs font-black ${
+                            rek.tingkatPrioritas === 'Prioritas Utama'
+                              ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                              : 'bg-amber-50 text-amber-900 border border-amber-200'
+                          }`}
+                        >
+                          {rek.priorityBadge} • {rek.tingkatPrioritas}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          {rek.kategoriLabel}
+                        </span>
+                        <h4 className="font-extrabold text-slate-900 text-sm">{rek.judulSederhana}</h4>
+                      </div>
+                      {typeof rek.skorRapor === 'number' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 self-start sm:self-auto">
+                          Skor {rek.sumberTahunRapor || ''}: {rek.skorRapor} ({rek.capaianRapor || 'Terukur'})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <span className="font-bold text-indigo-800 block">Indikator Resmi: {rek.indikatorAsli}</span>
+                      <p className="text-slate-700 font-semibold leading-relaxed">{rek.ringkasanMasalahSederhana}</p>
+                      {rek.konteksSekolahTerkini && (
+                        <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 inline-block">
+                          {rek.konteksSekolahTerkini}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                        <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
+                        <span>Langkah Tindak Lanjut Sederhana untuk Sekolah:</span>
+                      </span>
+                      <ul className="space-y-1.5 text-slate-700">
+                        {rek.langkahPraktis.map((step, sIdx) => (
+                          <li key={sIdx} className="flex items-start gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <span className="leading-relaxed">{step}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {rek.akarMasalahAsli && (
+                      <p className="text-[11px] text-slate-500">
+                        <strong>Akar Masalah Rapor:</strong> {rek.akarMasalahAsli}
+                      </p>
+                    )}
+
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Pelaksana: <strong>{rek.targetPihak}</strong> • <span className="font-semibold">{rek.dampakEstimasi}</span>
+                      </span>
+                      {rek.programArkas && (
+                        <span className="font-medium">ARKAS: <strong>{rek.programArkas}</strong></span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

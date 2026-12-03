@@ -50,7 +50,10 @@ export interface RaporPendidikanEstimation {
   schoolName: string;
   npsn: string;
   baselineYear: number;
-  targetYear: number; // Tahun estimasi berikutnya = baselineYear + 1 (misal 2026 -> 2027)
+  targetYear: number; // Estimasi periode berikutnya = baselineYear + 1
+  uploadedRaporYear: number | null;
+  baselineLabel: string;
+  targetPeriodLabel: string;
   hasRealBaseline: boolean;
 
   // Baseline Data (from uploaded latest official Kemendikdasmen RAPOR-PBD Excel)
@@ -221,16 +224,28 @@ export function calculateNextYearRaporPendidikanEstimation(
   raportDocs: RaporPendidikanDoc[] = [],
   assessments: Assessment[] = [],
   masterStudents: Student[] = [],
-  masterClasses: ClassItem[] = []
+  masterClasses: ClassItem[] = [],
+  preferredBaselineDocId?: string
 ): RaporPendidikanEstimation {
   const sortedDocsDesc = [...(raportDocs || [])].sort((a, b) => b.tahun - a.tahun);
   const sortedDocsAsc = [...sortedDocsDesc].reverse();
-  const latestBaselineDoc = sortedDocsDesc.length > 0 ? sortedDocsDesc[0] : null;
-  const prevBaselineDoc = sortedDocsDesc.length > 1 ? sortedDocsDesc[1] : null;
+  const preferredDoc = preferredBaselineDocId
+    ? sortedDocsDesc.find((d) => d.id === preferredBaselineDocId) || null
+    : null;
+  const latestBaselineDoc = preferredDoc || (sortedDocsDesc.length > 0 ? sortedDocsDesc[0] : null);
+  const olderCandidates = latestBaselineDoc
+    ? sortedDocsDesc.filter((d) => d.tahun < latestBaselineDoc.tahun)
+    : [];
+  const prevBaselineDoc = olderCandidates.length > 0 ? olderCandidates[0] : null;
 
-  // Next year automatically shifts when a new Rapor Pendidikan (e.g. 2026 -> predicts 2027) is uploaded!
-  const baselineYear = latestBaselineDoc ? latestBaselineDoc.tahun : 2025;
+  // Baseline matches the exact year of the uploaded Rapor Excel; next-period estimate stays neutral
+  const uploadedRaporYear = latestBaselineDoc ? latestBaselineDoc.tahun : null;
+  const baselineYear = uploadedRaporYear ?? new Date().getFullYear();
   const targetYear = baselineYear + 1;
+  const targetPeriodLabel = 'Periode Selanjutnya';
+  const baselineLabel = uploadedRaporYear
+    ? `Rapor Pendidikan Tahun ${uploadedRaporYear}`
+    : 'Data Siswa Terkini (Belum Ada File Rapor)';
   const schoolName = latestBaselineDoc?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR';
   const npsn = latestBaselineDoc?.npsn || '10809544';
 
@@ -599,7 +614,7 @@ export function calculateNextYearRaporPendidikanEstimation(
   // What-if Scenarios for School Planning
   const scenarios: ScenarioSimulationResult[] = [
     {
-      scenarioName: `1. Perkiraan Berdasarkan Data Terkini (${targetYear})`,
+      scenarioName: '1. Perkiraan Saat Ini (Periode Selanjutnya)',
       description: 'Perkiraan otomatis dari gabungan Rapor Pendidikan terbaru dan hasil CBT + upload Excel siswa terkini.',
       projectedLitCompetencePercent: litProjectedCompetence,
       projectedLitScore: litProjectedScore,
@@ -647,6 +662,9 @@ export function calculateNextYearRaporPendidikanEstimation(
     npsn,
     baselineYear,
     targetYear,
+    uploadedRaporYear,
+    baselineLabel,
+    targetPeriodLabel,
     hasRealBaseline: Boolean(latestBaselineDoc),
 
     baselineLitScore: baseLitScore,
@@ -724,7 +742,7 @@ export function calculateNextYearRaporPendidikanEstimation(
     spmStatusNumerasi,
 
     disclaimer:
-      `Perhatian Resmi: Estimasi proyeksi Rapor Pendidikan Tahun ${targetYear} ini merupakan kalkulasi analitik internal sekolah (${schoolName}) berbasis penggabungan otomatis data terbaru siswa dari CBT & unggahan Excel dengan baseline resmi RAPOR-PBD Tahun ${baselineYear} sesuai kaidah perhitungan Kompetensi Minimum (% Mahir + % Cakap) Kemendikdasmen RI. BUKAN MERUPAKAN RILIS RESMI KEMENDIKDASMEN RI.`
+      `Perhatian Resmi: Estimasi proyeksi Rapor Pendidikan ${targetPeriodLabel} ini merupakan kalkulasi analitik internal sekolah (${schoolName}) berbasis penggabungan otomatis data terbaru siswa dari CBT & unggahan Excel dengan ${uploadedRaporYear ? `baseline resmi Rapor Pendidikan Tahun ${uploadedRaporYear}` : 'data siswa terkini sekolah'} sesuai kaidah perhitungan Kompetensi Minimum (% Mahir + % Cakap) Kemendikdasmen RI. BUKAN MERUPAKAN RILIS RESMI KEMENDIKDASMEN RI.`
   };
 }
 

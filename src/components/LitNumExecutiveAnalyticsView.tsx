@@ -53,6 +53,8 @@ import {
   LitNumDomainFilter,
 } from '../utils/litnumExecutiveEngine';
 import { allocateExactPercentages } from '../utils/masterDataMatcher';
+import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
+import { buildSmartRaporRecommendations } from '../utils/raporRecommendationEngine';
 import { TablePagination } from './TablePagination';
 
 export const LitNumExecutiveAnalyticsView: React.FC = () => {
@@ -85,6 +87,36 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       state?.classes || []
     );
   }, [state?.litnumRecords, state?.assessments, state?.students, state?.classes]);
+
+  const latestRaporDoc = useMemo(() => {
+    const docs = [...(state?.raportPendidikanDocs || [])].sort((a, b) => b.tahun - a.tahun);
+    return docs.length > 0 ? docs[0] : null;
+  }, [state?.raportPendidikanDocs]);
+
+  const estimationSummary = useMemo(
+    () =>
+      calculateNextYearRaporPendidikanEstimation(
+        state?.litnumRecords || [],
+        state?.raportPendidikanDocs || [],
+        state?.assessments || [],
+        state?.students || [],
+        state?.classes || [],
+        latestRaporDoc?.id
+      ),
+    [state?.litnumRecords, state?.raportPendidikanDocs, state?.assessments, state?.students, state?.classes, latestRaporDoc?.id]
+  );
+
+  const smartRecSummary = useMemo(
+    () => buildSmartRaporRecommendations(latestRaporDoc, estimationSummary),
+    [latestRaporDoc, estimationSummary]
+  );
+
+  const visibleSmartRecs = useMemo(() => {
+    const list = smartRecSummary.recommendations;
+    if (activeDomain === 'literasi') return list.filter((r) => r.domain === 'literasi' || r.domain === 'pembelajaran');
+    if (activeDomain === 'numerasi') return list.filter((r) => r.domain === 'numerasi' || r.domain === 'pembelajaran');
+    return list;
+  }, [smartRecSummary.recommendations, activeDomain]);
 
   // Scoped registered students (by Tingkat, Kelas, and Search only — preserves accurate participation denominator)
   const scopedRegisteredProfiles = useMemo(() => {
@@ -958,6 +990,75 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 4B. SMART PRIORITIZED RECOMMENDATIONS PANEL */}
+      {visibleSmartRecs.length > 0 && (
+        <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-amber-50/70 via-white to-indigo-50/40 border border-amber-200 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/70 pb-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-200 text-amber-950">
+                  REKOMENDASI PRIORITAS SEKOLAH
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                  {smartRecSummary.raporYear
+                    ? `Rapor Tahun ${smartRecSummary.raporYear} & Data Terkini`
+                    : 'Berdasarkan Data Siswa Terkini'}
+                </span>
+              </div>
+              <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-600" />
+                <span>Rekomendasi Prioritas &amp; Rencana Tindak Lanjut Sekolah</span>
+              </h3>
+              <p className="text-xs text-slate-600 font-medium">{smartRecSummary.headlineActionNote}</p>
+            </div>
+            <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full self-start sm:self-auto shrink-0">
+              {visibleSmartRecs.length} Rekomendasi Teratas
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {visibleSmartRecs.slice(0, 6).map((rec) => (
+              <div key={rec.id} className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs flex flex-col justify-between space-y-2.5">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        rec.tingkatPrioritas === 'Prioritas Utama'
+                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                          : 'bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
+                    >
+                      {rec.priorityBadge}
+                    </span>
+                    <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                      {rec.kategoriLabel}
+                    </span>
+                  </div>
+                  <h4 className="font-black text-xs sm:text-sm text-slate-900 leading-snug">{rec.judulSederhana}</h4>
+                  <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                  {rec.konteksSekolahTerkini && (
+                    <p className="text-[10.5px] font-semibold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                      {rec.konteksSekolahTerkini}
+                    </p>
+                  )}
+                  <ul className="space-y-1 text-[11px] text-slate-700">
+                    {rec.langkahPraktis.slice(0, 2).map((step, sIdx) => (
+                      <li key={sIdx} className="flex items-start gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span className="leading-snug">{step}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-500 font-semibold">
+                  Pelaksana: <strong className="text-slate-700">{rec.targetPihak}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 5. DYNAMIC FILTER BAR */}
       <div className="p-4 sm:p-5 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-3">

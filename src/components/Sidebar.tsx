@@ -323,10 +323,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {
                   id: 'supervisi-rapor',
                   supervisiTab: 'rapor-pendidikan',
-                  label: 'Rapor Pendidikan & Mutu 2026',
+                  label: 'Rapor Pendidikan & Estimasi Mutu',
                   desc: 'Analisis indikator PBD, literasi & numerasi',
                   icon: TrendingUp,
-                  badge: 'Mutu 2026',
+                  badge: 'Periode Berikut',
                 },
                 {
                   id: 'supervisi-bk',
@@ -957,10 +957,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {
                   id: 'litnum-management',
                   litnumTab: 'analytics',
-                  label: 'Analisis & Estimasi Rapor 2026',
-                  desc: 'Grafik capaian & simulasi skor mutu 2026',
+                  label: 'Analisis & Estimasi Rapor',
+                  desc: 'Grafik capaian & simulasi periode selanjutnya',
                   icon: TrendingUp,
-                  badge: '2026',
+                  badge: 'Estimasi',
                 },
                 {
                   id: 'litnum-management',

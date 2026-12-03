@@ -1116,6 +1116,8 @@ export interface RaporPendidikanRekomendasi {
   prioritas?: string;
   kodeIndikator?: string;
   indikator: string;
+  kategori?: string;
+  tingkatPrioritas?: 'Prioritas Utama' | 'Rekomendasi Pendukung' | string;
   capaian?: string;
   skor?: number;
   akarMasalah?: string;

@@ -1389,7 +1389,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                                   Koordinator LitNum
                                 </span>
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-200 shadow-2xs">
-                                  Standar Mutu 2026
+                                  Standar Mutu Nasional
                                 </span>
                               </div>
                               <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
@@ -1416,7 +1416,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                         </div>
 
                         <p className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed max-w-4xl break-words whitespace-normal">
-                          Pusat kendali operasional dan pengolahan data terpadu untuk menyusun bank soal terjadwal (Selasa &amp; Rabu), pembatasan otomatis waktu pengerjaan siswa, ekstraksi dokumen resmi Rapor Pendidikan Kemendikdasmen, akumulasi multi-file respons Google Form, serta analisis &amp; estimasi capaian mutu 2026.
+                          Pusat kendali operasional dan pengolahan data terpadu untuk menyusun bank soal terjadwal (Selasa &amp; Rabu), pembatasan otomatis waktu pengerjaan siswa, ekstraksi dokumen resmi Rapor Pendidikan Kemendikdasmen, akumulasi multi-file respons Google Form, serta analisis &amp; estimasi Rapor Pendidikan periode selanjutnya.
                         </p>
                       </div>
 
@@ -1669,7 +1669,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                             </div>
                           </div>
 
-                          {/* Item 5: Analisis Capaian & Estimasi Rapor 2026 */}
+                          {/* Item 5: Analisis Capaian & Estimasi Rapor Periode Selanjutnya */}
                           <div
                             role="button"
                             tabIndex={0}
@@ -1693,7 +1693,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                                   <TrendingUp className="w-4.5 h-4.5" />
                                 </div>
                                 <span className="px-2 py-0.5 rounded-md text-[9.5px] font-black bg-emerald-100 text-emerald-900 border border-emerald-200 text-center break-words leading-tight">
-                                  Mutu 2026
+                                  Periode Berikut
                                 </span>
                               </div>
                               <div>
@@ -1701,7 +1701,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                                   Analisis &amp; Estimasi Rapor
                                 </h4>
                                 <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed mt-1 break-words whitespace-normal line-clamp-2">
-                                  Visualisasi persentase literasi &amp; numerasi siswa, grafik domain, &amp; estimasi 2026.
+                                  Visualisasi persentase literasi &amp; numerasi siswa, grafik domain, &amp; estimasi periode selanjutnya.
                                 </p>
                               </div>
                             </div>
