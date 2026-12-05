@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAutosave } from '../context/AutosaveContext';
@@ -6,44 +6,59 @@ import { TeacherFeedback } from '../types';
 import {
   MessageSquarePlus,
   Send,
-  Sparkles,
   Star,
   CheckCircle2,
   Clock,
-  MessageCircle,
-  HelpCircle,
   HeartHandshake,
   Lightbulb,
-  FileText,
   User,
-  BookOpen,
-  Check,
   Calendar,
+  ArrowRight,
+  BellRing,
+  ShieldCheck,
+  History,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { formatMataPelajaran } from '../utils/subjectNormalization';
 
 const CATEGORIES: TeacherFeedback['kategori'][] = [
+  'Saran Pengembangan',
   'Saran Fitur',
+  'Kritik / Laporan Kendala',
   'AI Vision & Koreksi',
   'Format Raport',
   'Bank Soal',
   'Kemudahan Penggunaan',
+  'Testimoni Penggunaan',
   'Apresiasi',
   'Lainnya',
 ];
 
-export const TeacherFeedbackView: React.FC = () => {
-  const { state, currentUser, saveFeedback, showToast } = useApp();
+interface TeacherFeedbackViewProps {
+  initialTab?: 'form' | 'riwayat';
+}
+
+export const TeacherFeedbackView: React.FC<TeacherFeedbackViewProps> = ({ initialTab = 'form' }) => {
+  const { state, currentUser, saveFeedback, showToast, setCurrentView } = useApp();
   const { t } = useLanguage();
   const { saveDraft, getDraft, removeDraft } = useAutosave();
 
+  const [activeTab, setActiveTab] = useState<'form' | 'riwayat'>(initialTab);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'Baru' | 'Ditinjau' | 'Ditindaklanjuti'>('ALL');
   const [judul, setJudul] = useState('');
-  const [kategori, setKategori] = useState<TeacherFeedback['kategori']>('Saran Fitur');
+  const [kategori, setKategori] = useState<TeacherFeedback['kategori']>('Saran Pengembangan');
   const [pesan, setPesan] = useState('');
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const historySectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+    if (initialTab === 'riwayat' && historySectionRef.current) {
+      historySectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [initialTab]);
 
   // Restore draft on mount if exists
   useEffect(() => {
@@ -68,31 +83,73 @@ export const TeacherFeedbackView: React.FC = () => {
     }
   }, [judul, kategori, pesan, rating, saveDraft]);
 
-  if (!currentUser) return null;
+  const liveUser = useMemo(() => {
+    if (!currentUser) return null;
+    return state?.teachers?.find((tch) => tch.id === currentUser.id) || currentUser;
+  }, [state?.teachers, currentUser]);
+
+  const resolvedSenderRole = useMemo(() => {
+    if (!liveUser) return 'Guru / Pendidik';
+    const badges: string[] = [];
+    if (liveUser.role === 'kepala_sekolah' || liveUser.isKepalaSekolah) badges.push('Kepala Sekolah');
+    if (liveUser.role === 'operator' || liveUser.isOperator) badges.push('Operator Sekolah');
+    if (liveUser.isGuruBK || liveUser.roles?.includes('guru_bk') || liveUser.roles?.includes('bk')) badges.push('Guru BK');
+    if (liveUser.isWaliKelas || liveUser.roles?.includes('wali_kelas') || liveUser.waliKelasName) badges.push('Wali Kelas');
+    if (liveUser.isKoordinatorLitnum) badges.push('Koordinator LitNum');
+    if (liveUser.isTimKesiswaan || liveUser.roles?.includes('kesiswaan')) badges.push('Tim Kesiswaan');
+    if (liveUser.isGuruMapel || liveUser.role === 'guru' || badges.length === 0) badges.push('Guru Mata Pelajaran');
+    return Array.from(new Set(badges)).join(' • ');
+  }, [liveUser]);
 
   // Filter feedbacks submitted by this teacher
-  const myFeedbacks = (state.feedbacks || []).filter(
-    (f) => f.teacherId === currentUser.id || f.teacherName === currentUser.nama
-  );
+  const myFeedbacks = useMemo(() => {
+    if (!currentUser) return [];
+    return (state.feedbacks || [])
+      .filter((f) => f.teacherId === currentUser.id || (f.teacherName === currentUser.nama && !f.teacherId))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [state.feedbacks, currentUser]);
+
+  const statusCounts = useMemo(() => {
+    return {
+      ALL: myFeedbacks.length,
+      Baru: myFeedbacks.filter((f) => f.status === 'Baru').length,
+      Ditinjau: myFeedbacks.filter((f) => f.status === 'Ditinjau').length,
+      Ditindaklanjuti: myFeedbacks.filter((f) => f.status === 'Ditindaklanjuti').length,
+    };
+  }, [myFeedbacks]);
+
+  const filteredFeedbacks = useMemo(() => {
+    if (statusFilter === 'ALL') return myFeedbacks;
+    return myFeedbacks.filter((f) => f.status === statusFilter);
+  }, [myFeedbacks, statusFilter]);
+
+  if (!currentUser) return null;
+
+  const handleTabSwitch = (nextTab: 'form' | 'riwayat') => {
+    setActiveTab(nextTab);
+    setCurrentView(nextTab === 'riwayat' ? 'feedback-riwayat' : 'feedback');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!judul.trim() || !pesan.trim()) {
-      showToast('Form Belum Lengkap', 'Silakan isi judul dan pesan masukan Anda.', 'warning');
+      showToast('Form Belum Lengkap', 'Silakan isi judul dan uraian masukan Anda terlebih dahulu.', 'warning');
       return;
     }
 
     setIsSubmitting(true);
     try {
+      const sourceUser = liveUser || currentUser;
       const newFeedback: TeacherFeedback = {
-        id: `fb-${Date.now()}`,
-        teacherId: currentUser.id,
-        teacherName: currentUser.nama,
-        teacherNip: currentUser.nip,
-        mataPelajaran: Array.isArray(currentUser.mataPelajaran)
-          ? currentUser.mataPelajaran
-          : typeof currentUser.mataPelajaran === 'string' && currentUser.mataPelajaran
-          ? [currentUser.mataPelajaran]
+        id: `fb-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        teacherId: sourceUser.id,
+        teacherName: sourceUser.nama,
+        teacherNip: sourceUser.nip,
+        userRole: resolvedSenderRole,
+        mataPelajaran: Array.isArray(sourceUser.mataPelajaran)
+          ? sourceUser.mataPelajaran
+          : typeof sourceUser.mataPelajaran === 'string' && sourceUser.mataPelajaran
+          ? [sourceUser.mataPelajaran]
           : [],
         judul: judul.trim(),
         kategori,
@@ -102,15 +159,16 @@ export const TeacherFeedbackView: React.FC = () => {
         createdAt: new Date().toISOString(),
       };
 
-      removeDraft('feedback_draft');
-      setJudul('');
-      setPesan('');
-      setRating(5);
-      setIsSubmitting(false);
-
-      saveFeedback(newFeedback);
+      const ok = await saveFeedback(newFeedback);
+      if (ok) {
+        removeDraft('feedback_draft');
+        setJudul('');
+        setPesan('');
+        setRating(5);
+      }
     } catch (err: any) {
-      showToast('Gagal Mengirim', err.message || 'Terjadi kesalahan saat mengirim feedback.', 'error');
+      showToast('Gagal Mengirim', err?.message || 'Terjadi kesalahan saat mengirim masukan ke Administrator.', 'error');
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -120,57 +178,136 @@ export const TeacherFeedbackView: React.FC = () => {
   const charCount = pesan.length;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-900 via-slate-900 to-indigo-950 p-6 sm:p-8 text-white shadow-xl border border-indigo-800/50">
-        <div className="absolute -right-10 -bottom-10 w-72 h-72 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
-        <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/30 mb-3">
-            <HeartHandshake className="w-3.5 h-3.5 text-indigo-300" />
-            <span>{t('Kanal Aspirasi Guru & Tenaga Pendidik SMAN 3 Tumijajar', 'Kanal Aspirasi Guru & Tenaga Pendidik SMAN 3 Tumijajar')}</span>
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-900 via-slate-900 to-cyan-950 p-6 sm:p-8 text-white shadow-xl border border-indigo-800/50">
+        <div className="absolute -right-10 -bottom-10 w-72 h-72 rounded-full bg-cyan-500/20 blur-3xl pointer-events-none" />
+        <div className="relative z-10 space-y-5">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 mb-3">
+              <HeartHandshake className="w-3.5 h-3.5 text-cyan-300" />
+              <span>Portal Masukan &amp; Saran Pendidik {state?.schoolInfo?.namaSekolah || 'SMAN 3 Tumijajar'}</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight">
+              {t('feedback.title', 'Portal Masukan, Saran & Laporan Kendala')}
+            </h2>
+            <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {t(
+                'feedback.subtitle',
+                'Sampaikan saran pengembangan fitur, kebutuhan layanan akademik, maupun kendala penggunaan sistem. Setiap masukan langsung terkirim otomatis ke dasbor & notifikasi Administrator untuk ditindaklanjuti.'
+              )}
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight">
-            {t('feedback.title', 'Umpan Balik & Saran Pengembangan Sistem')}
-          </h2>
-          <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
-            {t('feedback.subtitle', 'Suara dan pengalaman Anda saat menggunakan sistem ini sangat berharga. Anda dapat menuliskan saran, kebutuhan fitur baru, perbaikan koreksi AI Vision, format raport, hingga catatan tak terhingga yang langsung termonitor di dasbor Administrator.')}
-          </p>
+
+          {/* 3-Step Automatic Workflow Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
+              <div className="w-7 h-7 rounded-xl bg-cyan-500 text-slate-950 font-black flex items-center justify-center shrink-0 text-xs">
+                1
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-white">Tulis Masukan</div>
+                <div className="text-[11px] text-slate-300 truncate">Pilih kategori &amp; uraikan detailnya</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
+              <div className="w-7 h-7 rounded-xl bg-indigo-400 text-slate-950 font-black flex items-center justify-center shrink-0">
+                <BellRing className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-white">Terkirim Otomatis ke Admin</div>
+                <div className="text-[11px] text-slate-300 truncate">Masuk ke Pusat Aspirasi &amp; Lonceng Admin</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
+              <div className="w-7 h-7 rounded-xl bg-emerald-400 text-slate-950 font-black flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-white">Pantau Tindak Lanjut</div>
+                <div className="text-[11px] text-slate-300 truncate">Notifikasi &amp; catatan respon langsung</div>
+              </div>
+            </div>
+          </div>
         </div>
+      </div>
+
+      {/* Mobile / Compact Quick Switch Tabs */}
+      <div className="flex lg:hidden items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => handleTabSwitch('form')}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === 'form'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <MessageSquarePlus className="w-4 h-4" />
+          <span>Formulir Masukan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleTabSwitch('riwayat')}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === 'riwayat'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          <span>Riwayat ({myFeedbacks.length})</span>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Feedback Form (Left Column) */}
-        <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-5">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-              <MessageSquarePlus className="w-5 h-5" />
+        <div
+          className={`lg:col-span-7 bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-5 ${
+            activeTab === 'riwayat' ? 'hidden lg:block' : 'block'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-cyan-50 text-cyan-700 border border-cyan-200/70">
+                <MessageSquarePlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
+                  {t('Formulir Masukan & Saran Pendidik', 'Formulir Masukan & Saran Pendidik')}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {t('Terkirim otomatis ke akun Administrator untuk ditindaklanjuti', 'Terkirim otomatis ke akun Administrator untuk ditindaklanjuti')}
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
-                {t('Formulir Masukan & Saran Guru', 'Formulir Masukan & Saran Guru')}
-              </h3>
-              <p className="text-xs text-slate-500">
-                {t('Pesan akan langsung masuk ke Administrator secara real-time', 'Pesan akan langsung masuk ke Administrator secara real-time')}
-              </p>
-            </div>
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <ArrowRight className="w-3 h-3" />
+              <span>Jalur Langsung Admin</span>
+            </span>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             {/* User Details Preview */}
             <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
                   <User className="w-4 h-4" />
                 </div>
-                <div>
-                  <div className="font-bold text-slate-900">{currentUser.nama}</div>
-                  <div className="text-[11px] text-slate-500">
-                    NIP: {currentUser.nip || '-'} • {t('assessment.teacher', 'Pengampu')}: {formatMataPelajaran(currentUser.mataPelajaran)}
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">{liveUser?.nama || currentUser.nama}</div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    NIP: {liveUser?.nip || currentUser.nip || '-'} • {resolvedSenderRole}
                   </div>
+                  {(liveUser?.mataPelajaran || currentUser.mataPelajaran) && (
+                    <div className="text-[10.5px] text-indigo-700 font-semibold truncate">
+                      Pengampu: {formatMataPelajaran(liveUser?.mataPelajaran || currentUser.mataPelajaran)}
+                    </div>
+                  )}
                 </div>
               </div>
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 self-start sm:self-auto">
-                {t('Pengirim Terverifikasi', 'Pengirim Terverifikasi')}
+              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 self-start sm:self-auto shrink-0">
+                Pengirim Terverifikasi
               </span>
             </div>
 
@@ -179,7 +316,7 @@ export const TeacherFeedbackView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1.5">
                 {t('Bagaimana Pengalaman Anda Menggunakan Sistem Ini?', 'Bagaimana Pengalaman Anda Menggunakan Sistem Ini?')}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
@@ -187,6 +324,7 @@ export const TeacherFeedbackView: React.FC = () => {
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(null)}
+                    aria-label={`Beri rating ${star} bintang`}
                     className="p-1 text-slate-300 hover:scale-110 transition-transform cursor-pointer"
                   >
                     <Star
@@ -198,7 +336,7 @@ export const TeacherFeedbackView: React.FC = () => {
                     />
                   </button>
                 ))}
-                <span className="text-xs font-bold text-slate-600 ml-2">
+                <span className="text-xs font-bold text-slate-600 ml-1">
                   {rating === 5 && t('Sangat Membantu & Puas', 'Sangat Membantu & Puas')}
                   {rating === 4 && t('Baik & Membantu', 'Baik & Membantu')}
                   {rating === 3 && t('Cukup Baik', 'Cukup Baik')}
@@ -219,10 +357,10 @@ export const TeacherFeedbackView: React.FC = () => {
                     key={cat}
                     type="button"
                     onClick={() => setKategori(cat)}
-                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer border ${
                       kategori === cat
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     {t(cat, cat)}
@@ -234,14 +372,14 @@ export const TeacherFeedbackView: React.FC = () => {
             {/* Subject/Title */}
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                Judul / Inti Saran <span className="text-rose-500">*</span>
+                Judul / Inti Masukan &amp; Saran <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 required
                 value={judul}
                 onChange={(e) => setJudul(e.target.value)}
-                placeholder="Contoh: Usulan Penambahan Fitur Ekspor Raport Per Siswa / Evaluasi Koreksi Rumus Fisika"
+                placeholder="Contoh: Usulan Sinkronisasi Jadwal / Laporan Kendala Input Nilai Kelas"
                 className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
               />
             </div>
@@ -250,7 +388,7 @@ export const TeacherFeedbackView: React.FC = () => {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block font-bold text-slate-700">
-                  Uraian Lengkap Masukan & Saran (Paragraf Tak Terbatas) <span className="text-rose-500">*</span>
+                  Uraian Lengkap Masukan &amp; Saran <span className="text-rose-500">*</span>
                 </label>
                 <div className="flex items-center gap-2 text-[10px] text-slate-400 font-medium">
                   <span>{paragraphCount} Paragraf</span>
@@ -262,14 +400,14 @@ export const TeacherFeedbackView: React.FC = () => {
               </div>
               <textarea
                 required
-                rows={8}
+                rows={7}
                 value={pesan}
                 onChange={(e) => setPesan(e.target.value)}
-                placeholder="Tuliskan pengalaman, kendala teknis, ide pengembangan, atau saran sedetail mungkin. Anda bebas membuat banyak paragraf untuk menjelaskan secara lengkap..."
+                placeholder="Tuliskan saran, usulan fitur, atau detail kendala yang Anda alami (menu apa, kelas/mapel mana, dan harapan perbaikan). Administrator akan langsung menerima notifikasi dari masukan ini..."
                 className="w-full p-3 bg-white border border-slate-300 rounded-2xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden leading-relaxed shadow-2xs"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                <em>Tip: Gunakan tombol Enter untuk membuat paragraf baru. Tidak ada batasan panjang teks.</em>
+                <em>Tip: Draf tersimpan otomatis selama Anda mengetik dan langsung masuk ke Administrator saat dikirim.</em>
               </p>
             </div>
 
@@ -278,49 +416,91 @@ export const TeacherFeedbackView: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 disabled:opacity-50 text-white font-bold rounded-2xl shadow-md shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 text-white font-bold rounded-2xl shadow-md shadow-indigo-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <Send className="w-4 h-4" />
-                <span>Kirimkan Umpan Balik ke Administrator</span>
+                <span>{isSubmitting ? 'Mengirim ke Administrator...' : 'Kirim Masukan & Saran ke Administrator'}</span>
               </button>
             </div>
           </form>
         </div>
 
         {/* History of Sent Feedbacks (Right Column) */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-4">
+        <div
+          ref={historySectionRef}
+          className={`lg:col-span-5 space-y-4 ${activeTab === 'form' ? 'hidden lg:block' : 'block'}`}
+        >
+          <div
+            className={`bg-white rounded-3xl p-5 border shadow-xs space-y-4 transition-all ${
+              initialTab === 'riwayat' ? 'border-cyan-400 ring-2 ring-cyan-100' : 'border-slate-200'
+            }`}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-indigo-600" />
+                <Clock className="w-4 h-4 text-cyan-600" />
                 <h3 className="font-extrabold text-slate-900 text-sm">
-                  Riwayat Masukan Saya ({myFeedbacks.length})
+                  Riwayat &amp; Tindak Lanjut ({myFeedbacks.length})
                 </h3>
               </div>
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Status Respon</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Status Admin</span>
             </div>
 
-            {myFeedbacks.length === 0 ? (
+            {/* Status Filter Chips */}
+            {myFeedbacks.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: 'ALL', label: `Semua (${statusCounts.ALL})` },
+                    { key: 'Baru', label: `Terkirim (${statusCounts.Baru})` },
+                    { key: 'Ditinjau', label: `Ditinjau (${statusCounts.Ditinjau})` },
+                    { key: 'Ditindaklanjuti', label: `Ditindaklanjuti (${statusCounts.Ditindaklanjuti})` },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setStatusFilter(item.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer border ${
+                      statusFilter === item.key
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {filteredFeedbacks.length === 0 ? (
               <div className="py-12 text-center text-slate-400 space-y-2">
                 <Lightbulb className="w-8 h-8 mx-auto text-slate-300" />
-                <p className="font-semibold text-slate-600 text-xs">Belum Ada Masukan Terkirim</p>
+                <p className="font-semibold text-slate-600 text-xs">
+                  {myFeedbacks.length === 0 ? 'Belum Ada Masukan Terkirim' : 'Tidak Ada Masukan pada Filter Ini'}
+                </p>
                 <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                  Tuliskan saran atau kendala Anda di formulir sebelah kiri untuk membantu peningkatan aplikasi.
+                  {myFeedbacks.length === 0
+                    ? 'Tuliskan saran atau kendala Anda di formulir untuk diteruskan otomatis ke Administrator.'
+                    : 'Pilih filter "Semua" untuk melihat seluruh riwayat masukan yang telah Anda kirim.'}
                 </p>
               </div>
             ) : (
-              <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
-                {myFeedbacks.map((fb) => (
+              <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+                {filteredFeedbacks.map((fb) => (
                   <div
                     key={fb.id}
-                    className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs hover:border-indigo-200 transition-colors"
+                    className={`p-4 rounded-2xl border space-y-2.5 text-xs transition-colors ${
+                      fb.status === 'Ditindaklanjuti' || fb.adminNote
+                        ? 'bg-emerald-50/40 border-emerald-200 hover:border-emerald-300'
+                        : 'bg-slate-50 border-slate-200 hover:border-indigo-200'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      <div className="min-w-0">
+                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 inline-block">
                           {fb.kategori}
                         </span>
-                        <h4 className="font-bold text-slate-900 mt-1.5 text-xs">{fb.judul}</h4>
+                        <h4 className="font-bold text-slate-900 mt-1.5 text-xs break-words">{fb.judul}</h4>
                       </div>
                       <span
                         className={`px-2.5 py-1 rounded-full font-bold text-[10px] shrink-0 ${
@@ -342,12 +522,24 @@ export const TeacherFeedbackView: React.FC = () => {
                     </p>
 
                     {fb.adminNote && (
-                      <div className="p-2.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-[11px] text-indigo-950 space-y-0.5">
-                        <div className="font-bold flex items-center gap-1 text-indigo-800 text-[10px] uppercase">
-                          <CheckCircle2 className="w-3 h-3 text-indigo-600" />
-                          <span>Tanggapan Administrator:</span>
+                      <div className="p-2.5 bg-indigo-50/90 rounded-xl border border-indigo-200 text-[11px] text-indigo-950 space-y-1">
+                        <div className="font-bold flex items-center justify-between gap-2 text-indigo-800 text-[10px] uppercase">
+                          <span className="flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-indigo-600" />
+                            <span>Tanggapan {fb.respondedBy || 'Administrator'}</span>
+                          </span>
+                          {fb.updatedAt && (
+                            <span className="text-[9.5px] font-semibold text-indigo-600 normal-case">
+                              {new Date(fb.updatedAt).toLocaleDateString('id-ID', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          )}
                         </div>
-                        <p>{fb.adminNote}</p>
+                        <p className="whitespace-pre-line leading-relaxed">{fb.adminNote}</p>
                       </div>
                     )}
 

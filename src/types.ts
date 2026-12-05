@@ -263,6 +263,8 @@ export interface TeacherFeedback {
   adminNote?: string;
   isBestTestimonial?: boolean;
   userRole?: string;
+  updatedAt?: string;
+  respondedBy?: string;
 }
 
 export type NotificationCategory =

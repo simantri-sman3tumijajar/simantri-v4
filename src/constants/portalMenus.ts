@@ -34,6 +34,7 @@ import {
   Radio,
   DoorOpen,
   Smartphone,
+  MessageSquarePlus,
 } from 'lucide-react';
 
 import { SchoolInfo, isExamSupervisorModeActive } from '../types';
@@ -422,6 +423,14 @@ export const GTK_MENUS: PortalMenuCategory[] = [
         icon: Award,
         targetView: 'supervisi-dashboard',
         module: 'supervisi',
+      },
+      {
+        id: 'gtk-masukan-saran',
+        label: 'Portal Masukan & Saran',
+        desc: 'Kirim saran, usulan fitur & kendala langsung ke Administrator',
+        icon: MessageSquarePlus,
+        targetView: 'feedback',
+        module: 'masukan-saran',
       },
     ],
   },

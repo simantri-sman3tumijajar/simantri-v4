@@ -1184,10 +1184,23 @@ export const DashboardOverview: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setCurrentView(currentUser.role === 'guru' ? 'feedback' : 'feedback-center')}
+            onClick={() => {
+              const canManageFeedbackCenter = Boolean(currentUser.role === 'admin' || currentUser.isAdmin || currentUser.role === 'kepala_sekolah');
+              if (canManageFeedbackCenter) {
+                setSelectedModule('manajemen-data');
+                setCurrentView('feedback-center');
+              } else {
+                setSelectedModule('masukan-saran');
+                setCurrentView('feedback');
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/20 cursor-pointer transition-all self-start sm:self-auto"
           >
-            <span>{currentUser.role === 'guru' ? 'Kirim Umpan Balik Guru' : 'Buka Pusat Umpan Balik'}</span>
+            <span>
+              {currentUser.role === 'admin' || currentUser.isAdmin || currentUser.role === 'kepala_sekolah'
+                ? 'Buka Pusat Umpan Balik'
+                : 'Portal Masukan & Saran'}
+            </span>
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

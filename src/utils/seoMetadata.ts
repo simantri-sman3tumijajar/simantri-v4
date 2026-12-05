@@ -126,6 +126,17 @@ const ROUTE_METADATA_RULES: RouteMetadataRule[] = [
       'Pusat pengelolaan master data siswa, guru & GTK, kelas, mata pelajaran, kalender pendidikan, tugas harian, pengumuman kilat, dan arsip digital SMAN 3 Tumijajar.',
   },
   {
+    match: (p) =>
+      p.startsWith('/umpan-balik') ||
+      p.startsWith('/masukan-saran') ||
+      p === '/portal-masukan-saran' ||
+      p === '/gtk/umpan-balik' ||
+      p === '/gtk/masukan-saran',
+    title: 'Portal Masukan & Saran Pendidik — SiMantri SMAN 3 Tumijajar',
+    description:
+      'Kanal resmi guru dan tenaga kependidikan untuk menyampaikan saran pengembangan, usulan fitur, dan laporan kendala sistem langsung ke Administrator sekolah.',
+  },
+  {
     match: (p) => p.startsWith('/login'),
     title: 'Portal Masuk GTK & Administrator — SiMantri SMAN 3 Tumijajar',
     description:

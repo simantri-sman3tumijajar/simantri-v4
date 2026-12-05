@@ -84,11 +84,12 @@ export const NotificationBellDropdown: React.FC = () => {
   const userNotifications = useMemo(() => {
     return allNotifications.filter((n) => {
       if (n.recipientId === currentUser.id) return true;
-      if (currentUser.role === 'admin' && (n.recipientId === 'ROLE_ADMIN' || n.recipientRole === 'admin')) return true;
-      if (currentUser.role === 'operator' && (n.recipientId === 'ROLE_OPERATOR' || n.recipientRole === 'operator')) return true;
+      if ((currentUser.role === 'admin' || currentUser.isAdmin) && (n.recipientId === 'ROLE_ADMIN' || n.recipientRole === 'admin')) return true;
+      if ((currentUser.role === 'operator' || currentUser.isOperator) && (n.recipientId === 'ROLE_OPERATOR' || n.recipientRole === 'operator')) return true;
       if (
         (currentUser.role === 'guru' || currentUser.isGuruMapel) &&
-        (n.recipientId === 'ALL_TEACHERS' || n.recipientRole === 'guru')
+        (n.recipientId === 'ALL_TEACHERS' || n.recipientRole === 'guru') &&
+        (!n.recipientId || n.recipientId === 'ALL_TEACHERS' || n.recipientId === currentUser.id)
       ) {
         return true;
       }

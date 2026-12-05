@@ -42,6 +42,7 @@ import {
   X,
   ShieldAlert,
   DoorOpen,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AdminDeveloperHub } from './AdminDeveloperHub';
@@ -92,6 +93,22 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
     currentUser?.role === 'operator' ||
     currentUser?.isAdmin ||
     currentUser?.isOperator
+  );
+  const isStrictAdmin = Boolean(
+    currentUser?.role === 'admin' ||
+    currentUser?.isAdmin ||
+    liveCurrentUser?.role === 'admin' ||
+    liveCurrentUser?.isAdmin ||
+    liveCurrentUser?.roles?.includes('admin')
+  );
+  const myFeedbacks = React.useMemo(() => {
+    const uid = liveCurrentUser?.id || currentUser?.id;
+    if (!uid) return [];
+    return (state?.feedbacks || []).filter((f) => f.teacherId === uid);
+  }, [state?.feedbacks, liveCurrentUser?.id, currentUser?.id]);
+  const myFeedbackRespondedCount = React.useMemo(
+    () => myFeedbacks.filter((f) => f.status !== 'Baru' || Boolean(f.adminNote?.trim())).length,
+    [myFeedbacks]
   );
   const isProctorRole = isUserProctor(liveCurrentUser);
   // Reactive State: Menu Pengawas Ujian CBT hanya tampil & dapat diakses saat Mode Ujian = AKTIF (true)
@@ -234,6 +251,8 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
         ? canAccessKesiswaanPath(liveCurrentUser || currentUser)
           ? 'Modul Kesiswaan & Absensi Terpadu'
           : 'Modul Absensi Terpadu & Jurnal Mengajar'
+        : loadingTarget === 'masukan-saran'
+        ? 'Portal Masukan & Saran Pendidik'
         : loadingTarget === 'tugas'
         ? 'Tugas Harian Siswa'
         : 'Absensi Siswa';
@@ -464,7 +483,9 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
 
             // Grid sizing: mobile 2-3 cols, tablet 3-4 cols, desktop 4-6 cols
             const gridClass = isKepsek
-              ? 'grid-cols-1 max-w-xl mx-auto'
+              ? isStrictAdmin
+                ? 'grid-cols-1 max-w-xl mx-auto'
+                : 'grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto'
               : isPureGuruBK
               ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 max-w-7xl mx-auto'
               : (hasBKAccess && isSpecialRole) || (isSpecialRole && isKoordinatorLitnum)
@@ -645,6 +666,42 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                       </div>
                     </div>
                   </button>
+
+                  {/* BK Card 6: Portal Masukan & Saran (Khusus Non-Admin) */}
+                  {!isStrictAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentView('feedback');
+                        handleModuleSelection('masukan-saran');
+                      }}
+                      className="text-left p-3.5 sm:p-4 rounded-2xl bg-white hover:bg-cyan-50/40 border-2 border-slate-200/90 hover:border-cyan-500 shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between cursor-pointer group active:scale-[0.98] relative overflow-hidden h-full min-h-[170px]"
+                    >
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500" />
+                      <div>
+                        <div className="flex items-center justify-between mb-2.5 gap-1.5">
+                          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-cyan-50 border border-cyan-200/80 text-cyan-700 flex items-center justify-center shrink-0 group-hover:bg-cyan-600 group-hover:text-white transition-all shadow-xs">
+                            <MessageSquarePlus className="w-5 h-5" />
+                          </div>
+                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-cyan-100/80 text-cyan-900 border border-cyan-300 shrink-0 whitespace-nowrap">
+                            {myFeedbackRespondedCount > 0 ? `${myFeedbackRespondedCount} Respon` : 'Ke Admin'}
+                          </span>
+                        </div>
+                        <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-cyan-800 transition-colors tracking-tight leading-tight">
+                          Portal Masukan &amp; Saran
+                        </h4>
+                        <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-snug mt-1 line-clamp-2">
+                          Sampaikan saran pengembangan, usulan fitur &amp; kendala langsung ke Administrator untuk ditindaklanjuti.
+                        </p>
+                      </div>
+                      <div className="pt-2 mt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-cyan-700 group-hover:text-cyan-800">
+                        <span>Kirim Aspirasi</span>
+                        <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-50 text-cyan-700 flex items-center justify-center group-hover:bg-cyan-600 group-hover:text-white transition-all">
+                          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        </div>
+                      </div>
+                    </button>
+                  )}
                 </div>
               );
             }
@@ -709,6 +766,49 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 <div className="pt-2.5 mt-2.5 border-t border-amber-200/80 flex items-center justify-between text-xs font-bold text-amber-900 group-hover:text-amber-950 gap-2">
                   <span className="break-words leading-tight flex-1">Buka Portal Supervisi</span>
                   <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {/* Box 0B: Portal Masukan & Saran (Tampil untuk Kepala Sekolah & Non-Admin) */}
+            {isKepsek && !isStrictAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('feedback');
+                  handleModuleSelection('masukan-saran');
+                }}
+                className="text-left rounded-2xl bg-gradient-to-br from-cyan-500/10 via-white to-sky-50/50 border-2 border-cyan-300 hover:border-cyan-500 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between cursor-pointer group active:scale-[0.98] relative overflow-hidden h-full p-4 sm:p-5 min-h-[190px]"
+              >
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-600" />
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-sky-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-all shadow-md font-black">
+                      <MessageSquarePlus className="w-5 h-5 sm:w-6 sm:h-6" />
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-cyan-100 text-cyan-950 border border-cyan-300 shadow-2xs">
+                        Aspirasi &amp; Saran
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        {myFeedbackRespondedCount > 0 ? `${myFeedbackRespondedCount} Ditanggapi` : 'Terhubung Admin'}
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <h4 className="font-black text-slate-900 group-hover:text-cyan-800 transition-colors tracking-tight break-words leading-tight text-sm sm:text-base">
+                      Portal Masukan &amp; Saran
+                    </h4>
+                    <p className="text-slate-600 font-medium leading-relaxed mt-1 break-words whitespace-normal text-[11px] sm:text-xs line-clamp-3">
+                      Kirimkan masukan strategis, permintaan pengembangan sistem, maupun laporan kendala secara langsung agar otomatis ditindaklanjuti Administrator.
+                    </p>
+                  </div>
+                </div>
+                <div className="pt-2.5 mt-2.5 border-t border-cyan-200/80 flex items-center justify-between text-xs font-bold text-cyan-900 group-hover:text-cyan-950 gap-2">
+                  <span className="break-words leading-tight flex-1">Buka Portal Masukan &amp; Saran</span>
+                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-cyan-500 text-white flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
@@ -1343,6 +1443,52 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </button>
               );
             })()}
+
+            {/* Box 8: Portal Masukan & Saran (Tampil untuk semua akun guru & non-admin, terkecuali Administrator) */}
+            {!isKepsek && !isStrictAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('feedback');
+                  handleModuleSelection('masukan-saran');
+                }}
+                className="text-left p-3.5 sm:p-4 rounded-2xl bg-white hover:bg-cyan-50/40 border-2 border-slate-200/90 hover:border-cyan-500 shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between cursor-pointer group active:scale-[0.98] relative overflow-hidden h-full min-h-[170px]"
+              >
+                {/* Top Accent Gradient Pill */}
+                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500" />
+
+                <div>
+                  <div className="flex items-start justify-between gap-1.5 mb-2">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-cyan-50 border border-cyan-200/80 text-cyan-700 flex items-center justify-center shrink-0 group-hover:bg-cyan-600 group-hover:text-white transition-all shadow-xs">
+                      <MessageSquarePlus className="w-5 h-5" />
+                    </div>
+                    <span className="px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-cyan-100 text-cyan-900 border border-cyan-300 text-center break-words leading-tight shadow-2xs">
+                      {myFeedbackRespondedCount > 0
+                        ? `${myFeedbackRespondedCount} Ditanggapi`
+                        : myFeedbacks.length > 0
+                        ? `${myFeedbacks.length} Terkirim`
+                        : 'Ke Admin'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-cyan-800 transition-colors tracking-tight break-words leading-tight">
+                      Portal Masukan &amp; Saran
+                    </h4>
+                    <p className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed mt-1 break-words whitespace-normal line-clamp-2">
+                      Sampaikan saran pengembangan, laporan kendala, &amp; pantau tindak lanjut otomatis dari Administrator.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-cyan-700 group-hover:text-cyan-800 gap-1.5">
+                  <span className="break-words leading-tight flex-1">Kirim Masukan</span>
+                  <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-50 text-cyan-700 flex items-center justify-center group-hover:bg-cyan-600 group-hover:text-white transition-all shrink-0 shadow-2xs">
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </div>
+              </button>
+            )}
                   </div>
                 </div>
 

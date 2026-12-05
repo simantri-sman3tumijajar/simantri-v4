@@ -1136,7 +1136,12 @@ function mergeFullState(current: any, incoming: any) {
     jurnalMengajar: mergeArrayById(currentDb.jurnalMengajar, incoming.jurnalMengajar),
     absensiMapelDetails: mergeArrayById(currentDb.absensiMapelDetails, incoming.absensiMapelDetails),
     gradeRecapSheets: mergeArrayById(currentDb.gradeRecapSheets, incoming.gradeRecapSheets),
-    feedbacks: Array.isArray(incoming.feedbacks) ? incoming.feedbacks : (currentDb.feedbacks || []),
+    feedbacks: mergeArrayById(currentDb.feedbacks, incoming.feedbacks).sort(
+      (a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime()
+    ),
+    notifications: mergeArrayById(currentDb.notifications, incoming.notifications)
+      .sort((a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime())
+      .slice(0, 200),
     archives: Array.isArray(incoming.archives) ? incoming.archives : (currentDb.archives || []),
     deletedIds: cleanedDeletedIds,
     lastUpdated: new Date().toISOString(),
@@ -2558,6 +2563,9 @@ app.delete('/api/feedbacks', (req: Request, res: Response) => {
   syncQueue = syncQueue.catch(() => {}).then(async () => {
     try {
       const db = loadDB();
+      const deletedIds = Array.isArray(db.deletedIds) ? db.deletedIds : [];
+      const feedbackIds = (db.feedbacks || []).map((f: any) => f?.id).filter(Boolean);
+      db.deletedIds = Array.from(new Set([...deletedIds, ...feedbackIds])).slice(-1000);
       db.feedbacks = [];
       saveDB(db);
       res.json({ success: true, message: 'Seluruh data umpan balik guru berhasil direset ke semula.', version: db.version });
@@ -2572,6 +2580,10 @@ app.delete('/api/feedbacks/:id', (req: Request, res: Response) => {
     try {
       const db = loadDB();
       const { id } = req.params;
+      const deletedIds = Array.isArray(db.deletedIds) ? db.deletedIds : [];
+      if (id) {
+        db.deletedIds = Array.from(new Set([...deletedIds, id])).slice(-1000);
+      }
       db.feedbacks = (db.feedbacks || []).filter((f: any) => f.id !== id);
       saveDB(db);
       res.json({ success: true, message: 'Data umpan balik berhasil dihapus.', deletedId: id, version: db.version });

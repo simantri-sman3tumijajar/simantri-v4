@@ -50,6 +50,7 @@ import {
   LockOpen,
   DoorOpen,
   Smartphone,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive, canUserAccessSupervisorPortal } from '../types';
@@ -114,6 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'cat-1': true,
     'cat-2': true,
     'cat-3': true,
+    'cat-feedback': true,
   });
 
   // Re-expand all categories when module changes
@@ -124,6 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       'cat-1': true,
       'cat-2': true,
       'cat-3': true,
+      'cat-feedback': true,
     });
   }, [selectedModule]);
 
@@ -139,11 +142,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : currentView;
 
   const liveCurrentUser = currentUser ? state?.teachers?.find((t) => t.id === currentUser.id) || currentUser : null;
-  const isAdmin = liveCurrentUser?.role === 'admin' || Boolean(liveCurrentUser?.isAdmin);
+  const isAdmin = Boolean(liveCurrentUser?.role === 'admin' || liveCurrentUser?.isAdmin || liveCurrentUser?.roles?.includes('admin'));
   const isOperator = liveCurrentUser?.role === 'operator' || Boolean(liveCurrentUser?.isOperator);
   const isKepalaSekolah = liveCurrentUser?.role === 'kepala_sekolah' || Boolean(liveCurrentUser?.isKepalaSekolah);
   const attendanceCaps = getUserAttendanceCapabilities(liveCurrentUser, state?.classes || [], state?.subjects || []);
   const isGuruBK = attendanceCaps.isGuruBK;
+
+  const myFeedbackStats = React.useMemo(() => {
+    const uid = liveCurrentUser?.id || currentUser?.id;
+    if (!uid) return { total: 0, responded: 0 };
+    const mine = (state?.feedbacks || []).filter((f) => f.teacherId === uid);
+    const responded = mine.filter((f) => f.status !== 'Baru' || Boolean(f.adminNote?.trim())).length;
+    return { total: mine.length, responded };
+  }, [state?.feedbacks, liveCurrentUser?.id, currentUser?.id]);
 
   const toggleCategory = (catKey: string) => {
     setExpandedCategories((prev) => ({
@@ -227,7 +238,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Generate Module-Specific Menu Configurations
   const getModuleConfig = () => {
-    switch (selectedModule) {
+    const baseConfig = (() => {
+      switch (selectedModule) {
       case 'supervisi': {
         const pendingBA = state.beritaAcaraList?.filter((b) => !b.verifiedByKepsek && b.verifiedStatus !== 'Verified').length || 0;
         const totalAssessments = state.assessments?.length || 0;
@@ -1092,6 +1104,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
         };
       }
 
+      case 'masukan-saran':
+        return {
+          title: 'Portal Masukan & Saran',
+          subtitle: 'Aspirasi Pendidik ke Administrator',
+          badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+          categories: [
+            {
+              key: 'cat-1',
+              title: 'Portal Masukan & Saran',
+              icon: MessageSquarePlus,
+              items: [
+                {
+                  id: 'feedback',
+                  label: 'Formulir Masukan & Saran',
+                  desc: 'Kirim saran fitur atau laporan kendala ke Administrator',
+                  icon: MessageSquarePlus,
+                  badge: 'Kirim',
+                },
+                {
+                  id: 'feedback-riwayat',
+                  label: 'Riwayat & Tindak Lanjut',
+                  desc: 'Pantau status dan respon langsung Administrator',
+                  icon: CheckCircle2,
+                  badge:
+                    myFeedbackStats.responded > 0
+                      ? `${myFeedbackStats.responded} Respon`
+                      : myFeedbackStats.total > 0
+                      ? `${myFeedbackStats.total}`
+                      : undefined,
+                },
+              ],
+            },
+          ] as SidebarCategory[],
+        };
+
       default:
         // Default Fallback
         return {
@@ -1114,7 +1161,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
           ] as SidebarCategory[],
         };
+      }
+    })();
+
+    if (!isAdmin && selectedModule !== 'masukan-saran') {
+      return {
+        ...baseConfig,
+        categories: [
+          ...baseConfig.categories,
+          {
+            key: 'cat-feedback',
+            title: 'Layanan Aspirasi Pendidik',
+            icon: MessageSquarePlus,
+            items: [
+              {
+                id: 'feedback',
+                moduleOverride: 'masukan-saran' as AppModuleType,
+                label: 'Portal Masukan & Saran',
+                desc: 'Kirim saran & kendala langsung ke Administrator',
+                icon: MessageSquarePlus,
+                badge:
+                  myFeedbackStats.responded > 0
+                    ? `${myFeedbackStats.responded} Respon`
+                    : myFeedbackStats.total > 0
+                    ? `${myFeedbackStats.total}`
+                    : 'Kirim',
+              },
+            ],
+          },
+        ],
+      };
     }
+
+    return baseConfig;
   };
 
   const moduleConfig = currentUser ? getModuleConfig() : null;

@@ -281,6 +281,9 @@ export function getActivityDescription(
       return 'Supervisi Manajerial & Peninjauan Mutu Pembelajaran (Kepsek)';
 
     case 'feedback':
+    case 'feedback-riwayat':
+      return 'Mengirim & Memantau Masukan di Portal Masukan & Saran';
+
     case 'feedback-center':
       return 'Meninjau Pusat Aspirasi & Masukan Dewan Guru';
 
@@ -296,6 +299,9 @@ export function getActivityDescription(
 
   // 2. Jika berada di Beranda / Dashboard atau halaman umum, sesuaikan dengan modul aktif
   const effectiveMod = module || teacher?.activeModule || 'sumatif';
+  if (effectiveMod === 'masukan-saran') {
+    return 'Mengakses Portal Masukan & Saran Pendidik';
+  }
   if (effectiveMod === 'kesiswaan') {
     return 'Memantau Rekapitulasi Presensi & Kedisiplinan Siswa';
   }

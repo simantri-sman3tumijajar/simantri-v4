@@ -572,11 +572,12 @@ export const Header: React.FC<HeaderProps> = ({
                           </button>
                         )}
 
-                        {/* Umpan Balik & Aspirasi (Dipindahkan dari Tombol di Header) */}
-                        {currentUser.role === 'admin' ? (
+                        {/* Umpan Balik & Aspirasi (Admin ke Pusat Aspirasi, Non-Admin ke Portal Masukan & Saran) */}
+                        {(currentUser.role === 'admin' || currentUser.isAdmin) ? (
                           <button
                             onClick={() => {
                               setShowProfileMenu(false);
+                              setSelectedModule('manajemen-data');
                               setCurrentView('feedback-center');
                             }}
                             className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-slate-700 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
@@ -595,12 +596,13 @@ export const Header: React.FC<HeaderProps> = ({
                           <button
                             onClick={() => {
                               setShowProfileMenu(false);
+                              setSelectedModule('masukan-saran');
                               setCurrentView('feedback');
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 rounded-lg hover:bg-cyan-50 hover:text-cyan-900 transition-colors cursor-pointer"
                           >
-                            <MessageSquarePlus className="w-4 h-4 text-indigo-600" />
-                            <span>{t('header.feedback', 'Kirim Umpan Balik & Saran')}</span>
+                            <MessageSquarePlus className="w-4 h-4 text-cyan-600" />
+                            <span>{t('header.feedback', 'Portal Masukan & Saran')}</span>
                           </button>
                         )}
 

@@ -436,6 +436,7 @@ const MainAppLayout: React.FC = () => {
       'ai-studio-hub',
       'announcements',
     ];
+    const feedbackViews = ['feedback', 'feedback-riwayat'];
 
     // Keep Exam sub-tab state synchronized whenever currentView points to a specific exam tab
     const examTabByView: Record<string, 'token' | 'credentials' | 'assignments' | 'schedules' | 'cards'> = {
@@ -463,9 +464,11 @@ const MainAppLayout: React.FC = () => {
         setSelectedModule('bk-hebat');
       } else if (currentView === 'litnum-management' && selectedModule !== 'litnum') {
         setSelectedModule('litnum');
+      } else if (feedbackViews.includes(currentView) && selectedModule !== 'masukan-saran') {
+        setSelectedModule('masukan-saran');
       } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
         setSelectedModule('kesiswaan');
-      } else if (selectedModule !== 'supervisi' && selectedModule !== 'rekap-nilai' && selectedModule !== 'sumatif' && selectedModule !== 'manajemen-data' && selectedModule !== 'bk-hebat' && selectedModule !== 'manajemen-ujian' && selectedModule !== 'litnum' && selectedModule !== 'kesiswaan') {
+      } else if (selectedModule !== 'supervisi' && selectedModule !== 'rekap-nilai' && selectedModule !== 'sumatif' && selectedModule !== 'manajemen-data' && selectedModule !== 'bk-hebat' && selectedModule !== 'manajemen-ujian' && selectedModule !== 'litnum' && selectedModule !== 'kesiswaan' && selectedModule !== 'masukan-saran') {
         setSelectedModule('supervisi');
       }
       const allowedForKepsek = [
@@ -482,6 +485,8 @@ const MainAppLayout: React.FC = () => {
         'supervisi-kepsek',
         'dashboard',
         'teachers',
+        'feedback',
+        'feedback-riwayat',
         'feedback-center',
         'archives',
         'academic-calendar',
@@ -536,8 +541,14 @@ const MainAppLayout: React.FC = () => {
         setCurrentView('kesiswaan');
       }
     } else if (liveUser.role === 'admin' || liveUser.role === 'operator' || liveUser.isAdmin || liveUser.isOperator) {
-      // Automatically sync selectedModule whenever visiting views belonging to a specific module
-      if (manageViews.includes(currentView) && selectedModule !== 'manajemen-data' && selectedModule !== 'kesiswaan' && selectedModule !== 'bk-hebat' && selectedModule !== 'litnum') {
+      const isStrictAdmin = Boolean(liveUser.role === 'admin' || liveUser.isAdmin || liveUser.roles?.includes('admin'));
+      if (isStrictAdmin && (feedbackViews.includes(currentView) || selectedModule === 'masukan-saran')) {
+        // Akun Administrator tidak menggunakan menu input masukan guru; diarahkan ke Pusat Aspirasi Admin
+        setSelectedModule('manajemen-data');
+        setCurrentView('feedback-center');
+      } else if (!isStrictAdmin && feedbackViews.includes(currentView) && selectedModule !== 'masukan-saran') {
+        setSelectedModule('masukan-saran');
+      } else if (manageViews.includes(currentView) && selectedModule !== 'manajemen-data' && selectedModule !== 'kesiswaan' && selectedModule !== 'bk-hebat' && selectedModule !== 'litnum') {
         setSelectedModule('manajemen-data');
       } else if (rekapNilaiViews.includes(currentView) && selectedModule !== 'rekap-nilai') {
         setSelectedModule('rekap-nilai');
@@ -599,6 +610,8 @@ const MainAppLayout: React.FC = () => {
         setSelectedModule('litnum');
       } else if (currentView === 'tugas' && selectedModule !== 'tugas') {
         setSelectedModule('tugas');
+      } else if (feedbackViews.includes(currentView) && selectedModule !== 'masukan-saran') {
+        setSelectedModule('masukan-saran');
       } else if ((currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && selectedModule !== 'bk-hebat') {
         setSelectedModule('bk-hebat');
       } else if (isAnyAttendanceView && selectedModule !== 'kesiswaan') {
@@ -714,7 +727,8 @@ const MainAppLayout: React.FC = () => {
               (mod === 'litnum' && currentView === 'litnum-management') ||
               (mod === 'tugas' && currentView === 'tugas') ||
               (mod === 'kesiswaan' && (currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || currentView === 'absensi-mapel' || currentView.startsWith('absensi-mapel-') || currentView === 'jurnal-mengajar')) ||
-              (mod === 'supervisi' && currentView.startsWith('supervisi-'));
+              (mod === 'supervisi' && currentView.startsWith('supervisi-')) ||
+              (mod === 'masukan-saran' && (currentView === 'feedback' || currentView === 'feedback-riwayat'));
 
             let nextView = currentView;
             if (!viewBelongsToModule) {
@@ -739,6 +753,8 @@ const MainAppLayout: React.FC = () => {
                 nextView = getCanonicalAttendanceView(liveUser);
               } else if (mod === 'supervisi') {
                 nextView = 'supervisi-dashboard';
+              } else if (mod === 'masukan-saran') {
+                nextView = 'feedback';
               }
               setCurrentView(nextView);
             }
@@ -836,7 +852,7 @@ const MainAppLayout: React.FC = () => {
                 >
                   <Suspense fallback={<RouteChunkFallback />}>
                   {(currentView.startsWith('supervisi-') || (selectedModule === 'supervisi' && currentView === 'dashboard')) && (currentUser.role === 'kepala_sekolah' || currentUser.isKepalaSekolah || currentUser.role === 'admin') && <KepalaSekolahSupervisionView />}
-                  {currentView === 'dashboard' && selectedModule !== 'supervisi' && (
+                  {currentView === 'dashboard' && selectedModule !== 'supervisi' && selectedModule !== 'masukan-saran' && (
                     selectedModule === 'rekap-nilai' ? (
                       <RekapNilaiDashboardView />
                     ) : selectedModule === 'manajemen-ujian' ? (
@@ -890,7 +906,9 @@ const MainAppLayout: React.FC = () => {
                   {currentView === 'students' && <MasterStudentsView />}
                   {currentView === 'teachers' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <MasterTeachersView />}
                   {currentView === 'classes-subjects' && (currentUser.role === 'admin' || currentUser.role === 'operator') && <MasterClassSubjectView />}
-                  {currentView === 'feedback' && <TeacherFeedbackView />}
+                  {(currentView === 'feedback' || currentView === 'feedback-riwayat' || (selectedModule === 'masukan-saran' && currentView !== 'feedback-center')) && !(currentUser.role === 'admin' || currentUser.isAdmin) && (
+                    <TeacherFeedbackView initialTab={currentView === 'feedback-riwayat' ? 'riwayat' : 'form'} />
+                  )}
                   {currentView === 'feedback-center' && (currentUser.role === 'admin' || currentUser.role === 'kepala_sekolah') && <AdminFeedbackManagementView />}
                   {currentView === 'announcements' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminAnnouncementManagementView />}
                   {currentView === 'ai-studio-hub' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminDeveloperHub />}

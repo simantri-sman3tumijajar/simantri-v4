@@ -15,6 +15,7 @@ export const VIEW_TO_PATH_MAP: Record<string, string> = {
   'teachers': '/master-data/guru',
   'classes-subjects': '/master-data/kelas-mapel',
   'feedback': '/umpan-balik',
+  'feedback-riwayat': '/umpan-balik/riwayat',
   'feedback-center': '/pusat-umpan-balik',
   'berita-acara': '/berita-acara',
   'academic-calendar': '/kalender-akademik',
@@ -165,6 +166,8 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/admin/kesiswaan': 'kesiswaan',
   '/operator/kesiswaan': 'kesiswaan',
   '/gtk/tugas': 'tugas',
+  '/gtk/umpan-balik': 'feedback',
+  '/gtk/masukan-saran': 'feedback',
 
   '/manajemen-ujian/proctor': 'proctor-monitor',
   '/proctor': 'proctor-monitor',
@@ -224,6 +227,10 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/master-data/guru': 'teachers',
   '/master-data/kelas-mapel': 'classes-subjects',
   '/umpan-balik': 'feedback',
+  '/umpan-balik/riwayat': 'feedback-riwayat',
+  '/masukan-saran': 'feedback',
+  '/masukan-saran/riwayat': 'feedback-riwayat',
+  '/portal-masukan-saran': 'feedback',
   '/pusat-umpan-balik': 'feedback-center',
   '/berita-acara': 'berita-acara',
   '/kalender-akademik': 'academic-calendar',
@@ -300,7 +307,7 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/rekap-nilai/cetak': 'rekap-nilai-cetak',
 };
 
-export type AppModuleType = 'portal' | 'sumatif' | 'rekap-nilai' | 'supervisi' | 'tugas' | 'manajemen-data' | 'bk-hebat' | 'manajemen-ujian' | 'litnum' | 'kesiswaan' | 'pengawas';
+export type AppModuleType = 'portal' | 'sumatif' | 'rekap-nilai' | 'supervisi' | 'tugas' | 'manajemen-data' | 'bk-hebat' | 'manajemen-ujian' | 'litnum' | 'kesiswaan' | 'pengawas' | 'masukan-saran';
 
 export interface AttendancePathRoleInput {
   role?: string;
@@ -479,6 +486,18 @@ export function getModuleFromPathname(pathname: string): AppModuleType {
   }
 
   if (
+    clean === '/umpan-balik' ||
+    clean.startsWith('/umpan-balik/') ||
+    clean === '/masukan-saran' ||
+    clean.startsWith('/masukan-saran/') ||
+    clean === '/portal-masukan-saran' ||
+    clean === '/gtk/umpan-balik' ||
+    clean === '/gtk/masukan-saran'
+  ) {
+    return 'masukan-saran';
+  }
+
+  if (
     clean === '/sumatif' ||
     clean.startsWith('/sumatif/') ||
     PATH_TO_VIEW_MAP[clean]
@@ -489,7 +508,7 @@ export function getModuleFromPathname(pathname: string): AppModuleType {
   // Fallback to storage or default to portal
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem('smantri_selected_module');
-    if (saved === 'supervisi' || saved === 'sumatif' || saved === 'rekap-nilai' || saved === 'tugas' || saved === 'portal' || saved === 'manajemen-data' || saved === 'bk-hebat' || saved === 'manajemen-ujian' || saved === 'litnum' || saved === 'kesiswaan' || saved === 'pengawas') {
+    if (saved === 'supervisi' || saved === 'sumatif' || saved === 'rekap-nilai' || saved === 'tugas' || saved === 'portal' || saved === 'manajemen-data' || saved === 'bk-hebat' || saved === 'manajemen-ujian' || saved === 'litnum' || saved === 'kesiswaan' || saved === 'pengawas' || saved === 'masukan-saran') {
       return saved as AppModuleType;
     }
   }
@@ -599,6 +618,10 @@ export function getPathnameFromModule(
     if (currentView === 'rekap-nilai-cp') return '/rekap-nilai/capaian-kompetensi';
     if (currentView === 'rekap-nilai-cetak') return '/rekap-nilai/cetak';
     return '/rekap-nilai';
+  }
+  if (module === 'masukan-saran') {
+    if (currentView === 'feedback-riwayat') return '/umpan-balik/riwayat';
+    return '/umpan-balik';
   }
   return VIEW_TO_PATH_MAP[currentView] || '/dashboard';
 }

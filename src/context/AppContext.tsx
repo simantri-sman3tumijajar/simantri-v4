@@ -552,7 +552,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return modFromPath;
       }
       const saved = safeGetItem('smantri_selected_module');
-      if (saved && ['supervisi', 'sumatif', 'rekap-nilai', 'tugas', 'portal', 'manajemen-data', 'bk-hebat', 'manajemen-ujian', 'litnum', 'kesiswaan'].includes(saved)) {
+      if (saved && ['supervisi', 'sumatif', 'rekap-nilai', 'tugas', 'portal', 'manajemen-data', 'bk-hebat', 'manajemen-ujian', 'litnum', 'kesiswaan', 'pengawas', 'masukan-saran'].includes(saved)) {
         return saved as AppModuleType;
       }
     }
@@ -3975,29 +3975,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cur) return false;
     const currentFeedbacks = cur.feedbacks || [];
     let updated = [...currentFeedbacks];
-    const idx = updated.findIndex((f) => f.id === feedback.id);
+    const resolvedId = feedback.id || `fb-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const normalizedFeedback: TeacherFeedback = {
+      ...feedback,
+      id: resolvedId,
+      createdAt: feedback.createdAt || new Date().toISOString(),
+      status: feedback.status || 'Baru',
+    };
+    const idx = updated.findIndex((f) => f.id === resolvedId);
     if (idx >= 0) {
-      updated[idx] = feedback;
+      updated[idx] = normalizedFeedback;
     } else {
-      feedback.id = feedback.id || `fb-${Date.now()}`;
-      feedback.createdAt = feedback.createdAt || new Date().toISOString();
-      updated.unshift(feedback);
+      updated.unshift(normalizedFeedback);
     }
+    const senderDisplay = normalizedFeedback.userRole || 'Guru / GTK';
     const feedbackNotif: AppNotification = {
-      id: `notif-fb-${feedback.id || Date.now()}-${Date.now()}`,
+      id: `notif-fb-${resolvedId}-${Date.now()}`,
       recipientId: 'ROLE_ADMIN',
       recipientRole: 'admin',
       category: 'feedback_baru',
-      title: 'Masukan / Feedback Baru Masuk',
-      message: `${feedback.teacherName} (${feedback.userRole || 'Guru'}) mengirimkan ${feedback.kategori}: "${feedback.judul}" (${feedback.rating || 5} Bintang).`,
+      title: 'Masukan & Saran Baru dari Pendidik',
+      message: `${normalizedFeedback.teacherName} (${senderDisplay}) mengirimkan ${normalizedFeedback.kategori}: "${normalizedFeedback.judul}"${normalizedFeedback.rating ? ` (${normalizedFeedback.rating}★)` : ''}.`,
       targetModule: 'manajemen-data',
       targetView: 'feedback-center',
-      targetId: feedback.id,
+      targetId: resolvedId,
       read: false,
       createdAt: new Date().toISOString(),
-      priority: 'normal',
-      senderName: feedback.teacherName,
-      senderRole: feedback.userRole || 'Guru',
+      priority: normalizedFeedback.kategori === 'Kritik / Laporan Kendala' ? 'high' : 'normal',
+      senderName: normalizedFeedback.teacherName,
+      senderRole: senderDisplay,
     };
     const currentNotifs = cur.notifications || [];
     const updatedNotifs = [feedbackNotif, ...currentNotifs].slice(0, 150);
@@ -4006,8 +4012,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     stateRef.current = newState;
     setState(newState);
     persistLocalState(newState);
-    showToast('Umpan Balik Terkirim!', 'Terima kasih, saran & masukan Anda telah terkirim dan langsung termonitor oleh Administrator.', 'success');
-    syncStateToServer(newState);
+    showToast('Masukan & Saran Terkirim!', 'Terima kasih, aspirasi Anda otomatis diteruskan ke Administrator untuk ditindaklanjuti.', 'success');
+    syncStateToServer(newState, true);
     return true;
   };
 
@@ -4019,22 +4025,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cur = stateRef.current;
     if (!cur) return false;
     const currentFeedbacks = cur.feedbacks || [];
+    const targetFeedback = currentFeedbacks.find((f) => f.id === id);
+    const nowIso = new Date().toISOString();
+    const activeAdminName = currentUser?.nama || 'Administrator Sekolah';
+
     const updated = currentFeedbacks.map((f) => {
       if (f.id === id) {
         return {
           ...f,
           status,
+          updatedAt: nowIso,
+          respondedBy: activeAdminName,
           ...(adminNote !== undefined ? { adminNote } : {}),
         };
       }
       return f;
     });
-    const newState = { ...cur, version: (cur.version || 1) + 1, feedbacks: updated };
+
+    let updatedNotifs = cur.notifications || [];
+    if (targetFeedback && targetFeedback.teacherId && status !== 'Baru') {
+      const cleanNote = (adminNote !== undefined ? adminNote : targetFeedback.adminNote || '').trim();
+      const responseNotif: AppNotification = {
+        id: `notif-fb-res-${id}-${Date.now()}`,
+        recipientId: targetFeedback.teacherId,
+        recipientRole: 'guru',
+        category: 'feedback_baru',
+        title: `Tindak Lanjut Masukan: ${status}`,
+        message: cleanNote
+          ? `Masukan "${targetFeedback.judul}" telah berstatus ${status}. Tanggapan Administrator: "${cleanNote}".`
+          : `Masukan "${targetFeedback.judul}" telah diperbarui statusnya menjadi "${status}" oleh ${activeAdminName}.`,
+        targetModule: 'masukan-saran',
+        targetView: 'feedback-riwayat',
+        targetId: id,
+        read: false,
+        createdAt: nowIso,
+        priority: status === 'Ditindaklanjuti' ? 'high' : 'normal',
+        senderName: activeAdminName,
+        senderRole: 'Administrator',
+      };
+      updatedNotifs = [responseNotif, ...updatedNotifs].slice(0, 150);
+    }
+
+    const newState = { ...cur, version: (cur.version || 1) + 1, feedbacks: updated, notifications: updatedNotifs };
     stateRef.current = newState;
     setState(newState);
     persistLocalState(newState);
-    showToast('Status Diperbarui', `Status feedback berhasil diubah menjadi "${status}".`, 'success');
-    syncStateToServer(newState);
+    showToast('Status Diperbarui', `Status masukan berhasil diubah menjadi "${status}" dan notifikasi otomatis dikirim ke pengirim.`, 'success');
+    syncStateToServer(newState, true);
     return true;
   };
 

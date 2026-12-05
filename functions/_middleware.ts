@@ -141,6 +141,19 @@ const ROUTE_RULES: Array<{ test: (p: string) => boolean; meta: RouteMeta }> = [
     },
   },
   {
+    test: (p) =>
+      p.startsWith('/umpan-balik') ||
+      p.startsWith('/masukan-saran') ||
+      p === '/portal-masukan-saran' ||
+      p === '/gtk/umpan-balik' ||
+      p === '/gtk/masukan-saran',
+    meta: {
+      title: 'Portal Masukan & Saran Pendidik — SiMantri SMAN 3 Tumijajar',
+      description:
+        'Kanal resmi guru dan tenaga kependidikan untuk menyampaikan saran pengembangan, usulan fitur, dan laporan kendala sistem langsung ke Administrator sekolah.',
+    },
+  },
+  {
     test: (p) => p.startsWith('/login'),
     meta: {
       title: 'Portal Masuk GTK & Administrator — SiMantri SMAN 3 Tumijajar',
