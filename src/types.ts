@@ -296,6 +296,7 @@ export interface Student {
   id: string;
   noUrut: number;
   nisn: string;
+  nis?: string;
   nama: string;
   jenisKelamin: 'L' | 'P';
   kelas: string;
@@ -1176,8 +1177,8 @@ export interface LitNumScheduleConfig {
 // KESISWAAN - PRESENSI SISWA (DATA CONTRACT & INTERFACES)
 // ==============================================================================
 
-// Status Presensi: 'H' (Hadir), 'S' (Sakit), 'I' (Izin), 'A' (Alpha), 'T' (Terlambat)
-export type AttendanceStatusCode = 'H' | 'S' | 'I' | 'A' | 'T';
+// Status Presensi: 'H' (Hadir), 'S' (Sakit), 'I' (Izin), 'A' (Alpha), 'T' (Terlambat), 'D' (Dispensasi / Tugas Sekolah)
+export type AttendanceStatusCode = 'H' | 'S' | 'I' | 'A' | 'T' | 'D';
 
 export const ATTENDANCE_STATUS: Record<
   AttendanceStatusCode,
@@ -1217,6 +1218,13 @@ export const ATTENDANCE_STATUS: Record<
     color: 'orange',
     border: 'border-orange-300',
     activeClass: 'bg-orange-500 text-white shadow-orange-500/30 ring-2 ring-orange-400',
+  },
+  D: {
+    label: 'Dispensasi',
+    badge: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+    color: 'cyan',
+    border: 'border-cyan-300',
+    activeClass: 'bg-cyan-600 text-white shadow-cyan-600/30 ring-2 ring-cyan-500',
   },
 };
 
@@ -1327,6 +1335,36 @@ export interface TPConfig {
   officialCode?: string; // e.g. "TP.1111", "TP.1112"
 }
 
+export type AttendanceSyncSourceMode = 'auto' | 'jurnal_mapel' | 'daily_class';
+
+export interface AttendanceSyncConfig {
+  autoSyncEnabled?: boolean; // Default true: sinkron otomatis dari Portal Absensi
+  sourceMode?: AttendanceSyncSourceMode; // 'auto' (Jurnal Mapel -> fallback Harian) | 'jurnal_mapel' | 'daily_class'
+  dispensasiWeight?: number; // Default 1 (100% hadir)
+  terlambatWeight?: number; // Default 1 (100% hadir)
+  sakitWeight?: number; // Default 0 (opsional 0.5 / 1)
+  izinWeight?: number; // Default 0 (opsional 0.5 / 1)
+  isTotalAbsenManual?: boolean; // True jika guru melakukan override manual terhadap Total Pertemuan (W9)
+  totalSessionsFromPortal?: number;
+  resolvedSourceUsed?: 'jurnal_mapel' | 'daily_class' | 'none';
+  lastSyncedAt?: string;
+}
+
+export interface StudentAttendanceBreakdown {
+  hadir: number;
+  dispensasi: number;
+  terlambat: number;
+  sakit: number;
+  izin: number;
+  alpha: number;
+  recordedSessions: number;
+  totalSessions: number;
+  weightedPresence: number;
+  hasPortalHistory: boolean;
+  sourceUsed: 'jurnal_mapel' | 'daily_class' | 'none';
+  matchedBy?: 'student_id' | 'nisn' | 'nis' | 'nama' | 'none';
+}
+
 export interface StudentGradeRecord {
   studentId: string;
   studentName: string;
@@ -1335,14 +1373,19 @@ export interface StudentGradeRecord {
   tpAchievements?: Record<string, 'T' | 'R' | null>; // e-Rapor TP achievement checkbox: 'T' (Optimal), 'R' (Perlu Peningkatan), or null
   ptsScore: number | null; // ASTS / PTS
   pasScore: number | null; // ASAS / PAS
+  absenCount?: number | null; // Jumlah kehadiran siswa (Kolom O Sheet 1)
+  nilaiDeal?: number | null; // Penyesuaian final guru (Kolom S Sheet 1)
+  ekskulScores?: Record<string, string>; // Nilai/predikat ekstrakurikuler siswa untuk Leger
   manualCompetencyDesc?: string; // Optional manual override of competency description
   syncSources?: Record<string, string>; // e.g. { 'TP-1': 'Asesmen Harian Bab 1' }
-  manualFlags?: Record<string, boolean>; // e.g. { 'TP-1': true } if manually edited
+  manualFlags?: Record<string, boolean>; // e.g. { 'TP-1': true, 'ABSEN': true } if manually edited
+  attendanceBreakdown?: StudentAttendanceBreakdown; // Rincian H/S/I/A/T/D dari Portal Absensi
   // Optional e-Rapor specific row UUIDs & codes
   anggotaRombelId?: string; // UUID from column B (NILRPT)
   pembelajaranId?: string; // UUID from column C (NILRPT)
   tingkatKode?: string; // e.g. "16" from column D (NILRPT)
   nisn?: string;
+  nis?: string;
 }
 
 export interface ERaporMetadata {
@@ -1362,13 +1405,19 @@ export interface SubjectGradeRecapSheet {
   mataPelajaran: string;
   guruName: string;
   guruNip?: string;
-  kktp: number; // e.g. 75
+  kktp: number; // default 78
   materiText?: string; // e.g. "HAM, DEMOKRASI & TALENTA"
   capaianPembelajaranText?: string; // General CP description text
-  weightTPPercent: number; // default 50
-  weightSemesterPercent: number; // default 50
+  weightTPPercent: number; // default 50 (NRH)
+  weightSemesterPercent: number; // default 30 (NRS)
+  weightAbsenPercent?: number; // default 20 (Nilai Absen)
   weightPTSPercent?: number; // default 50
   weightPASPercent?: number; // default 50
+  totalAbsenPertemuan?: number; // Panel W9 (auto-synced from Portal Absensi or manual)
+  attendanceSyncConfig?: AttendanceSyncConfig;
+  useKatrol?: boolean; // Aktifkan konversi MAX/MIN -> KKM/Nilai Harapan (default true)
+  katrolKkm?: number; // Panel U14 (default 78)
+  katrolNilaiHarapan?: number; // Panel U15 (default 90)
   tpConfigs: TPConfig[]; // TP-1 to TP-N descriptions (unlimited)
   activeTPCount?: number; // >= 1 (default 6, unlimited)
   tanggalCetak?: string; // e.g. "Desember 2026"
@@ -1388,9 +1437,10 @@ export interface SubjectGradeRecapSheet {
 
 export interface HistoricalLegerStudentRow {
   studentId?: string; // Terhubung ke ID siswa sistem jika cocok
-  matchedBy?: 'nisn' | 'nama' | 'unmatched';
+  matchedBy?: 'nisn' | 'nis' | 'nama' | 'unmatched';
   noUrut?: number;
   nisn?: string;
+  nis?: string;
   nama: string;
   jenisKelamin?: 'L' | 'P';
   kelasSekarang?: string;
@@ -1399,6 +1449,9 @@ export interface HistoricalLegerStudentRow {
   totalScore?: number;
   averageScore?: number;
   rank?: number;
+  sakit?: number;
+  izin?: number;
+  alpha?: number;
   catatan?: string;
 }
 
@@ -1406,6 +1459,7 @@ export interface HistoricalLegerImportRecord {
   id: string;
   title: string;
   sourceFileName: string;
+  sheetName?: string;
   importedAt: string;
   importedBy: string;
   tahunAjaranAsal: string; // e.g. '2024/2025'
@@ -1415,6 +1469,7 @@ export interface HistoricalLegerImportRecord {
   totalStudentsImported: number;
   totalMatchedStudents: number;
   subjectsDetected: string[];
+  subjectKktps?: Record<string, number>;
   records: HistoricalLegerStudentRow[];
 }
 

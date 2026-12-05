@@ -544,14 +544,16 @@ export async function parseRaporPendidikanExcel(file: File): Promise<ParsedRapor
             if (!existingMatch.tautanReferensi && tautan) existingMatch.tautanReferensi = tautan;
             if (existingMatch.skor === undefined && recScore !== null) existingMatch.skor = recScore;
             if (!existingMatch.capaian && recCapaian) existingMatch.capaian = recCapaian;
-            const existingStepNorms = new Set(existingMatch.inspirasiBenahi.map((s) => normRecTxt(s)));
+            const mergedSteps = [...(existingMatch.inspirasiBenahi || [])];
+            const existingStepNorms = new Set(mergedSteps.map((s) => normRecTxt(s)));
             for (const st of steps) {
               const ns = normRecTxt(st);
               if (ns && !existingStepNorms.has(ns)) {
                 existingStepNorms.add(ns);
-                existingMatch.inspirasiBenahi.push(st);
+                mergedSteps.push(st);
               }
             }
+            existingMatch.inspirasiBenahi = mergedSteps;
           } else {
             recommendationsList.push({
               id: `rec-${recommendationsList.length + 1}`,

@@ -1251,9 +1251,11 @@ export const LitNumManagementView: React.FC = () => {
                         </span>
                       </div>
                       <h4 className="font-black text-sm text-slate-900 leading-snug">{rec.judulSederhana}</h4>
-                      <p className="text-[11.5px] text-slate-600 leading-relaxed line-clamp-2">
-                        {rec.ringkasanMasalahSederhana}
-                      </p>
+                      {rec.ringkasanMasalahSederhana && (
+                        <p className="text-[11.5px] text-slate-600 leading-relaxed line-clamp-2">
+                          {rec.ringkasanMasalahSederhana}
+                        </p>
+                      )}
                       {rec.langkahPraktis[0] && (
                         <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-950 font-medium flex items-start gap-1.5">
                           <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
@@ -2252,7 +2254,9 @@ export const LitNumManagementView: React.FC = () => {
                         </div>
 
                         <h5 className="font-black text-xs sm:text-sm text-slate-900 leading-snug">{rec.judulSederhana}</h5>
-                        <p className="text-[11.5px] text-slate-600 leading-relaxed">{rec.ringkasanMasalahSederhana}</p>
+                        {rec.ringkasanMasalahSederhana && (
+                          <p className="text-[11.5px] text-slate-600 leading-relaxed">{rec.ringkasanMasalahSederhana}</p>
+                        )}
 
                         {rec.konteksSekolahTerkini && (
                           <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-950">
@@ -2260,19 +2264,23 @@ export const LitNumManagementView: React.FC = () => {
                           </div>
                         )}
 
-                        <ul className="space-y-1 text-[11px] text-slate-700">
-                          {rec.langkahPraktis.map((step, sIdx) => (
-                            <li key={sIdx} className="flex items-start gap-1.5 bg-white p-2 rounded-xl border border-slate-200/80">
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                              <span className="leading-snug">{step}</span>
-                            </li>
-                          ))}
-                        </ul>
+                        {rec.langkahPraktis.length > 0 && (
+                          <ul className="space-y-1 text-[11px] text-slate-700">
+                            {rec.langkahPraktis.map((step, sIdx) => (
+                              <li key={sIdx} className="flex items-start gap-1.5 bg-white p-2 rounded-xl border border-slate-200/80">
+                                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <span className="leading-snug">{step}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
 
                       <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500 font-medium">
                         <span>Pelaksana: <strong className="text-slate-700">{rec.targetPihak}</strong></span>
-                        <span className="text-emerald-700 font-bold">{rec.dampakEstimasi}</span>
+                        {rec.dampakEstimasi && (
+                          <span className="text-emerald-700 font-bold">{rec.dampakEstimasi}</span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -2743,7 +2751,7 @@ export const LitNumManagementView: React.FC = () => {
                           {parsedRaporDoc.indicators.length} Indikator Terbaca
                         </span>
                         <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-white/10 text-emerald-100 border border-white/20">
-                          {parsedRaporDoc.rekomendasi?.length || 0} Rekomendasi
+                          {smartRecommendations.totalCount} Rekomendasi Terstruktur
                         </span>
                       </div>
 
@@ -2923,7 +2931,7 @@ export const LitNumManagementView: React.FC = () => {
                         }`}
                       >
                         <Sparkles className="w-4 h-4 text-amber-500" />
-                        <span>Rekomendasi PBD ({parsedRaporDoc.rekomendasi?.length || 0})</span>
+                        <span>Rekomendasi PBD ({smartRecommendations.totalCount})</span>
                       </button>
 
                       <button
@@ -3115,9 +3123,11 @@ export const LitNumManagementView: React.FC = () => {
                               <span className="text-[11px] font-black uppercase text-indigo-700 tracking-wider block">
                                 Indikator Resmi: {rec.indikatorAsli}
                               </span>
-                              <p className="text-xs font-bold text-slate-800 leading-relaxed">
-                                {rec.ringkasanMasalahSederhana}
-                              </p>
+                              {rec.ringkasanMasalahSederhana && (
+                                <p className="text-xs font-bold text-slate-800 leading-relaxed">
+                                  {rec.ringkasanMasalahSederhana}
+                                </p>
+                              )}
                               {rec.konteksSekolahTerkini && (
                                 <p className="text-[11.5px] font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 inline-block">
                                   {rec.konteksSekolahTerkini}
@@ -3126,19 +3136,21 @@ export const LitNumManagementView: React.FC = () => {
                             </div>
 
                             {/* Langkah Praktis Sekolah */}
-                            <div className="space-y-1.5 pt-1">
-                              <span className="text-[11px] font-black uppercase text-emerald-700 tracking-wider block">
-                                Langkah Tindak Lanjut Sederhana untuk Sekolah:
-                              </span>
-                              <ul className="space-y-1.5 text-xs text-slate-700 font-medium">
-                                {rec.langkahPraktis.map((step, sIdx) => (
-                                  <li key={sIdx} className="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200/90">
-                                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                    <span className="leading-relaxed">{step}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
+                            {rec.langkahPraktis.length > 0 && (
+                              <div className="space-y-1.5 pt-1">
+                                <span className="text-[11px] font-black uppercase text-emerald-700 tracking-wider block">
+                                  Langkah Tindak Lanjut Sederhana untuk Sekolah:
+                                </span>
+                                <ul className="space-y-1.5 text-xs text-slate-700 font-medium">
+                                  {rec.langkahPraktis.map((step, sIdx) => (
+                                    <li key={sIdx} className="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200/90">
+                                      <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                      <span className="leading-relaxed">{step}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
 
                             {/* Akar Masalah Asli + Pelaksana + Dampak + ARKAS/PMM */}
                             <div className="pt-2 border-t border-slate-200 flex flex-col gap-1.5 text-xs">
@@ -3150,7 +3162,9 @@ export const LitNumManagementView: React.FC = () => {
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 font-semibold">
                                   <span>Pelaksana: <strong className="text-slate-800">{rec.targetPihak}</strong></span>
-                                  <span className="text-emerald-700 font-bold">{rec.dampakEstimasi}</span>
+                                  {rec.dampakEstimasi && (
+                                    <span className="text-emerald-700 font-bold">{rec.dampakEstimasi}</span>
+                                  )}
                                   {rec.programArkas && (
                                     <span>Usulan ARKAS: <strong>{rec.programArkas}</strong></span>
                                   )}

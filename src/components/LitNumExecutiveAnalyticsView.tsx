@@ -1036,20 +1036,24 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                     </span>
                   </div>
                   <h4 className="font-black text-xs sm:text-sm text-slate-900 leading-snug">{rec.judulSederhana}</h4>
-                  <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                  {rec.ringkasanMasalahSederhana && (
+                    <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                  )}
                   {rec.konteksSekolahTerkini && (
                     <p className="text-[10.5px] font-semibold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
                       {rec.konteksSekolahTerkini}
                     </p>
                   )}
-                  <ul className="space-y-1 text-[11px] text-slate-700">
-                    {rec.langkahPraktis.slice(0, 2).map((step, sIdx) => (
-                      <li key={sIdx} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                        <span className="leading-snug">{step}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {rec.langkahPraktis.length > 0 && (
+                    <ul className="space-y-1 text-[11px] text-slate-700">
+                      {rec.langkahPraktis.slice(0, 2).map((step, sIdx) => (
+                        <li key={sIdx} className="flex items-start gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                          <span className="leading-snug">{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-500 font-semibold">
                   Pelaksana: <strong className="text-slate-700">{rec.targetPihak}</strong>

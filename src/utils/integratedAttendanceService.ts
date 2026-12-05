@@ -170,6 +170,7 @@ const STATUS_LABELS: Record<AttendanceStatusCode, string> = {
   I: 'Izin',
   A: 'Alpha',
   T: 'Terlambat',
+  D: 'Dispensasi',
 };
 
 /**

@@ -8,6 +8,8 @@ import {
   StudentGradeRecord,
   TPConfig,
   SchoolInfo,
+  AttendanceSyncConfig,
+  AttendanceSyncSourceMode,
 } from '../types';
 import {
   Calculator,
@@ -62,10 +64,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import confetti from 'canvas-confetti';
 import { useLanguage } from '../context/LanguageContext';
-import { drawOfficialKop, F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM } from '../utils/pdfExport';
 import { formatAcademicTitles } from '../utils/kktpHelper';
 import { formatMataPelajaran } from '../utils/subjectNormalization';
 import { isClassMatch, cleanCanonicalClass } from '../utils/classHelper';
@@ -75,17 +74,44 @@ import { downloadLegerExcelTemplate } from '../utils/legerTemplateGenerator';
 import {
   generateTab1NilaiRaportPDF,
   generateTab2PengetahuanCompetencyPDF,
-  generateTab3FormatifTPPDF,
+  generateTab3FinalNilaiRaportPDF,
   generateTabERaporValidasiPDF,
   generateTab4LegerKelasPDF,
   generateHistoricalLegerPDF,
 } from '../utils/rekapNilaiPdfHelper';
+import {
+  buildCompetencyDescription,
+  buildDynamicExportFileName,
+  calculateGradeRecapSheetMetrics,
+  CompetencyStyleType,
+  findMatchingGuideRow,
+  findMatchingGuideSubjectKey,
+} from '../utils/gradeRecapCalculator';
+import {
+  applyPortalAttendanceSyncToRecords,
+  computeClassSubjectAttendanceSync,
+  computeLegerAttendanceAbsenceSummary,
+  resolveAttendanceWeights,
+} from '../utils/attendanceSyncEngine';
+import {
+  exportHistoricalLegerExcelJS,
+  exportLegerKelasExcelJS,
+  exportTeacherGradeWorkbookExcelJS,
+} from '../utils/rekapNilaiExcelExport';
 import { PDFPreviewModal } from './PDFPreviewModal';
 import { PermanentLockConfirmModal } from './PermanentLockConfirmModal';
 import { HistoricalLegerImportModal } from './HistoricalLegerImportModal';
 import { HistoricalLegerImportRecord } from '../types';
 
-export type CompetencyStyleType = 'deep_learning' | 'kurikulum_merdeka' | 'narasi_rapor';
+const formatSyncTimestampID = (iso?: string): string => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+export type { CompetencyStyleType };
 
 // Canonical string helper
 const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -270,10 +296,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   const [tab4ViewMode, setTab4ViewMode] = useState<'active_class' | 'historical_leger'>('active_class');
   const [selectedHistoricalId, setSelectedHistoricalId] = useState<string>('');
 
+  // Penyanding Nilai (Guide Leger benchmarking) state
+  const [selectedGuideLegerId, setSelectedGuideLegerId] = useState<string>('');
+  const [showPenyandingTab4, setShowPenyandingTab4] = useState<boolean>(false);
+
+  // Kelas X warning confirmation modal for Export when >3 students score 78/79
+  const [pendingExportAction, setPendingExportAction] = useState<(() => Promise<void> | void) | null>(null);
+
   // Autosave tracking for draft
   const autosaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isAutosaving, setIsAutosaving] = useState(false);
   const [lastAutosavedTime, setLastAutosavedTime] = useState<string>('');
+
+  // Portal Absensi Breakdown Popover & Audit Banner states
+  const [openAbsenPopoverId, setOpenAbsenPopoverId] = useState<string | null>(null);
+  const [showAttendanceAuditDetails, setShowAttendanceAuditDetails] = useState<boolean>(false);
 
   // Sync props when parent updates
   useEffect(() => {
@@ -355,6 +392,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     return `${tahunAjaran}_${semester}_${selectedClass}_${selectedSubject}`.replace(/[^a-zA-Z0-9_]/g, '_');
   }, [tahunAjaran, semester, selectedClass, selectedSubject]);
 
+  useEffect(() => {
+    setOpenAbsenPopoverId(null);
+  }, [sheetId, activeTab]);
+
   // Default TP Configurations (TP 1 to TP 6 base, expandable without limit)
   const defaultTPConfigs: TPConfig[] = useMemo(
     () => Array.from({ length: 6 }, (_, idx) => buildDefaultTPConfig(idx + 1)),
@@ -375,11 +416,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       mataPelajaran: selectedSubject,
       guruName: teacherForSubject.name,
       guruNip: teacherForSubject.nip,
-      kktp: school.kktpDefault || 75,
+      kktp: school.kktpDefault || 78,
       materiText: 'PEMBELAJARAN MENDALAM & PENALARAN KRITIS',
       capaianPembelajaranText: `Peserta didik mampu memahami, menganalisis, dan merefleksikan konsep mendalam pada mata pelajaran ${selectedSubject} secara berkesadaran dan kontekstual.`,
       weightTPPercent: 50,
-      weightSemesterPercent: 50,
+      weightSemesterPercent: 30,
+      weightAbsenPercent: 20,
+      totalAbsenPertemuan: 0,
+      attendanceSyncConfig: {
+        autoSyncEnabled: true,
+        sourceMode: 'auto',
+        dispensasiWeight: 1,
+        terlambatWeight: 1,
+        sakitWeight: 0,
+        izinWeight: 0,
+        isTotalAbsenManual: false,
+      },
+      useKatrol: true,
+      katrolKkm: school.kktpDefault || 78,
+      katrolNilaiHarapan: 90,
       weightPTSPercent: 50,
       weightPASPercent: 50,
       activeTPCount: 6,
@@ -390,10 +445,13 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         studentName: st.nama,
         kelas: st.kelas,
         nisn: st.nisn,
+        nis: st.nis || st.examParticipantNumber || '',
         tpScores: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
         tpAchievements: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
         ptsScore: null,
         pasScore: null,
+        absenCount: 0,
+        nilaiDeal: null,
       })),
       updatedAt: new Date().toISOString(),
     };
@@ -403,7 +461,6 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   useEffect(() => {
     const existing = state.gradeRecapSheets?.find((s) => s.id === sheetId);
     if (existing) {
-      // Merge new students if any student was added to class
       const recMap = new Map(existing.studentRecords.map((r) => [r.studentId, r]));
       const updatedRecords = studentsInClass.map((st) => {
         if (recMap.has(st.id)) {
@@ -413,6 +470,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             studentName: st.nama,
             kelas: st.kelas,
             nisn: st.nisn || rec.nisn,
+            nis: st.nis || st.examParticipantNumber || rec.nis || '',
           };
         }
         return {
@@ -420,10 +478,13 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           studentName: st.nama,
           kelas: st.kelas,
           nisn: st.nisn,
+          nis: st.nis || st.examParticipantNumber || '',
           tpScores: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
           tpAchievements: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
           ptsScore: null,
           pasScore: null,
+          absenCount: 0,
+          nilaiDeal: null,
         };
       });
 
@@ -447,11 +508,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         mataPelajaran: selectedSubject,
         guruName: teacherForSubject.name,
         guruNip: teacherForSubject.nip,
-        kktp: school.kktpDefault || 75,
+        kktp: school.kktpDefault || 78,
         materiText: 'PEMBELAJARAN MENDALAM & PENALARAN KRITIS',
         capaianPembelajaranText: `Peserta didik mampu memahami, menganalisis, dan merefleksikan konsep mendalam pada mata pelajaran ${selectedSubject} secara berkesadaran dan kontekstual.`,
         weightTPPercent: 50,
-        weightSemesterPercent: 50,
+        weightSemesterPercent: 30,
+        weightAbsenPercent: 20,
+        totalAbsenPertemuan: 0,
+        attendanceSyncConfig: {
+          autoSyncEnabled: true,
+          sourceMode: 'auto',
+          dispensasiWeight: 1,
+          terlambatWeight: 1,
+          sakitWeight: 0,
+          izinWeight: 0,
+          isTotalAbsenManual: false,
+        },
+        useKatrol: true,
+        katrolKkm: school.kktpDefault || 78,
+        katrolNilaiHarapan: 90,
         weightPTSPercent: 50,
         weightPASPercent: 50,
         activeTPCount: 6,
@@ -461,9 +536,13 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           studentId: st.id,
           studentName: st.nama,
           kelas: st.kelas,
+          nisn: st.nisn,
+          nis: st.nis || st.examParticipantNumber || '',
           tpScores: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
           ptsScore: null,
           pasScore: null,
+          absenCount: 0,
+          nilaiDeal: null,
         })),
         updatedAt: new Date().toISOString(),
       });
@@ -504,143 +583,178 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   const isSheetFinalLocked = Boolean(sheet.isFinalLocked);
   const isLockedOrFinal = isLocked || isSheetFinalLocked;
 
-  // Helper Formulas & Calculation Functions
-  const calculateStudentAverages = useCallback((record: StudentGradeRecord) => {
-    // 1. NRS TP (Average of filled active TP scores only)
-    const tpValues = activeTPKeys
-      .map((k) => record.tpScores[k])
-      .filter((v): v is number => typeof v === 'number' && !isNaN(v));
+  // Real-time Portal Absensi Sync Computation (Single Source of Truth)
+  const portalAttendanceSync = useMemo(() => {
+    const roster = (sheet.studentRecords || []).map((r) => ({
+      studentId: r.studentId,
+      studentName: r.studentName,
+      nisn: r.nisn,
+      nis: r.nis,
+    }));
+    return computeClassSubjectAttendanceSync({
+      tahunAjaran,
+      semester,
+      kelas: selectedClass,
+      mataPelajaran: selectedSubject,
+      roster,
+      jurnalMengajar: state.jurnalMengajar,
+      absensiMapelDetails: state.absensiMapelDetails,
+      dailyAttendances: state.dailyAttendances,
+      syncConfig: sheet.attendanceSyncConfig,
+      manualTotalPertemuanOverride: sheet.totalAbsenPertemuan,
+    });
+  }, [
+    sheet.studentRecords,
+    sheet.attendanceSyncConfig,
+    sheet.totalAbsenPertemuan,
+    tahunAjaran,
+    semester,
+    selectedClass,
+    selectedSubject,
+    state.jurnalMengajar,
+    state.absensiMapelDetails,
+    state.dailyAttendances,
+  ]);
 
-    const nrsTP = tpValues.length > 0 ? tpValues.reduce((a, b) => a + b, 0) / tpValues.length : null;
+  const isAutoAbsenEnabled = sheet.attendanceSyncConfig?.autoSyncEnabled !== false;
+  const isTotalAbsenManual = Boolean(sheet.attendanceSyncConfig?.isTotalAbsenManual);
+  const hasAnyManualAbsenOverride = useMemo(
+    () => isTotalAbsenManual || (sheet.studentRecords || []).some((r) => Boolean(r.manualFlags?.['ABSEN'])),
+    [isTotalAbsenManual, sheet.studentRecords]
+  );
 
-    // 2. NRS Semester (Average of filled PTS & PAS)
-    let nrsSemester: number | null = null;
-    const pts = record.ptsScore;
-    const pas = record.pasScore;
-    const wPTS = sheet.weightPTSPercent ?? 50;
-    const wPAS = sheet.weightPASPercent ?? 50;
+  // Single source of truth sheet calculation (50% NRH + 30% NRS + 20% Absen + Katrol + Nilai Deal + Kelas X validation)
+  const sheetCalc = useMemo(() => calculateGradeRecapSheetMetrics(sheet), [sheet]);
 
-    if (typeof pts === 'number' && typeof pas === 'number') {
-      const sumWeight = wPTS + wPAS;
-      nrsSemester = sumWeight > 0 ? (pts * wPTS + pas * wPAS) / sumWeight : (pts + pas) / 2;
-    } else if (typeof pts === 'number') {
-      nrsSemester = pts;
-    } else if (typeof pas === 'number') {
-      nrsSemester = pas;
+  // Active Guide Leger for Penyanding Nilai (auto-matches class if not manually chosen)
+  const activeGuideLeger = useMemo(() => {
+    const legers = state.historicalLegers || [];
+    if (legers.length === 0) return null;
+    if (selectedGuideLegerId === 'NONE') return null;
+    if (selectedGuideLegerId) {
+      return legers.find((l) => l.id === selectedGuideLegerId) || null;
+    }
+    // Auto-select matching class guide leger if available
+    return (
+      legers.find(
+        (l) =>
+          (l.targetKelas && isClassMatch(l.targetKelas, selectedClass)) ||
+          isClassMatch(l.kelasAsal, selectedClass)
+      ) || null
+    );
+  }, [state.historicalLegers, selectedGuideLegerId, selectedClass]);
+
+  const activeGuideSubjectKey = useMemo(() => {
+    if (!activeGuideLeger) return null;
+    return findMatchingGuideSubjectKey(selectedSubject, activeGuideLeger.subjectsDetected);
+  }, [activeGuideLeger, selectedSubject]);
+
+  // Real-time edge-triggered Kelas X validation toast (nilai 78 / 79 > 3)
+  const prevKelasXExceedRef = useRef<{ sheetId: string; count: number; exceeded: boolean }>({
+    sheetId: '',
+    count: 0,
+    exceeded: false,
+  });
+
+  useEffect(() => {
+    const val = sheetCalc.kelasXValidation;
+    const prev = prevKelasXExceedRef.current;
+
+    if (prev.sheetId !== sheet.id) {
+      prevKelasXExceedRef.current = {
+        sheetId: sheet.id,
+        count: val.count78And79,
+        exceeded: val.isExceeded,
+      };
+      if (val.isExceeded) {
+        showToast(
+          'Peringatan Nilai Kelas X (78/79 > 3)',
+          `Terdapat ${val.count78And79} siswa bernilai 78 atau 79 di kelas ${sheet.kelas} (batas maksimal 3 siswa).`,
+          'warning'
+        );
+      }
+      return;
     }
 
-    // 3. NA (Nilai Akhir) & NAR (Nilai Akhir Raport)
-    let na: number | null = null;
-    let nar: number | null = null;
-
-    const wTP = sheet.weightTPPercent || 50;
-    const wSem = sheet.weightSemesterPercent || 50;
-
-    if (typeof nrsTP === 'number' && typeof nrsSemester === 'number') {
-      const totalWeight = wTP + wSem;
-      na = totalWeight > 0 ? (nrsTP * wTP + nrsSemester * wSem) / totalWeight : (nrsTP + nrsSemester) / 2;
-      nar = Math.round(na);
-    } else if (typeof nrsTP === 'number') {
-      na = nrsTP;
-      nar = Math.round(na);
-    } else if (typeof nrsSemester === 'number') {
-      na = nrsSemester;
-      nar = Math.round(na);
+    if (val.isExceeded && (!prev.exceeded || val.count78And79 > prev.count)) {
+      showToast(
+        'Batas Nilai 78/79 Kelas X Terlampaui',
+        `Saat ini ${val.count78And79} siswa bernilai 78/79 (kelebihan ${val.excessCount} siswa). Sesuaikan NILAI DEAL atau parameter Katrol.`,
+        'warning'
+      );
     }
 
-    // 4. Max & Min TP Identification (among active TP keys)
-    let maxTPCode = '-';
-    let minTPCode = '-';
-    if (tpValues.length > 0) {
-      let maxVal = -1;
-      let minVal = 101;
-      activeTPKeys.forEach((code) => {
-        const score = record.tpScores[code];
-        if (typeof score === 'number') {
-          if (score > maxVal) {
-            maxVal = score;
-            maxTPCode = code;
-          }
-          if (score < minVal) {
-            minVal = score;
-            minTPCode = code;
-          }
-        }
-      });
-    }
+    prevKelasXExceedRef.current = {
+      sheetId: sheet.id,
+      count: val.count78And79,
+      exceeded: val.isExceeded,
+    };
+  }, [sheet.id, sheet.kelas, sheetCalc.kelasXValidation, showToast]);
 
-    return { nrsTP, nrsSemester, na, nar, maxTPCode, minTPCode };
-  }, [activeTPKeys, sheet.weightTPPercent, sheet.weightSemesterPercent, sheet.weightPTSPercent, sheet.weightPASPercent]);
+  // Unified Helper wrapper reading directly from sheetCalc
+  const calculateStudentAverages = useCallback(
+    (record: StudentGradeRecord) => {
+      const row = sheetCalc.byStudentId.get(record.studentId);
+      if (!row) {
+        return {
+          nrh: null,
+          nrsTP: null,
+          nrs: null,
+          nrsSemester: null,
+          absenCount: null,
+          nilaiAbsen: null,
+          na: null,
+          nar: null,
+          nilaiDeal: null,
+          nilaiFinal: null,
+          maxTPCode: '-',
+          minTPCode: '-',
+          isKelasX78Or79: false,
+        };
+      }
+      return {
+        nrh: row.nrh,
+        nrsTP: row.nrh,
+        nrs: row.nrs,
+        nrsSemester: row.nrs,
+        absenCount: row.absenCount,
+        nilaiAbsen: row.nilaiAbsen,
+        na: row.na,
+        nar: row.nar,
+        nilaiDeal: row.nilaiDeal,
+        nilaiFinal: row.nilaiFinal,
+        maxTPCode: row.maxTPCode,
+        minTPCode: row.minTPCode,
+        isKelasX78Or79: row.isKelasX78Or79,
+      };
+    },
+    [sheetCalc]
+  );
 
   // Generator Capaian Kompetensi Otomatis (Kurikulum Merdeka & Pembelajaran Mendalam)
-  const generateCompetencyText = useCallback((record: StudentGradeRecord, style: CompetencyStyleType = competencyStyle) => {
-    if (record.manualCompetencyDesc && record.manualCompetencyDesc.trim().length > 0) {
-      return record.manualCompetencyDesc;
-    }
+  const generateCompetencyText = useCallback(
+    (record: StudentGradeRecord, style: CompetencyStyleType = competencyStyle) => {
+      return buildCompetencyDescription({
+        record,
+        calcRow: sheetCalc.byStudentId.get(record.studentId),
+        tpConfigs: normalizedActiveTPConfigs,
+        mataPelajaran: sheet.mataPelajaran,
+        kktp: sheet.kktp,
+        style,
+      });
+    },
+    [sheetCalc, normalizedActiveTPConfigs, sheet.mataPelajaran, sheet.kktp, competencyStyle]
+  );
 
-    const { nrsTP, maxTPCode, minTPCode } = calculateStudentAverages(record);
-    if (nrsTP === null || maxTPCode === '-') {
-      return '';
-    }
-
-    const tpConfigs = normalizedActiveTPConfigs;
-    const maxDesc = tpConfigs.find((t) => t.code === maxTPCode)?.description || '';
-    const minDesc = tpConfigs.find((t) => t.code === minTPCode)?.description || '';
-
-    if (!maxDesc && !minDesc) {
-      return `Menunjukkan penguasaan konsep yang mendalam dan penalaran kritis dalam pembelajaran ${sheet.mataPelajaran}.`;
-    }
-
-    const minScore = record.tpScores[minTPCode] ?? 0;
-    const kktp = sheet.kktp || 75;
-    const isMinTuntas = minScore >= kktp;
-    const isSingleOrEqual = maxTPCode === minTPCode || !minDesc;
-
-    if (style === 'deep_learning') {
-      if (isSingleOrEqual) {
-        return `Menunjukkan penalaran kritis dan pemahaman konseptual yang sangat mendalam dalam ${maxDesc}.`;
-      }
-      if (isMinTuntas) {
-        return `Menunjukkan penalaran kritis dan pemahaman materi yang sangat mendalam secara berkesadaran dalam ${maxDesc}, serta telah menunjukkan penguasaan konsep yang matang dan bermakna dalam ${minDesc}.`;
-      } else {
-        return `Menunjukkan penalaran kritis dan pemahaman materi yang sangat mendalam secara berkesadaran dalam ${maxDesc}, namun masih memerlukan pendampingan lebih lanjut dan penguatan konsep secara terarah dalam ${minDesc}.`;
-      }
-    }
-
-    if (style === 'kurikulum_merdeka' || !style) {
-      if (isSingleOrEqual) {
-        return `Menunjukkan penguasaan yang baik dalam ${maxDesc}.`;
-      }
-      if (isMinTuntas) {
-        return `Menunjukkan penguasaan yang sangat baik dalam ${maxDesc}, serta menunjukkan pemahaman yang baik dalam ${minDesc}.`;
-      } else {
-        return `Menunjukkan penguasaan yang sangat baik dalam ${maxDesc}, namun perlu bimbingan/peningkatan lebih lanjut dalam ${minDesc}.`;
-      }
-    }
-
-    if (style === 'narasi_rapor') {
-      if (isSingleOrEqual) {
-        return `Peserta didik menunjukkan kemahiran analisis dan pemahaman kontekstual yang istimewa dalam ${maxDesc}.`;
-      }
-      if (isMinTuntas) {
-        return `Peserta didik menunjukkan pencapaian istimewa dalam ${maxDesc}, serta mampu mengaplikasikan konsep dengan percaya diri dan mandiri pada ${minDesc}.`;
-      } else {
-        return `Peserta didik menunjukkan pencapaian istimewa dalam ${maxDesc}, serta memerlukan pendampingan berkala guna memantapkan kompetensi pada ${minDesc}.`;
-      }
-    }
-
-    return `Menunjukkan pemahaman yang sangat mendalam dalam ${maxDesc}.`;
-  }, [calculateStudentAverages, normalizedActiveTPConfigs, sheet.mataPelajaran, sheet.kktp, competencyStyle]);
-
-  // E-Rapor SMA Validation & Checkbox Management
+  // E-Rapor SMA Validation & Checkbox Management (uses nilaiFinal = NILAI DEAL or NAR)
   const getStudentERaporValidation = useCallback(
     (record: StudentGradeRecord) => {
-      const { nar } = calculateStudentAverages(record);
-      const nilai = nar ?? 0;
+      const { nilaiFinal } = calculateStudentAverages(record);
+      const nilai = nilaiFinal ?? 0;
       const countT = activeTPKeys.filter((k) => record.tpAchievements?.[k] === 'T').length;
       const countR = activeTPKeys.filter((k) => record.tpAchievements?.[k] === 'R').length;
 
-      if (nar === null) {
+      if (nilaiFinal === null) {
         return { isValid: false, reason: 'Nilai Rapor belum terisi' };
       }
 
@@ -674,12 +788,12 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     const totalStudents = sheet.studentRecords?.length || 0;
 
     sheet.studentRecords?.forEach((r) => {
-      const nar = calculateStudentAverages(r).nar;
-      if (typeof nar === 'number' && !isNaN(nar)) {
+      const finalVal = calculateStudentAverages(r).nilaiFinal;
+      if (typeof finalVal === 'number' && !isNaN(finalVal)) {
         filledCount++;
-        scoresSum += nar;
-        if (nar > highestScore) highestScore = nar;
-        if (nar < lowestScore) lowestScore = nar;
+        scoresSum += finalVal;
+        if (finalVal > highestScore) highestScore = finalVal;
+        if (finalVal < lowestScore) lowestScore = finalVal;
       }
     });
 
@@ -786,17 +900,37 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     }
   };
 
-  // PDF Preview & Download Handlers
-  // Tab 1: Nilai Raport
+  // Helper: confirm before export if Kelas X (78/79 > 3) rule is exceeded
+  const runWithKelasXExportGuard = useCallback(
+    async (action: () => Promise<void> | void) => {
+      if (sheetCalc.kelasXValidation.isExceeded) {
+        setPendingExportAction(() => action);
+        return;
+      }
+      await action();
+    },
+    [sheetCalc.kelasXValidation.isExceeded]
+  );
+
+  // PDF Preview & Download Handlers (Strictly bound to activeTab & dynamic naming)
+  // Tab 1: Rekapan Nilai Raport
   const handleOpenTab1Preview = async () => {
     try {
-      showToast('Menyiapkan Pratinjau', 'Sedang merender lembar PDF resmi...', 'info');
+      showToast('Menyiapkan Pratinjau', 'Sedang merender lembar PDF Rekapan Nilai Raport...', 'info');
       const { doc, blobUrl } = await generateTab1NilaiRaportPDF(sheet, school);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Rekapan_Nilai_Raport',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
-        title: `Rekapitulasi Nilai Rapor - ${sheet.mataPelajaran} (${sheet.kelas})`,
+        title: `Rekapan Nilai Raport - ${sheet.mataPelajaran} (${sheet.kelas})`,
         subtitle: `Tahun Pelajaran ${sheet.tahunAjaran} Semester ${sheet.semester}`,
         blobUrl,
-        fileName: `Rekap_Nilai_Rapor_${sheet.mataPelajaran}_${sheet.kelas}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -805,22 +939,39 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     }
   };
 
-  const handleDownloadTab1PDF = async () => {
-    const { doc } = await generateTab1NilaiRaportPDF(sheet, school);
-    doc.save(`Rekap_Nilai_Rapor_${sheet.mataPelajaran}_${sheet.kelas}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Rekap Nilai Rapor berhasil diunduh.', 'success');
-  };
+  const handleDownloadTab1PDF = () =>
+    runWithKelasXExportGuard(async () => {
+      const { doc } = await generateTab1NilaiRaportPDF(sheet, school);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Rekapan_Nilai_Raport',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
+      doc.save(fileName);
+      showToast('PDF Diunduh', `Dokumen ${fileName} berhasil diunduh.`, 'success');
+    });
 
-  // Tab 2: Capaian Kompetensi
+  // Tab 2: Penilaian Pengetahuan & Capaian Kompetensi
   const handleOpenTab2Preview = async () => {
     try {
       showToast('Menyiapkan Pratinjau', 'Sedang merender lembar Capaian Kompetensi...', 'info');
-      const { doc, blobUrl } = await generateTab2PengetahuanCompetencyPDF(sheet, school);
+      const { doc, blobUrl } = await generateTab2PengetahuanCompetencyPDF(sheet, school, competencyStyle);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Penilaian_Pengetahuan_CP',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
         title: `Capaian Kompetensi - ${sheet.mataPelajaran} (${sheet.kelas})`,
-        subtitle: `Kurikulum Merdeka & Pembelajaran Mendalam (Deep Learning)`,
+        subtitle: `Kurikulum Merdeka & Pembelajaran Mendalam`,
         blobUrl,
-        fileName: `Capaian_Kompetensi_${sheet.mataPelajaran}_${sheet.kelas}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -829,22 +980,39 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     }
   };
 
-  const handleDownloadTab2PDF = async () => {
-    const { doc } = await generateTab2PengetahuanCompetencyPDF(sheet, school);
-    doc.save(`Capaian_Kompetensi_${sheet.mataPelajaran}_${sheet.kelas}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Capaian Kompetensi berhasil diunduh.', 'success');
-  };
+  const handleDownloadTab2PDF = () =>
+    runWithKelasXExportGuard(async () => {
+      const { doc } = await generateTab2PengetahuanCompetencyPDF(sheet, school, competencyStyle);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Penilaian_Pengetahuan_CP',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
+      doc.save(fileName);
+      showToast('PDF Diunduh', `Dokumen ${fileName} berhasil diunduh.`, 'success');
+    });
 
-  // Tab 3: Asesmen Harian TP
+  // Tab 3: Final Nilai Raport (Portrait A4 — 100% bound to Tab 3 Preview)
   const handleOpenTab3Preview = async () => {
     try {
-      showToast('Menyiapkan Pratinjau', 'Sedang merender lembar Asesmen Harian TP...', 'info');
-      const { doc, blobUrl } = await generateTab3FormatifTPPDF(sheet, school);
+      showToast('Menyiapkan Pratinjau', 'Sedang merender Final Nilai Raport (Portrait A4)...', 'info');
+      const { doc, blobUrl } = await generateTab3FinalNilaiRaportPDF(sheet, school, competencyStyle);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Final_Nilai_Raport',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
-        title: `Asesmen Harian TP 1-${activeTPCount} - ${sheet.mataPelajaran} (${sheet.kelas})`,
-        subtitle: `Tahun Pelajaran ${sheet.tahunAjaran} Semester ${sheet.semester}`,
+        title: `Final Nilai Raport PAS - ${sheet.mataPelajaran} (${sheet.kelas})`,
+        subtitle: `Format Portrait A4 — Semester ${sheet.semester} T.P ${sheet.tahunAjaran}`,
         blobUrl,
-        fileName: `Asesmen_Harian_TP_${sheet.mataPelajaran}_${sheet.kelas}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -853,22 +1021,39 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     }
   };
 
-  const handleDownloadTab3PDF = async () => {
-    const { doc } = await generateTab3FormatifTPPDF(sheet, school);
-    doc.save(`Asesmen_Harian_TP_${sheet.mataPelajaran}_${sheet.kelas}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Asesmen Harian berhasil diunduh.', 'success');
-  };
+  const handleDownloadTab3PDF = () =>
+    runWithKelasXExportGuard(async () => {
+      const { doc } = await generateTab3FinalNilaiRaportPDF(sheet, school, competencyStyle);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Final_Nilai_Raport',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
+      doc.save(fileName);
+      showToast('PDF Diunduh', `Dokumen ${fileName} (Portrait A4) berhasil diunduh.`, 'success');
+    });
 
   // Tab e-Rapor
   const handleOpenTabERaporPreview = async () => {
     try {
       showToast('Menyiapkan Pratinjau', 'Sedang merender lembar Validasi e-Rapor...', 'info');
       const { doc, blobUrl } = await generateTabERaporValidasiPDF(sheet, school);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Validasi_eRapor',
+        kelas: sheet.kelas,
+        mapel: sheet.mataPelajaran,
+        semester: sheet.semester,
+        tahunAjaran: sheet.tahunAjaran,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
         title: `Lembar Validasi Format e-Rapor SMA - ${sheet.mataPelajaran} (${sheet.kelas})`,
-        subtitle: `Direktorat SMA Kemendikbudristek`,
+        subtitle: `Direktorat SMA Kemendikdasmen`,
         blobUrl,
-        fileName: `Validasi_eRapor_${sheet.mataPelajaran}_${sheet.kelas}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -879,11 +1064,25 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
   const handleDownloadTabERaporPDF = async () => {
     const { doc } = await generateTabERaporValidasiPDF(sheet, school);
-    doc.save(`Validasi_eRapor_${sheet.mataPelajaran}_${sheet.kelas}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Validasi e-Rapor berhasil diunduh.', 'success');
+    const fileName = buildDynamicExportFileName({
+      jenisDokumen: 'Validasi_eRapor',
+      kelas: sheet.kelas,
+      mapel: sheet.mataPelajaran,
+      semester: sheet.semester,
+      tahunAjaran: sheet.tahunAjaran,
+      ext: 'pdf',
+    });
+    doc.save(fileName);
+    showToast('PDF Diunduh', `Dokumen ${fileName} berhasil diunduh.`, 'success');
   };
 
   // Tab 4: Leger Kelas
+  const resolvedWaliKelasNip = useMemo(() => {
+    const wkName = classObj?.waliKelas || teacherForSubject.name;
+    const found = state.teachers.find((t) => cleanCanonical(t.nama) === cleanCanonical(wkName || ''));
+    return found?.nip || '';
+  }, [state.teachers, classObj?.waliKelas, teacherForSubject.name]);
+
   const handleOpenTab4LegerPreview = async () => {
     try {
       showToast('Menyiapkan Pratinjau', 'Sedang merender Leger Nilai Kompilasi...', 'info');
@@ -894,13 +1093,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         tahunAjaran,
         semester,
         fase,
-        classObj?.waliKelas
+        classObj?.waliKelas,
+        resolvedWaliKelasNip
       );
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Leger_Kelas',
+        kelas: selectedClass,
+        semester,
+        tahunAjaran,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
         title: `Leger Rekapitulasi Nilai Siswa Kelas ${selectedClass}`,
         subtitle: `Kompilasi Seluruh Mata Pelajaran - TP ${tahunAjaran} Semester ${semester}`,
         blobUrl,
-        fileName: `Leger_Nilai_Kelas_${selectedClass}_${tahunAjaran.replace('/', '_')}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -917,22 +1124,37 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       tahunAjaran,
       semester,
       fase,
-      classObj?.waliKelas
+      classObj?.waliKelas,
+      resolvedWaliKelasNip
     );
-    doc.save(`Leger_Nilai_Kelas_${selectedClass}_${tahunAjaran.replace('/', '_')}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Leger Kelas berhasil diunduh.', 'success');
+    const fileName = buildDynamicExportFileName({
+      jenisDokumen: 'Leger_Kelas',
+      kelas: selectedClass,
+      semester,
+      tahunAjaran,
+      ext: 'pdf',
+    });
+    doc.save(fileName);
+    showToast('PDF Diunduh', `Dokumen ${fileName} berhasil diunduh.`, 'success');
   };
 
   // Historical Leger Handlers
   const handleOpenHistoricalLegerPreview = async (record: HistoricalLegerImportRecord) => {
     try {
-      showToast('Menyiapkan Pratinjau', 'Sedang merender Leger Historis...', 'info');
+      showToast('Menyiapkan Pratinjau', 'Sedang merender Leger Panduan / Historis...', 'info');
       const { doc, blobUrl } = await generateHistoricalLegerPDF(record, school);
+      const fileName = buildDynamicExportFileName({
+        jenisDokumen: 'Leger_Panduan',
+        kelas: record.kelasAsal,
+        semester: record.semesterAsal,
+        tahunAjaran: record.tahunAjaranAsal,
+        ext: 'pdf',
+      });
       setPdfPreviewData({
         title: record.title,
         subtitle: `File Asal: ${record.sourceFileName} | Diimpor: ${new Date(record.importedAt).toLocaleDateString('id-ID')}`,
         blobUrl,
-        fileName: `Leger_Historis_${record.kelasAsal}_${record.tahunAjaranAsal.replace('/', '_')}.pdf`,
+        fileName,
         doc,
       });
       setIsPDFPreviewModalOpen(true);
@@ -943,8 +1165,15 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
   const handleDownloadHistoricalLegerPDF = async (record: HistoricalLegerImportRecord) => {
     const { doc } = await generateHistoricalLegerPDF(record, school);
-    doc.save(`Leger_Historis_${record.kelasAsal}_${record.tahunAjaranAsal.replace('/', '_')}.pdf`);
-    showToast('PDF Diunduh', 'Dokumen PDF Leger Historis berhasil diunduh.', 'success');
+    const fileName = buildDynamicExportFileName({
+      jenisDokumen: 'Leger_Panduan',
+      kelas: record.kelasAsal,
+      semester: record.semesterAsal,
+      tahunAjaran: record.tahunAjaranAsal,
+      ext: 'pdf',
+    });
+    doc.save(fileName);
+    showToast('PDF Diunduh', `Dokumen ${fileName} berhasil diunduh.`, 'success');
   };
 
   // Adjust active TP count (+ / -) — unlimited for all subject teachers, admin & operator
@@ -1202,7 +1431,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     );
   };
 
-  // 3. INLINE GRADE ENTRY HANDLER (MANUAL INPUT)
+  // 3. INLINE GRADE ENTRY HANDLER (MANUAL INPUT: TP1..N, PTS, PAS, ABSEN, DEAL)
   const handleScoreChange = (studentId: string, field: string, value: string) => {
     if (isSheetFinalLocked || isLocked) {
       showToast(
@@ -1213,7 +1442,14 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return;
     }
 
-    const numVal = value.trim() === '' ? null : Math.max(0, Math.min(100, Number(value) || 0));
+    const totalPertemuan = sheetCalc.totalAbsenPertemuan;
+    const maxAbsenInput = totalPertemuan > 0 ? totalPertemuan : 100;
+    const numVal =
+      value.trim() === ''
+        ? null
+        : field === 'ABSEN'
+        ? Math.max(0, Math.min(maxAbsenInput, Number(value) || 0))
+        : Math.max(0, Math.min(100, Number(value) || 0));
 
     const updatedRecords = sheet.studentRecords.map((r) => {
       if (r.studentId !== studentId) return r;
@@ -1223,6 +1459,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         return { ...r, ptsScore: numVal, manualFlags: newManualFlags };
       } else if (field === 'PAS') {
         return { ...r, pasScore: numVal, manualFlags: newManualFlags };
+      } else if (field === 'ABSEN') {
+        return { ...r, absenCount: numVal, manualFlags: newManualFlags };
+      } else if (field === 'DEAL') {
+        return { ...r, nilaiDeal: numVal !== null ? Math.round(numVal) : null, manualFlags: newManualFlags };
       } else if (field.startsWith('TP-') || field.startsWith('TP')) {
         const key = field.startsWith('TP-') ? field : `TP-${field.replace('TP', '').trim()}`;
         return {
@@ -1240,6 +1480,235 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
     setSheet(updatedSheet);
     triggerDebouncedAutosave(updatedSheet);
+  };
+
+  // Automatic real-time synchronization effect from Portal Absensi -> Rekap Nilai (W9 & Kolom O)
+  useEffect(() => {
+    if (isSheetFinalLocked || isLocked) return;
+    if (sheet.attendanceSyncConfig?.autoSyncEnabled === false) return;
+    if (!sheet.studentRecords || sheet.studentRecords.length === 0) return;
+
+    const targetTotalPertemuan = sheet.attendanceSyncConfig?.isTotalAbsenManual
+      ? sheet.totalAbsenPertemuan ?? portalAttendanceSync.totalSessions
+      : portalAttendanceSync.totalSessions;
+
+    const { updatedRecords, changed } = applyPortalAttendanceSyncToRecords({
+      records: sheet.studentRecords,
+      syncResult: portalAttendanceSync,
+      forceOverrideManual: false,
+    });
+
+    const totalChanged = sheet.totalAbsenPertemuan !== targetTotalPertemuan;
+    const metaChanged =
+      sheet.attendanceSyncConfig?.totalSessionsFromPortal !== portalAttendanceSync.totalSessions ||
+      sheet.attendanceSyncConfig?.resolvedSourceUsed !== portalAttendanceSync.resolvedSourceUsed;
+
+    if (!changed && !totalChanged && !metaChanged) return;
+
+    const nextConfig: AttendanceSyncConfig = {
+      ...(sheet.attendanceSyncConfig || {
+        autoSyncEnabled: true,
+        sourceMode: 'auto',
+        dispensasiWeight: 1,
+        terlambatWeight: 1,
+        sakitWeight: 0,
+        izinWeight: 0,
+        isTotalAbsenManual: false,
+      }),
+      totalSessionsFromPortal: portalAttendanceSync.totalSessions,
+      resolvedSourceUsed: portalAttendanceSync.resolvedSourceUsed,
+      lastSyncedAt: portalAttendanceSync.syncedAt,
+    };
+
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      totalAbsenPertemuan: targetTotalPertemuan,
+      attendanceSyncConfig: nextConfig,
+      studentRecords: updatedRecords,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setSheet(updatedSheet);
+    triggerDebouncedAutosave(updatedSheet);
+  }, [
+    portalAttendanceSync,
+    isSheetFinalLocked,
+    isLocked,
+    sheet,
+    triggerDebouncedAutosave,
+  ]);
+
+  // Manual Force Sync ("Sinkronkan Sekarang")
+  const handleForceSyncPortalAttendance = (resetAllManual = false) => {
+    if (isLockedOrFinal) return;
+    const freshSync = computeClassSubjectAttendanceSync({
+      tahunAjaran,
+      semester,
+      kelas: selectedClass,
+      mataPelajaran: selectedSubject,
+      roster: (sheet.studentRecords || []).map((r) => ({
+        studentId: r.studentId,
+        studentName: r.studentName,
+        nisn: r.nisn,
+        nis: r.nis,
+      })),
+      jurnalMengajar: state.jurnalMengajar,
+      absensiMapelDetails: state.absensiMapelDetails,
+      dailyAttendances: state.dailyAttendances,
+      syncConfig: {
+        ...(sheet.attendanceSyncConfig || {}),
+        autoSyncEnabled: true,
+        isTotalAbsenManual: resetAllManual ? false : sheet.attendanceSyncConfig?.isTotalAbsenManual,
+      },
+      manualTotalPertemuanOverride: resetAllManual ? undefined : sheet.totalAbsenPertemuan,
+    });
+
+    const nextTotal =
+      !resetAllManual && sheet.attendanceSyncConfig?.isTotalAbsenManual
+        ? sheet.totalAbsenPertemuan ?? freshSync.totalSessions
+        : freshSync.totalSessions;
+
+    const { updatedRecords, updatedCount } = applyPortalAttendanceSyncToRecords({
+      records: sheet.studentRecords,
+      syncResult: freshSync,
+      forceOverrideManual: resetAllManual,
+    });
+
+    const nextConfig: AttendanceSyncConfig = {
+      ...(sheet.attendanceSyncConfig || {
+        sourceMode: 'auto',
+        dispensasiWeight: 1,
+        terlambatWeight: 1,
+        sakitWeight: 0,
+        izinWeight: 0,
+      }),
+      autoSyncEnabled: true,
+      isTotalAbsenManual: resetAllManual ? false : Boolean(sheet.attendanceSyncConfig?.isTotalAbsenManual),
+      totalSessionsFromPortal: freshSync.totalSessions,
+      resolvedSourceUsed: freshSync.resolvedSourceUsed,
+      lastSyncedAt: freshSync.syncedAt,
+    };
+
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      totalAbsenPertemuan: nextTotal,
+      attendanceSyncConfig: nextConfig,
+      studentRecords: updatedRecords,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setSheet(updatedSheet);
+    saveGradeRecapSheet(updatedSheet);
+
+    const sourceLabel =
+      freshSync.resolvedSourceUsed === 'jurnal_mapel'
+        ? 'Jurnal Absensi Mapel'
+        : freshSync.resolvedSourceUsed === 'daily_class'
+        ? 'Absensi Harian Kelas'
+        : 'Portal Absensi';
+
+    if (freshSync.totalSessions === 0) {
+      showToast(
+        'Belum Ada Sesi di Portal Absensi',
+        `Belum ditemukan pertemuan tercatat untuk ${selectedSubject} kelas ${selectedClass} pada semester ${semester}. Total pertemuan (W9) diset 0 secara aman.`,
+        'info'
+      );
+      return;
+    }
+
+    const unmatchedNote =
+      freshSync.unmatchedPortalStudents.length > 0
+        ? ` (${freshSync.unmatchedPortalStudents.length} entri portal tidak cocok dengan daftar siswa kelas)`
+        : '';
+
+    showToast(
+      resetAllManual ? 'Direset ke Data Portal' : 'Sinkronisasi Absensi Selesai',
+      `${freshSync.matchedStudentsCount} dari ${sheet.studentRecords.length} siswa tersinkronisasi (${updatedCount} diperbarui) dari ${freshSync.totalSessions} sesi ${sourceLabel}${unmatchedNote}.`,
+      'success'
+    );
+  };
+
+  // Controlled override helpers per row & W9
+  const handleEnableStudentAbsenManual = (studentId: string) => {
+    if (isLockedOrFinal) return;
+    const updatedRecords = sheet.studentRecords.map((r) =>
+      r.studentId === studentId
+        ? { ...r, manualFlags: { ...(r.manualFlags || {}), ABSEN: true } }
+        : r
+    );
+    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    setSheet(updatedSheet);
+    setOpenAbsenPopoverId(null);
+    triggerDebouncedAutosave(updatedSheet);
+  };
+
+  const handleResetStudentAbsenToPortal = (studentId: string) => {
+    if (isLockedOrFinal) return;
+    const breakdown = portalAttendanceSync.byStudentId.get(studentId);
+    const syncedVal = breakdown ? breakdown.weightedPresence : 0;
+    const sourceTag =
+      portalAttendanceSync.resolvedSourceUsed === 'jurnal_mapel'
+        ? `Portal Jurnal Mapel (${portalAttendanceSync.totalSessions} sesi)`
+        : portalAttendanceSync.resolvedSourceUsed === 'daily_class'
+        ? `Portal Absensi Harian (${portalAttendanceSync.totalSessions} hari)`
+        : 'Portal Absensi (Belum Ada Sesi)';
+
+    const updatedRecords = sheet.studentRecords.map((r) => {
+      if (r.studentId !== studentId) return r;
+      return {
+        ...r,
+        absenCount: syncedVal,
+        ...(breakdown ? { attendanceBreakdown: breakdown } : {}),
+        manualFlags: { ...(r.manualFlags || {}), ABSEN: false },
+        syncSources: { ...(r.syncSources || {}), ABSEN: sourceTag },
+      };
+    });
+    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    setSheet(updatedSheet);
+    setOpenAbsenPopoverId(null);
+    saveGradeRecapSheet(updatedSheet);
+    showToast('Dikembalikan ke Data Portal', 'Jumlah kehadiran siswa kembali tersinkronisasi otomatis dari Portal Absensi.', 'success');
+  };
+
+  const handleUpdateAttendanceSyncConfig = (patch: Partial<AttendanceSyncConfig>, persistImmediately = false) => {
+    if (isLockedOrFinal) return;
+    const prevCfg = sheet.attendanceSyncConfig || {
+      autoSyncEnabled: true,
+      sourceMode: 'auto',
+      dispensasiWeight: 1,
+      terlambatWeight: 1,
+      sakitWeight: 0,
+      izinWeight: 0,
+      isTotalAbsenManual: false,
+    };
+    const nextCfg: AttendanceSyncConfig = { ...prevCfg, ...patch };
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      attendanceSyncConfig: nextCfg,
+      updatedAt: new Date().toISOString(),
+    };
+    setSheet(updatedSheet);
+    if (persistImmediately) {
+      saveGradeRecapSheet(updatedSheet);
+    } else {
+      triggerDebouncedAutosave(updatedSheet);
+    }
+  };
+
+  const handlePullAbsenFromSiMantri = () => handleForceSyncPortalAttendance(false);
+
+  const handleFillFullAbsen = () => {
+    if (isLockedOrFinal) return;
+    const totalPertemuan = Math.max(1, sheetCalc.totalAbsenPertemuan || 8);
+    const updatedRecords = sheet.studentRecords.map((r) => ({
+      ...r,
+      absenCount: totalPertemuan,
+      manualFlags: { ...(r.manualFlags || {}), ABSEN: true },
+    }));
+    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    setSheet(updatedSheet);
+    saveGradeRecapSheet(updatedSheet);
+    showToast('Kehadiran Diisi Penuh (Manual)', `Jumlah Absen seluruh siswa diisi ${totalPertemuan}/${totalPertemuan} pertemuan (status Manual).`, 'success');
   };
 
   // Keyboard navigation for spreadsheet cell inputs (Excel feel)
@@ -1895,6 +2364,37 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           return;
         }
 
+        // Detect header indices if Excel follows Sheet 1 template (TP 1..N, PTS, PAS, Jumlah Absen, NILAI DEAL)
+        const headerColMap: {
+          tpIndices: Record<string, number>;
+          ptsIdx: number;
+          pasIdx: number;
+          absenIdx: number;
+          dealIdx: number;
+        } = { tpIndices: {}, ptsIdx: -1, pasIdx: -1, absenIdx: -1, dealIdx: -1 };
+
+        for (let rIdx = 0; rIdx < Math.min(12, data.length); rIdx++) {
+          const hRow = data[rIdx];
+          if (!Array.isArray(hRow)) continue;
+          hRow.forEach((cell: any, cIdx: number) => {
+            const txt = String(cell || '').trim().toUpperCase().replace(/\s+/g, ' ');
+            if (!txt) return;
+            const tpMatch = txt.match(/^TP[\s\-_.]*(\d+)$/i);
+            if (tpMatch) {
+              headerColMap.tpIndices[`TP-${tpMatch[1]}`] = cIdx;
+            } else if (txt === 'PTS' || txt === 'ASTS') {
+              headerColMap.ptsIdx = cIdx;
+            } else if (txt === 'PAS' || txt === 'ASAS') {
+              headerColMap.pasIdx = cIdx;
+            } else if (txt.includes('JUMLAH ABSEN') || txt === 'JML ABSEN' || txt === 'ABSEN') {
+              headerColMap.absenIdx = cIdx;
+            } else if (txt === 'NILAI DEAL' || txt === 'DEAL') {
+              headerColMap.dealIdx = cIdx;
+            }
+          });
+        }
+        const hasStructuredHeaders = Object.keys(headerColMap.tpIndices).length > 0 || headerColMap.ptsIdx >= 0;
+
         let updatedCount = 0;
         const updatedRecords = sheet.studentRecords.map((record) => {
           const targetNameNorm = normalizeKey(record.studentName);
@@ -1912,18 +2412,61 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           );
 
           if (row && Array.isArray(row)) {
+            const parseNum = (val: any, maxVal = 100): number | null => {
+              if (val === undefined || val === null || val === '') return null;
+              if (typeof val === 'object') return null;
+              const str = String(val).trim().replace(',', '.');
+              if (!str) return null;
+              const n = Number(str);
+              return !isNaN(n) && n >= 0 && n <= maxVal ? n : null;
+            };
+
+            if (hasStructuredHeaders) {
+              const manualFlags = { ...(record.manualFlags || {}) };
+              const nextTpScores: Record<string, number | null> = { ...record.tpScores };
+              let rowTouched = false;
+
+              activeTPKeys.forEach((k) => {
+                const cIdx = headerColMap.tpIndices[k];
+                if (cIdx !== undefined) {
+                  const v = parseNum(row[cIdx]);
+                  if (v !== null) {
+                    nextTpScores[k] = v;
+                    manualFlags[k] = true;
+                    rowTouched = true;
+                  }
+                }
+              });
+
+              const vPts = headerColMap.ptsIdx >= 0 ? parseNum(row[headerColMap.ptsIdx]) : null;
+              const vPas = headerColMap.pasIdx >= 0 ? parseNum(row[headerColMap.pasIdx]) : null;
+              const vAbsen = headerColMap.absenIdx >= 0 ? parseNum(row[headerColMap.absenIdx], 60) : null;
+              const vDeal = headerColMap.dealIdx >= 0 ? parseNum(row[headerColMap.dealIdx]) : null;
+
+              if (vPts !== null) { manualFlags['PTS'] = true; rowTouched = true; }
+              if (vPas !== null) { manualFlags['PAS'] = true; rowTouched = true; }
+              if (vAbsen !== null) { manualFlags['ABSEN'] = true; rowTouched = true; }
+              if (vDeal !== null) { manualFlags['DEAL'] = true; rowTouched = true; }
+
+              if (rowTouched) updatedCount++;
+              return {
+                ...record,
+                tpScores: nextTpScores,
+                ptsScore: vPts ?? record.ptsScore,
+                pasScore: vPas ?? record.pasScore,
+                absenCount: vAbsen ?? record.absenCount ?? null,
+                nilaiDeal: vDeal !== null ? Math.round(vDeal) : (record.nilaiDeal ?? null),
+                manualFlags,
+              };
+            }
+
             const nums = row
               .map((val, colIdx) => {
-                // Skip leading No / NISN integer columns if they look like 1..40 sequence at col 0 or >100
                 if (colIdx === 0 && typeof val === 'number' && val >= 1 && val <= sheet.studentRecords.length + 5) {
-                  // Only keep if there is no text name before it
                   const hasTextInRow = row.some((c, ci) => ci > 0 && typeof c === 'string' && /[a-zA-Z]{3,}/.test(c));
                   if (hasTextInRow) return null;
                 }
-                const str = String(val ?? '').trim().replace(',', '.');
-                if (!str) return null;
-                const n = Number(str);
-                return !isNaN(n) && n >= 0 && n <= 100 ? n : null;
+                return parseNum(val);
               })
               .filter((n): n is number => n !== null);
 
@@ -1975,149 +2518,101 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     reader.readAsArrayBuffer(file);
   };
 
-  // Export Active Tab to Excel
+  // Export Active Tab to Excel (ExcelJS with Live Formulas & Strict Context Binding)
   const handleExportExcel = () => {
-    const rows = sheet.studentRecords.map((r, idx) => {
-      const { nrsTP, nrsSemester, na, nar } = calculateStudentAverages(r);
-      const cp = generateCompetencyText(r);
-      const rowData: Record<string, any> = {
-        NO: idx + 1,
-        NAMA: r.studentName,
-        KELAS: r.kelas,
-      };
+    const runTeacherExport = async () => {
+      try {
+        const tabIdx: 0 | 1 | 2 = activeTab === 'tab2' ? 1 : activeTab === 'tab3' ? 2 : 0;
+        const docLabel =
+          activeTab === 'tab2'
+            ? 'Penilaian_Pengetahuan_CP'
+            : activeTab === 'tab3'
+            ? 'Final_Nilai_Raport'
+            : 'Rekapan_Nilai_Raport';
 
-      activeTPKeys.forEach((key, i) => {
-        rowData[`TP ${i + 1}`] = r.tpScores[key] ?? '-';
-      });
+        const fileName = await exportTeacherGradeWorkbookExcelJS(sheet, school, {
+          activeTabIndex: tabIdx,
+          jenisDokumenLabel: docLabel,
+          competencyStyle,
+        });
+        showToast('Export Excel Berhasil', `File ${fileName} (3 Sheet + Rumus Aktif) telah diunduh.`, 'success');
+      } catch (err: any) {
+        console.error('ExcelJS export error:', err);
+        showToast('Gagal Export Excel', err?.message || 'Terjadi kesalahan saat menyusun file Excel.', 'error');
+      }
+    };
 
-      rowData['NRS TP'] = nrsTP !== null ? nrsTP.toFixed(1) : '-';
-      rowData['PTS'] = r.ptsScore ?? '-';
-      rowData['PAS'] = r.pasScore ?? '-';
-      rowData['NRS SEMESTER'] = nrsSemester !== null ? nrsSemester.toFixed(1) : '-';
-      rowData['NA'] = na !== null ? na.toFixed(1) : '-';
-      rowData['NAR'] = nar !== null ? nar : '-';
-      rowData['CAPAIAN KOMPETENSI'] = cp;
+    if (activeTab === 'tab_erapor') {
+      handleExecuteExportERapor('standard');
+      return;
+    }
 
-      return rowData;
-    });
+    if (activeTab === 'tab4') {
+      handleExportLegerExcel();
+      return;
+    }
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `Rekap_${sheet.kelas}`);
-    XLSX.writeFile(wb, `Rekap_Nilai_${sheet.mataPelajaran}_${sheet.kelas}_TP_${sheet.tahunAjaran.replace('/', '_')}.xlsx`);
-    showToast('Export Excel Berhasil', 'Berkas Excel rekapitulasi nilai telah diunduh.', 'success');
+    runWithKelasXExportGuard(runTeacherExport);
   };
 
-  // Print PDF Function (Tab 3: Final Nilai Raport)
-  const handlePrintPDF = async () => {
-    const doc = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM], // F4 Landscape (330.2 x 215.9 mm)
-    });
-
-    const startY = await drawOfficialKop(doc, school, 10, { pageWidth: F4_PAPER_HEIGHT_MM });
-
-    // Document Header
-    doc.setFont('times', 'bold');
-    doc.setFontSize(12);
-    doc.text(`NILAI RAPOT PAS KELAS ${sheet.kelas} SEMESTER ${sheet.semester.toUpperCase()} T.P ${sheet.tahunAjaran}`, F4_PAPER_HEIGHT_MM / 2, startY + 6, { align: 'center' });
-
-    doc.setFont('times', 'normal');
-    doc.setFontSize(9);
-    doc.text(`MATA PELAJARAN : ${sheet.mataPelajaran.toUpperCase()}`, MARGIN_LEFT_MM, startY + 12);
-    doc.text(`FASE : ${sheet.fase.toUpperCase()}`, F4_PAPER_HEIGHT_MM - 20, startY + 12, { align: 'right' });
-
-    // Table Data
-    const tableBody = sheet.studentRecords.map((r, idx) => {
-      const { nar } = calculateStudentAverages(r);
-      const cp = generateCompetencyText(r);
-      return [idx + 1, r.studentName, nar !== null ? nar : '-', cp];
-    });
-
-    autoTable(doc, {
-      startY: startY + 16,
-      head: [['NO', 'NAMA SISWA', 'NILAI AKHIR', 'CAPAIAN KOMPETENSI']],
-      body: tableBody,
-      styles: { font: 'times', fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
-      columnStyles: {
-        0: { cellWidth: 12, halign: 'center' },
-        1: { cellWidth: 65 },
-        2: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
-        3: { cellWidth: 'auto' },
-      },
-    });
-
-    // Signature Footer
-    const finalY = (doc as any).lastAutoTable?.finalY || startY + 80;
-
-    doc.setFontSize(9);
-    doc.text('Mengetahui,', MARGIN_LEFT_MM + 10, finalY + 12);
-    doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 10, finalY + 16);
-    doc.setFont('times', 'bold');
-    doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 10, finalY + 34);
-    doc.setFont('times', 'normal');
-    doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 10, finalY + 38);
-
-    const tgl = sheet.tanggalCetak || 'Desember 2026';
-    doc.text(`Tumijajar, ${tgl}`, F4_PAPER_HEIGHT_MM - 80, finalY + 12);
-    doc.text('Guru Mata Pelajaran', F4_PAPER_HEIGHT_MM - 80, finalY + 16);
-    doc.setFont('times', 'bold');
-    doc.text(formatAcademicTitles(sheet.guruName || currentUser?.nama || 'Guru Mata Pelajaran'), F4_PAPER_HEIGHT_MM - 80, finalY + 34);
-    doc.setFont('times', 'normal');
-    doc.text(`NIP. ${sheet.guruNip || currentUser?.nip || '-'}`, F4_PAPER_HEIGHT_MM - 80, finalY + 38);
-
-    doc.autoPrint();
-    window.open(doc.output('bloburl'), '_blank');
-  };
-
-  // Leger Calculations for Tab 4 (Seluruh Mata Pelajaran)
+  // Leger Calculations for Tab 4 (Seluruh Mata Pelajaran + S/I/A + Nilai Final dengan Absen & Katrol)
   const legerData = useMemo(() => {
     const classSubjects = state.subjects.map((s) => s.nama).sort();
+
+    // Pre-calculate each subject's sheet metrics once per subject
+    const subjectCalcMap = new Map<
+      string,
+      { sheet: SubjectGradeRecapSheet; calc: ReturnType<typeof calculateGradeRecapSheetMetrics> }
+    >();
+    classSubjects.forEach((subj) => {
+      const sid = `${tahunAjaran}_${semester}_${selectedClass}_${subj}`.replace(/[^a-zA-Z0-9_]/g, '_');
+      const sSheet = state.gradeRecapSheets?.find((s) => s.id === sid);
+      if (sSheet) {
+        subjectCalcMap.set(subj, { sheet: sSheet, calc: calculateGradeRecapSheetMetrics(sSheet) });
+      }
+    });
 
     const studentLeger = studentsInClass.map((student) => {
       const subjectScores: Record<string, number | null> = {};
       let total = 0;
       let filledCount = 0;
       let tuntasCount = 0;
+      const mergedEkskul: Record<string, string> = {};
 
       classSubjects.forEach((subj) => {
-        const sid = `${tahunAjaran}_${semester}_${selectedClass}_${subj}`.replace(/[^a-zA-Z0-9_]/g, '_');
-        const sSheet = state.gradeRecapSheets?.find((s) => s.id === sid);
-        const sRecord = sSheet?.studentRecords.find((r) => r.studentId === student.id);
+        const entry = subjectCalcMap.get(subj);
+        let finalScore: number | null = null;
+        let subjKktp = sheet.kktp || 78;
 
-        let narVal: number | null = null;
-        if (sRecord) {
-          const tpVals = Object.values(sRecord.tpScores).filter((v): v is number => typeof v === 'number');
-          const nrsTP = tpVals.length > 0 ? tpVals.reduce((a, b) => a + b, 0) / tpVals.length : null;
-          let nrsSem: number | null = null;
-          if (typeof sRecord.ptsScore === 'number' && typeof sRecord.pasScore === 'number') {
-            nrsSem = (sRecord.ptsScore + sRecord.pasScore) / 2;
-          } else if (typeof sRecord.ptsScore === 'number') {
-            nrsSem = sRecord.ptsScore;
-          } else if (typeof sRecord.pasScore === 'number') {
-            nrsSem = sRecord.pasScore;
-          }
+        if (entry) {
+          subjKktp = entry.sheet.kktp || 78;
+          const rowMetric = entry.calc.byStudentId.get(student.id);
+          finalScore = rowMetric?.nilaiFinal ?? null;
 
-          if (typeof nrsTP === 'number' && typeof nrsSem === 'number') {
-            narVal = Math.round((nrsTP + nrsSem) / 2);
-          } else if (typeof nrsTP === 'number') {
-            narVal = Math.round(nrsTP);
-          } else if (typeof nrsSem === 'number') {
-            narVal = Math.round(nrsSem);
+          const sRec = entry.sheet.studentRecords.find((r) => r.studentId === student.id);
+          if (sRec?.ekskulScores) {
+            Object.assign(mergedEkskul, sRec.ekskulScores);
           }
         }
 
-        subjectScores[subj] = narVal;
-        if (typeof narVal === 'number') {
-          total += narVal;
+        subjectScores[subj] = finalScore;
+        if (typeof finalScore === 'number') {
+          total += finalScore;
           filledCount++;
-          if (narVal >= (sheet.kktp || 75)) tuntasCount++;
+          if (finalScore >= subjKktp) tuntasCount++;
         }
       });
 
+      const att = computeLegerAttendanceAbsenceSummary({
+        student,
+        dailyAttendances: state.dailyAttendances,
+        jurnalMengajar: state.jurnalMengajar,
+        absensiMapelDetails: state.absensiMapelDetails,
+        tahunAjaran,
+        semester,
+      });
       const avg = filledCount > 0 ? total / filledCount : 0;
+
       return {
         student,
         subjectScores,
@@ -2127,6 +2622,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         tuntasCount,
         percentTuntas: classSubjects.length > 0 ? Math.round((tuntasCount / classSubjects.length) * 100) : 0,
         rank: 0,
+        sakit: att.sakit,
+        izin: att.izin,
+        alpha: att.alpha,
+        ekskulScores: mergedEkskul,
       };
     });
 
@@ -2148,7 +2647,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
         const max = Math.max(...scores);
         const min = Math.min(...scores);
-        const tuntas = scores.filter((sc) => sc >= (sheet.kktp || 75)).length;
+        const tuntas = scores.filter((sc) => sc >= (sheet.kktp || 78)).length;
         subjectStats[subj] = { avg, max, min, tuntas };
       } else {
         subjectStats[subj] = { avg: 0, max: 0, min: 0, tuntas: 0 };
@@ -2156,99 +2655,42 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     });
 
     return { classSubjects, studentLeger, subjectStats };
-  }, [state.subjects, studentsInClass, tahunAjaran, semester, selectedClass, state.gradeRecapSheets, sheet.kktp]);
+  }, [state.subjects, studentsInClass, tahunAjaran, semester, selectedClass, state.gradeRecapSheets, state.dailyAttendances, state.jurnalMengajar, state.absensiMapelDetails, sheet.kktp]);
 
-  // Export Leger to Excel
-  const handleExportLegerExcel = () => {
-    const rows = legerData.studentLeger.map((item, idx) => {
-      const row: Record<string, any> = {
-        NO: idx + 1,
-        'NAMA SISWA': item.student.nama,
-        NISN: item.student.nisn,
-      };
-      legerData.classSubjects.forEach((subj) => {
-        row[subj] = item.subjectScores[subj] ?? '-';
+  // Export Leger to Excel (Strictly bound to tab4ViewMode: Active Class Leger vs Historical/Guide Leger)
+  const handleExportLegerExcel = async () => {
+    try {
+      if (tab4ViewMode === 'historical_leger') {
+        const currentHistRecord =
+          state.historicalLegers?.find((h) => h.id === selectedHistoricalId) ||
+          state.historicalLegers?.[0];
+        if (!currentHistRecord) {
+          showToast('Data Kosong', 'Belum ada leger historis yang tersedia untuk diekspor.', 'warning');
+          return;
+        }
+        const fileName = await exportHistoricalLegerExcelJS(currentHistRecord, school);
+        showToast('Export Leger Berhasil', `File Excel ${fileName} berhasil diunduh.`, 'success');
+        return;
+      }
+
+      const fileName = await exportLegerKelasExcelJS({
+        school,
+        selectedClass,
+        fase,
+        tahunAjaran,
+        semester,
+        waliKelasName: classObj?.waliKelas || teacherForSubject.name,
+        waliKelasNip: resolvedWaliKelasNip,
+        classSubjects: legerData.classSubjects,
+        subjectObjects: state.subjects || [],
+        studentLeger: legerData.studentLeger,
+        dailyAttendances: state.dailyAttendances,
       });
-      row['TOTAL'] = item.total;
-      row['RATA-RATA'] = item.avg.toFixed(1);
-      row['PERINGKAT'] = item.rank;
-      row['% TUNTAS'] = `${item.percentTuntas}%`;
-      return row;
-    });
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `Leger_${selectedClass}`);
-    XLSX.writeFile(wb, `Leger_Nilai_Kelas_${selectedClass}_${tahunAjaran.replace('/', '_')}_${semester}.xlsx`);
-    showToast('Export Leger Berhasil', `File Excel Leger nilai kelas ${selectedClass} berhasil diunduh.`, 'success');
-  };
-
-  // Print Leger PDF
-  const handlePrintLegerPDF = async () => {
-    const doc = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM],
-    });
-
-    const startY = await drawOfficialKop(doc, school, 10, { pageWidth: F4_PAPER_HEIGHT_MM });
-
-    doc.setFont('times', 'bold');
-    doc.setFontSize(11);
-    doc.text(`LEGER REKAPITULASI NILAI SISWA KELAS ${selectedClass}`, F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
-    doc.setFontSize(9);
-    doc.setFont('times', 'normal');
-    doc.text(`SEMESTER ${semester.toUpperCase()} TAHUN AJARAN ${tahunAjaran} - ${fase.toUpperCase()}`, F4_PAPER_HEIGHT_MM / 2, startY + 9, { align: 'center' });
-
-    const headRow = [
-      'NO',
-      'NAMA SISWA',
-      ...legerData.classSubjects.map((s) => s.length > 8 ? `${s.substring(0, 6)}..` : s),
-      'TOTAL',
-      'RATA',
-      'RANK',
-    ];
-
-    const bodyRows = legerData.studentLeger.map((item, idx) => [
-      idx + 1,
-      item.student.nama,
-      ...legerData.classSubjects.map((s) => item.subjectScores[s] ?? '-'),
-      item.total,
-      item.avg > 0 ? item.avg.toFixed(1) : '-',
-      `#${item.rank}`,
-    ]);
-
-    autoTable(doc, {
-      startY: startY + 13,
-      head: [headRow],
-      body: bodyRows,
-      styles: { font: 'times', fontSize: 7, cellPadding: 1.5, halign: 'center' },
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-      columnStyles: {
-        0: { cellWidth: 8 },
-        1: { cellWidth: 45, halign: 'left' },
-      },
-    });
-
-    const finalY = (doc as any).lastAutoTable?.finalY || startY + 80;
-
-    doc.setFontSize(8);
-    doc.text('Mengetahui,', MARGIN_LEFT_MM + 10, finalY + 8);
-    doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 10, finalY + 12);
-    doc.setFont('times', 'bold');
-    doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 10, finalY + 28);
-    doc.setFont('times', 'normal');
-    doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 10, finalY + 32);
-
-    doc.text(`Tumijajar, ${sheet.tanggalCetak || 'Desember 2026'}`, F4_PAPER_HEIGHT_MM - 75, finalY + 8);
-    doc.text(`Wali Kelas ${selectedClass}`, F4_PAPER_HEIGHT_MM - 75, finalY + 12);
-    doc.setFont('times', 'bold');
-    doc.text(formatAcademicTitles(classObj?.waliKelas || teacherForSubject.name), F4_PAPER_HEIGHT_MM - 75, finalY + 28);
-    doc.setFont('times', 'normal');
-    doc.text(`NIP. -`, F4_PAPER_HEIGHT_MM - 75, finalY + 32);
-
-    doc.autoPrint();
-    window.open(doc.output('bloburl'), '_blank');
+      showToast('Export Leger Berhasil', `File Excel ${fileName} (rumus aktif & format resmi) berhasil diunduh.`, 'success');
+    } catch (err: any) {
+      console.error('Export leger Excel error:', err);
+      showToast('Gagal Export Leger', err?.message || 'Terjadi kesalahan saat menyusun Excel Leger.', 'error');
+    }
   };
 
   // =========================================================================
@@ -2573,14 +3015,26 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
           {/* JALUR 2: OUTPUT DOKUMEN, FORMAT LEGER EXCEL, PREVIEW & EKSPOR PDF */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-700">
               <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded-lg text-[10.5px]">Jalur 2: Output &amp; Dokumen</span>
-              <span className="text-slate-400 hidden sm:inline">•</span>
-              <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">Format e-Rapor, unduh format template leger Excel, pratinjau &amp; cetak PDF</span>
+              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg text-[10px] font-extrabold">
+                Konteks Ekspor:{' '}
+                {activeTab === 'tab1'
+                  ? 'Rekapan Nilai Raport (3 Sheet)'
+                  : activeTab === 'tab2'
+                  ? 'Penilaian Pengetahuan & CP'
+                  : activeTab === 'tab3'
+                  ? 'Final Nilai Raport (Portrait A4)'
+                  : activeTab === 'tab_erapor'
+                  ? 'Format Resmi e-Rapor SMA'
+                  : tab4ViewMode === 'historical_leger'
+                  ? 'Leger Panduan / Historis'
+                  : `Leger Kelas ${selectedClass}`}
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* FITUR BARU: Unduh Format Leger Excel Resmi */}
+              {/* Unduh Format Leger Excel Resmi */}
               <button
                 type="button"
                 onClick={handleDownloadLegerTemplate}
@@ -2588,7 +3042,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 title="Unduh format template Excel leger nilai siswa lengkap dengan daftar siswa kelas aktif dan rumus penjumlahan/rata-rata"
               >
                 <FileDown className="w-4 h-4 text-emerald-600" />
-                <span>Unduh Format Leger Excel</span>
+                <span>Format Leger Excel</span>
               </button>
 
               {/* Format e-Rapor SMA */}
@@ -2606,18 +3060,26 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 <span className="px-1.5 py-0.2 rounded text-[9px] bg-cyan-400 text-slate-950 font-black uppercase">Resmi</span>
               </button>
 
-              {/* Export Rekap Excel */}
+              {/* Export Excel (Terikat Ketat pada Tab & Mode Aktif) */}
               <button
                 type="button"
                 onClick={handleExportExcel}
                 className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                title="Unduh seluruh rekap nilai dalam file Microsoft Excel (.xlsx)"
+                title="Unduh file Excel (.xlsx) berumus aktif sesuai dokumen yang sedang tampil di pratinjau"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Export Rekap Excel</span>
+                <span>
+                  {activeTab === 'tab4'
+                    ? tab4ViewMode === 'historical_leger'
+                      ? 'Export Excel Leger Panduan'
+                      : 'Export Leger Excel'
+                    : activeTab === 'tab_erapor'
+                    ? 'Export Excel e-Rapor'
+                    : 'Export Excel (3 Sheet)'}
+                </span>
               </button>
 
-              {/* FITUR BARU: Pratinjau PDF Lembar Aktif */}
+              {/* Pratinjau PDF Lembar Aktif */}
               <button
                 type="button"
                 onClick={() => {
@@ -2625,11 +3087,18 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   else if (activeTab === 'tab2') handleOpenTab2Preview();
                   else if (activeTab === 'tab_erapor') handleOpenTabERaporPreview();
                   else if (activeTab === 'tab3') handleOpenTab3Preview();
-                  else if (activeTab === 'tab4') handleOpenTab4LegerPreview();
-                  else handleOpenTab1Preview();
+                  else if (activeTab === 'tab4') {
+                    if (tab4ViewMode === 'historical_leger') {
+                      const rec = state.historicalLegers?.find((h) => h.id === selectedHistoricalId) || state.historicalLegers?.[0];
+                      if (rec) handleOpenHistoricalLegerPreview(rec);
+                      else handleOpenTab4LegerPreview();
+                    } else {
+                      handleOpenTab4LegerPreview();
+                    }
+                  } else handleOpenTab1Preview();
                 }}
                 className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-black text-xs shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                title="Lihat pratinjau dokumen PDF resmi F4 di layar sebelum dicetak"
+                title="Lihat pratinjau dokumen PDF resmi sesuai halaman aktif"
               >
                 <Eye className="w-3.5 h-3.5 text-indigo-600" />
                 <span>Pratinjau PDF Resmi</span>
@@ -2643,11 +3112,18 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   else if (activeTab === 'tab2') handleDownloadTab2PDF();
                   else if (activeTab === 'tab_erapor') handleDownloadTabERaporPDF();
                   else if (activeTab === 'tab3') handleDownloadTab3PDF();
-                  else if (activeTab === 'tab4') handleDownloadTab4LegerPDF();
-                  else handlePrintPDF();
+                  else if (activeTab === 'tab4') {
+                    if (tab4ViewMode === 'historical_leger') {
+                      const rec = state.historicalLegers?.find((h) => h.id === selectedHistoricalId) || state.historicalLegers?.[0];
+                      if (rec) handleDownloadHistoricalLegerPDF(rec);
+                      else handleDownloadTab4LegerPDF();
+                    } else {
+                      handleDownloadTab4LegerPDF();
+                    }
+                  } else handleDownloadTab1PDF();
                 }}
                 className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-bold text-xs shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                title="Cetak/ekspor dokumen resmi rekap nilai lengkap dengan kop kedinasan"
+                title="Unduh dokumen PDF resmi sesuai halaman yang sedang aktif"
               >
                 <Printer className="w-3.5 h-3.5 text-indigo-600" />
                 <span>Ekspor PDF Dokumen</span>
@@ -2971,64 +3447,464 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             </div>
           </div>
 
-          {/* Table Spreadsheet View */}
+          {/* Panel Parameter Absen, Katrol, Penyanding Nilai & Validasi Kelas X */}
+          <div className="p-3.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-amber-50/40 rounded-2xl border border-slate-200 space-y-3 text-xs">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {/* Box 1: Sinkronisasi Otomatis Portal Absensi (W8:W9 & Kolom O) */}
+              <div className="p-3 bg-white rounded-xl border border-sky-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-black text-slate-800 uppercase text-[11px]">
+                      Kehadiran ({sheetCalc.weightAbsenPercent}% NA)
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                        isAutoAbsenEnabled
+                          ? portalAttendanceSync.totalSessions > 0
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {isAutoAbsenEnabled ? (
+                        <>
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span>Tersinkronisasi dengan Portal Absensi</span>
+                        </>
+                      ) : (
+                        <span>Mode Manual Aktif</span>
+                      )}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-900">
+                    Total Pertemuan (W9)
+                  </span>
+                </div>
+
+                {/* Info Sumber & Timestamp */}
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-600 bg-sky-50/60 px-2.5 py-1.5 rounded-lg border border-sky-100">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-sky-900">
+                      {portalAttendanceSync.resolvedSourceUsed === 'jurnal_mapel'
+                        ? `Jurnal Mapel (${portalAttendanceSync.jurnalSessionCount} sesi)`
+                        : portalAttendanceSync.resolvedSourceUsed === 'daily_class'
+                        ? `Absensi Harian (${portalAttendanceSync.dailySessionCount} hari)`
+                        : 'Belum ada sesi di Portal'}
+                    </span>
+                    <span className="text-slate-400">&bull;</span>
+                    <span className="text-slate-500">
+                      Diperbarui: {formatSyncTimestampID(sheet.attendanceSyncConfig?.lastSyncedAt || portalAttendanceSync.syncedAt)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isLockedOrFinal}
+                    onClick={() => handleForceSyncPortalAttendance(false)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10.5px] cursor-pointer disabled:opacity-40 transition-colors"
+                    title="Tarik & hitung ulang data kehadiran terbaru dari Portal Absensi"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Sinkronkan Sekarang</span>
+                  </button>
+                </div>
+
+                {/* W9 Control & Source Switcher */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1">
+                    {isTotalAbsenManual || !isAutoAbsenEnabled ? (
+                      <>
+                        <input
+                          type="number"
+                          min={0}
+                          max={120}
+                          disabled={isLockedOrFinal}
+                          value={sheet.totalAbsenPertemuan ?? 0}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const updated: SubjectGradeRecapSheet = {
+                              ...sheet,
+                              totalAbsenPertemuan: val,
+                              attendanceSyncConfig: {
+                                ...(sheet.attendanceSyncConfig || {}),
+                                isTotalAbsenManual: true,
+                              },
+                            };
+                            setSheet(updated);
+                            saveGradeRecapSheet(updated);
+                          }}
+                          className="w-14 p-1.5 text-center bg-amber-50 border border-amber-400 rounded-lg font-black text-amber-950 outline-none disabled:opacity-50"
+                          title="Total pertemuan (diubah manual)"
+                        />
+                        {isAutoAbsenEnabled && (
+                          <button
+                            type="button"
+                            disabled={isLockedOrFinal}
+                            onClick={() =>
+                              handleUpdateAttendanceSyncConfig({ isTotalAbsenManual: false }, true)
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            title={`Kembalikan W9 ke jumlah sesi Portal (${portalAttendanceSync.totalSessions})`}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset W9</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-1 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1">
+                        <Lock className="w-3 h-3 text-sky-600 shrink-0" />
+                        <span className="font-black text-sky-950 text-xs tabular-nums min-w-[1.5rem] text-center">
+                          {sheetCalc.totalAbsenPertemuan}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isLockedOrFinal}
+                          onClick={() =>
+                            handleUpdateAttendanceSyncConfig({ isTotalAbsenManual: true }, true)
+                          }
+                          className="ml-1 text-[10px] font-bold text-sky-700 hover:text-sky-900 underline cursor-pointer disabled:opacity-40"
+                          title="Buka kunci Total Pertemuan (W9) untuk ubah manual"
+                        >
+                          Ubah
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <select
+                    disabled={isLockedOrFinal}
+                    value={sheet.attendanceSyncConfig?.sourceMode || 'auto'}
+                    onChange={(e) =>
+                      handleUpdateAttendanceSyncConfig(
+                        { sourceMode: e.target.value as AttendanceSyncSourceMode, autoSyncEnabled: true },
+                        true
+                      )
+                    }
+                    className="flex-1 min-w-[130px] p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-800 text-[10.5px] outline-none cursor-pointer disabled:opacity-50"
+                    title="Pilih sumber data Portal Absensi untuk Rekap Nilai"
+                  >
+                    <option value="auto">
+                      Otomatis (Mapel: {portalAttendanceSync.jurnalSessionCount} • Harian: {portalAttendanceSync.dailySessionCount})
+                    </option>
+                    <option value="jurnal_mapel">
+                      Jurnal Mapel ({portalAttendanceSync.jurnalSessionCount} sesi)
+                    </option>
+                    <option value="daily_class">
+                      Absensi Harian Kelas ({portalAttendanceSync.dailySessionCount} hari)
+                    </option>
+                  </select>
+
+                  {hasAnyManualAbsenOverride && (
+                    <button
+                      type="button"
+                      disabled={isLockedOrFinal}
+                      onClick={() => handleForceSyncPortalAttendance(true)}
+                      className="px-2 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      title="Hapus semua editan manual pada Total Pertemuan & baris siswa dan kembalikan 100% ke data Portal Absensi"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Semua ke Portal</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Audit Warning Banner (Unmatched portal entries / students without portal history) */}
+                {(portalAttendanceSync.unmatchedPortalStudents.length > 0 ||
+                  (portalAttendanceSync.totalSessions > 0 && portalAttendanceSync.studentsWithoutPortalHistoryCount > 0)) && (
+                  <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-900 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span>
+                          Audit Absensi:{' '}
+                          {portalAttendanceSync.studentsWithoutPortalHistoryCount > 0
+                            ? `${portalAttendanceSync.studentsWithoutPortalHistoryCount} siswa belum ada riwayat portal`
+                            : ''}
+                          {portalAttendanceSync.studentsWithoutPortalHistoryCount > 0 &&
+                          portalAttendanceSync.unmatchedPortalStudents.length > 0
+                            ? ' • '
+                            : ''}
+                          {portalAttendanceSync.unmatchedPortalStudents.length > 0
+                            ? `${portalAttendanceSync.unmatchedPortalStudents.length} entri portal tidak cocok dengan kelas`
+                            : ''}
+                        </span>
+                      </span>
+                      {portalAttendanceSync.unmatchedPortalStudents.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAttendanceAuditDetails((v) => !v)}
+                          className="font-black underline text-amber-800 hover:text-amber-950 cursor-pointer shrink-0"
+                        >
+                          {showAttendanceAuditDetails ? 'Tutup' : 'Detail'}
+                        </button>
+                      )}
+                    </div>
+                    {showAttendanceAuditDetails && portalAttendanceSync.unmatchedPortalStudents.length > 0 && (
+                      <ul className="pl-4 list-disc text-[9.5px] text-amber-800 space-y-0.5 max-h-20 overflow-y-auto">
+                        {portalAttendanceSync.unmatchedPortalStudents.map((u, i) => (
+                          <li key={`${u.portalStudentId}_${i}`}>
+                            {u.portalName} {u.nisn ? `(NISN ${u.nisn})` : ''} — {u.occurrences}x tercatat di portal (tidak ada di daftar siswa {selectedClass})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Box 2: Parameter Katrol (U12:U15) */}
+              <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-1.5 font-black text-slate-800 uppercase text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={isLockedOrFinal}
+                      checked={sheet.useKatrol !== false}
+                      onChange={(e) => {
+                        const updated = { ...sheet, useKatrol: e.target.checked };
+                        setSheet(updated);
+                        saveGradeRecapSheet(updated);
+                      }}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Rumus Katrol (NAR)</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">MAX: {sheetCalc.maxNa.toFixed(1)}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">MIN: {sheetCalc.minNa.toFixed(1)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 flex-1">
+                    <span className="text-[10.5px] font-bold text-slate-600 shrink-0">KKM:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={isLockedOrFinal || sheet.useKatrol === false}
+                      value={sheet.katrolKkm ?? sheet.kktp ?? 78}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(100, Number(e.target.value) || 78));
+                        const updated = { ...sheet, katrolKkm: val };
+                        setSheet(updated);
+                        saveGradeRecapSheet(updated);
+                      }}
+                      className="w-14 p-1 text-center bg-amber-50 border border-amber-300 rounded-lg font-black text-amber-950 outline-none disabled:opacity-40"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 flex-1">
+                    <span className="text-[10.5px] font-bold text-slate-600 shrink-0">Harapan:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={isLockedOrFinal || sheet.useKatrol === false}
+                      value={sheet.katrolNilaiHarapan ?? 90}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(100, Number(e.target.value) || 90));
+                        const updated = { ...sheet, katrolNilaiHarapan: val };
+                        setSheet(updated);
+                        saveGradeRecapSheet(updated);
+                      }}
+                      className="w-14 p-1 text-center bg-emerald-50 border border-emerald-300 rounded-lg font-black text-emerald-950 outline-none disabled:opacity-40"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Box 3: Penyanding Nilai (Leger Panduan) */}
+              <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-slate-800 uppercase text-[11px]">Penyanding Leger Panduan</span>
+                  {activeGuideLeger && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                      {activeGuideLeger.totalMatchedStudents}/{activeGuideLeger.totalStudentsImported} Cocok
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={selectedGuideLegerId || (activeGuideLeger ? activeGuideLeger.id : 'NONE')}
+                    onChange={(e) => setSelectedGuideLegerId(e.target.value)}
+                    className="flex-1 min-w-0 p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-[11px] text-slate-800 outline-none"
+                  >
+                    <option value="NONE">-- Nonaktif (Sembunyikan Kolom Panduan) --</option>
+                    {(state.historicalLegers || []).map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.title} ({h.kelasAsal})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setIsHistoricalImportOpen(true)}
+                    className="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                    title="Unggah Leger Panduan Excel baru"
+                  >
+                    + Unggah
+                  </button>
+                </div>
+                {activeGuideLeger && (
+                  <p className="text-[10px] text-slate-500 truncate">
+                    Mapel Panduan: <strong className="text-slate-800">{activeGuideSubjectKey || 'Tidak ditemukan di sheet panduan'}</strong>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Real-Time Status & Warning Banner Aturan Kelas X (Nilai 78/79 <= 3) */}
+            {sheetCalc.kelasXValidation.isKelasX && (
+              sheetCalc.kelasXValidation.isExceeded ? (
+                <div className="p-3 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 space-y-2 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-black text-xs text-rose-900">
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        PERINGATAN ATURAN KELAS X: {sheetCalc.kelasXValidation.count78And79} siswa bernilai akhir 78 atau 79 (Maksimal 3 siswa, kelebihan {sheetCalc.kelasXValidation.excessCount} siswa).
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-black text-[10px] uppercase shrink-0">
+                      Wajib Penyesuaian NILAI DEAL / Katrol
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sheetCalc.kelasXValidation.affectedStudents.map((st) => (
+                      <span key={st.studentId} className="px-2 py-0.5 rounded-lg bg-white border border-rose-300 text-[10.5px] font-bold text-rose-900">
+                        {st.studentName} ({st.score})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-[11px] font-bold text-emerald-900">
+                  <span className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Validasi Khusus Kelas X Terpenuhi (Batas maksimal 3 siswa bernilai akhir 78/79)</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-200/70 text-emerald-950 font-black">
+                    {sheetCalc.kelasXValidation.count78And79} / 3 Siswa
+                  </span>
+                </div>
+              )
+            )}
+          </div>
+
+          {/* Table Spreadsheet View (Exact Sheet 1: REKAPAN NILAI RAPORT) */}
           <div className="overflow-x-auto rounded-2xl border border-slate-300 shadow-xs">
             <table className="w-full text-xs text-left border-collapse">
               <thead>
                 <tr className="bg-slate-800 text-white font-black text-center uppercase tracking-wider">
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 w-10">No</th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 min-w-[200px] text-left">Nama</th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 w-16">Kelas</th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 w-10">No</th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 min-w-[190px] text-left">Nama</th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 w-16">Kelas</th>
                   <th colSpan={activeTPCount} className="p-2 border border-slate-700 bg-amber-600/95 text-amber-100">
                     NILAI SUMATIF
                   </th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 bg-blue-700 text-white w-20" title="Nilai Rata-rata Sumatif TP (Lingkup Materi)">
-                    NRS
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-blue-700 text-white w-16" title={`Rata-rata TP (Bobot ${sheetCalc.weightTPPercent}% NA)`}>
+                    NRH
                   </th>
                   <th colSpan={2} className="p-2 border border-slate-700 bg-indigo-700 text-indigo-100">
                     NS
                   </th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 bg-blue-700 text-white w-20" title="Nilai Rata-rata Sumatif Semester">
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-blue-700 text-white w-16" title={`Rata-rata PTS & PAS (Bobot ${sheetCalc.weightSemesterPercent}% NA)`}>
                     NRS
                   </th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 bg-orange-500 text-slate-950 font-black w-20" title="Nilai Akhir">
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-sky-700 text-white w-20" title={`Jumlah Kehadiran dari ${sheetCalc.totalAbsenPertemuan} Pertemuan`}>
+                    Jml Absen
+                  </th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-sky-800 text-white w-20" title={`Nilai Absen = (Jml/${sheetCalc.totalAbsenPertemuan})*100 (Bobot ${sheetCalc.weightAbsenPercent}% NA)`}>
+                    N. Absen
+                  </th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-orange-500 text-slate-950 font-black w-16" title="Nilai Akhir Mentah (50% NRH + 30% NRS + 20% Absen)">
                     NA
                   </th>
-                  <th rowSpan={2} className="p-2.5 border border-slate-700 bg-amber-400 text-slate-950 font-black w-20" title="Nilai Akhir Raport">
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-amber-400 text-slate-950 font-black w-16" title="Nilai Akhir Raport (Katrol)">
                     NAR
                   </th>
+                  <th rowSpan={2} className="p-2 border border-slate-700 bg-emerald-600 text-white font-black w-20" title="Nilai Deal Final (Isi jika ada penyesuaian manual)">
+                    NILAI DEAL
+                  </th>
+                  {activeGuideLeger && (
+                    <>
+                      <th rowSpan={2} className="p-2 border border-slate-700 bg-teal-700 text-teal-100 w-20" title={`Nilai pada ${activeGuideLeger.title}`}>
+                        Panduan
+                      </th>
+                      <th rowSpan={2} className="p-2 border border-slate-700 bg-teal-800 text-teal-100 w-16" title="Selisih (Nilai Final - Nilai Panduan)">
+                        Δ
+                      </th>
+                    </>
+                  )}
                 </tr>
                 <tr className="bg-slate-700 text-white font-bold text-center text-[11px]">
                   {activeTPKeys.map((k, i) => (
-                    <th key={k} className="p-1.5 border border-slate-600 bg-amber-500/20 text-amber-200 w-16">
+                    <th key={k} className="p-1.5 border border-slate-600 bg-amber-500/20 text-amber-200 w-14">
                       TP {i + 1}
                     </th>
                   ))}
-                  <th className="p-1.5 border border-slate-600 bg-indigo-600/30 text-indigo-200 w-16">PTS</th>
-                  <th className="p-1.5 border border-slate-600 bg-indigo-600/30 text-indigo-200 w-16">PAS</th>
+                  <th className="p-1.5 border border-slate-600 bg-indigo-600/30 text-indigo-200 w-14">PTS</th>
+                  <th className="p-1.5 border border-slate-600 bg-indigo-600/30 text-indigo-200 w-14">PAS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
                 {paginatedRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={6 + activeTPCount} className="p-8 text-center text-slate-500 italic">
+                    <td colSpan={(activeGuideLeger ? 13 : 11) + activeTPCount} className="p-8 text-center text-slate-500 italic">
                       Tidak ada data siswa ditemukan untuk kelas {selectedClass}.
                     </td>
                   </tr>
                 ) : (
                   paginatedRecords.map((r, idx) => {
                     const rowNumber = isAll ? idx + 1 : (safeCurrentPage - 1) * pageSize + idx + 1;
-                    const { nrsTP, nrsSemester, na, nar } = calculateStudentAverages(r);
-                    const kktp = sheet.kktp || 75;
-                    const isBelowKKTP = typeof nar === 'number' && nar < kktp;
+                    const {
+                      nrh,
+                      nrs,
+                      nilaiAbsen,
+                      na,
+                      nar,
+                      nilaiFinal,
+                      isKelasX78Or79,
+                    } = calculateStudentAverages(r);
+                    const kktp = sheet.kktp || 78;
+                    const effectiveScore = nilaiFinal ?? nar;
+                    const isBelowKKTP = typeof effectiveScore === 'number' && effectiveScore < kktp;
+
+                    const guideRow = activeGuideLeger
+                      ? findMatchingGuideRow(
+                          { id: r.studentId, nisn: r.nisn || studentNisnMap.get(r.studentId), nama: r.studentName },
+                          activeGuideLeger
+                        )
+                      : null;
+                    const guideScore =
+                      guideRow && activeGuideSubjectKey ? guideRow.scores?.[activeGuideSubjectKey] ?? null : null;
+                    const diffGuide =
+                      typeof nilaiFinal === 'number' && typeof guideScore === 'number'
+                        ? Math.round((nilaiFinal - guideScore) * 10) / 10
+                        : null;
 
                     return (
-                      <tr key={r.studentId} className="hover:bg-slate-50/80 transition-colors">
+                      <tr
+                        key={r.studentId}
+                        className={`transition-colors ${
+                          isKelasX78Or79 ? 'bg-rose-50/70 hover:bg-rose-100/70' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
                         <td className="p-2 text-center text-slate-500 border border-slate-200 font-bold">{rowNumber}</td>
-                        <td className="p-2 border border-slate-200 font-bold text-slate-900">{r.studentName}</td>
+                        <td className="p-2 border border-slate-200 font-bold text-slate-900">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span>{r.studentName}</span>
+                            {isKelasX78Or79 && (
+                              <span
+                                className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black shrink-0"
+                                title="Termasuk dalam kelompok nilai 78/79 Kelas X"
+                              >
+                                {nilaiFinal}
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="p-2 text-center border border-slate-200 text-slate-600">{r.kelas}</td>
 
-                        {/* Active TP Input Columns (Highlighted Soft Yellow) with keyboard nav & source badges */}
+                        {/* Active TP Input Columns */}
                         {activeTPKeys.map((tpKey) => {
                           const isManual = Boolean(r.manualFlags?.[tpKey]);
                           const syncSource = r.syncSources?.[tpKey];
@@ -3046,7 +3922,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                                   onChange={(e) => handleScoreChange(r.studentId, tpKey, e.target.value)}
                                   onKeyDown={(e) => handleCellKeyDown(e, rowNumber - 1, tpKey)}
                                   placeholder="-"
-                                  className="w-14 text-center py-1 bg-white border border-amber-300 rounded font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none disabled:opacity-50 text-xs"
+                                  className="w-12 text-center py-1 bg-white border border-amber-300 rounded font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none disabled:opacity-50 text-xs"
                                 />
                                 {syncSource && !isManual && (
                                   <span
@@ -3065,9 +3941,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           );
                         })}
 
-                        {/* NRS TP (Nilai Rata-rata Sumatif Lingkup Materi) */}
+                        {/* NRH (Rata-rata TP) */}
                         <td className="p-2 text-center border border-slate-200 bg-blue-50 font-black text-blue-900 text-xs">
-                          {nrsTP !== null ? nrsTP.toFixed(1) : '-'}
+                          {nrh !== null ? nrh.toFixed(1) : '-'}
                         </td>
 
                         {/* PTS Input */}
@@ -3084,7 +3960,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                               onChange={(e) => handleScoreChange(r.studentId, 'PTS', e.target.value)}
                               onKeyDown={(e) => handleCellKeyDown(e, rowNumber - 1, 'PTS')}
                               placeholder="-"
-                              className="w-14 text-center py-1 bg-white border border-indigo-200 rounded font-bold text-indigo-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:opacity-50 text-xs"
+                              className="w-12 text-center py-1 bg-white border border-indigo-200 rounded font-bold text-indigo-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:opacity-50 text-xs"
                             />
                             {r.syncSources?.['PTS'] && !r.manualFlags?.['PTS'] && (
                               <span
@@ -3115,7 +3991,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                               onChange={(e) => handleScoreChange(r.studentId, 'PAS', e.target.value)}
                               onKeyDown={(e) => handleCellKeyDown(e, rowNumber - 1, 'PAS')}
                               placeholder="-"
-                              className="w-14 text-center py-1 bg-white border border-indigo-200 rounded font-bold text-indigo-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:opacity-50 text-xs"
+                              className="w-12 text-center py-1 bg-white border border-indigo-200 rounded font-bold text-indigo-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:opacity-50 text-xs"
                             />
                             {r.syncSources?.['PAS'] && !r.manualFlags?.['PAS'] && (
                               <span
@@ -3134,15 +4010,179 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
                         {/* NRS Semester */}
                         <td className="p-2 text-center border border-slate-200 bg-blue-50 font-black text-blue-900 text-xs">
-                          {nrsSemester !== null ? nrsSemester.toFixed(1) : '-'}
+                          {nrs !== null ? Math.round(nrs) : '-'}
                         </td>
 
-                        {/* NA (Nilai Akhir) */}
-                        <td className="p-2 text-center border border-slate-200 bg-orange-50 font-black text-orange-950 text-xs">
-                          {na !== null ? na.toFixed(1) : '-'}
+                        {/* Jumlah Absen (Auto-Sync dari Portal Absensi + Breakdown Popover + Controlled Manual Override) */}
+                        <td className="p-1 text-center border border-slate-200 bg-sky-50/50 relative">
+                          {(() => {
+                            const breakdown =
+                              portalAttendanceSync.byStudentId.get(r.studentId) || r.attendanceBreakdown;
+                            const isManualAbsen = Boolean(r.manualFlags?.['ABSEN']);
+                            const isPopoverOpen = openAbsenPopoverId === r.studentId;
+                            const displayAbsen =
+                              typeof r.absenCount === 'number' && !isNaN(r.absenCount)
+                                ? Number.isInteger(r.absenCount)
+                                  ? r.absenCount
+                                  : r.absenCount.toFixed(1)
+                                : 0;
+
+                            return (
+                              <div className="relative flex flex-col items-center justify-center gap-0.5">
+                                {isManualAbsen || !isAutoAbsenEnabled ? (
+                                  <div className="flex items-center justify-center gap-0.5">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.5"
+                                      max={sheetCalc.totalAbsenPertemuan > 0 ? sheetCalc.totalAbsenPertemuan : 100}
+                                      disabled={isLockedOrFinal}
+                                      data-row={rowNumber - 1}
+                                      data-col="ABSEN"
+                                      value={r.absenCount ?? ''}
+                                      onChange={(e) => handleScoreChange(r.studentId, 'ABSEN', e.target.value)}
+                                      onKeyDown={(e) => handleCellKeyDown(e, rowNumber - 1, 'ABSEN')}
+                                      placeholder={String(sheetCalc.totalAbsenPertemuan)}
+                                      className="w-11 text-center py-0.5 bg-amber-50 border border-amber-400 rounded font-black text-amber-950 focus:ring-2 focus:ring-amber-500 outline-none disabled:opacity-50 text-xs"
+                                    />
+                                    {isAutoAbsenEnabled && !isLockedOrFinal && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResetStudentAbsenToPortal(r.studentId)}
+                                        className="p-0.5 rounded bg-slate-100 hover:bg-sky-100 text-slate-600 hover:text-sky-800 border border-slate-300 cursor-pointer"
+                                        title={`Reset ke Data Portal (${breakdown?.weightedPresence ?? 0})`}
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenAbsenPopoverId(isPopoverOpen ? null : r.studentId)
+                                    }
+                                    className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md border text-xs font-black transition-all cursor-pointer ${
+                                      breakdown && !breakdown.hasPortalHistory && portalAttendanceSync.totalSessions > 0
+                                        ? 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+                                        : 'bg-sky-100/80 border-sky-300 text-sky-950 hover:bg-sky-200/80'
+                                    }`}
+                                    title={
+                                      breakdown
+                                        ? breakdown.hasPortalHistory
+                                          ? `Klik untuk rincian H/S/I/A/D (${breakdown.hadir}H ${breakdown.sakit}S ${breakdown.izin}I ${breakdown.alpha}A ${breakdown.dispensasi}D)`
+                                          : 'Belum ada riwayat absensi di portal (klik untuk rincian atau ubah manual)'
+                                        : 'Klik untuk rincian absensi'
+                                    }
+                                  >
+                                    <span>{displayAbsen}</span>
+                                    <Info className="w-3 h-3 text-sky-600 shrink-0" />
+                                  </button>
+                                )}
+
+                                {isManualAbsen && (
+                                  <span className="px-1 py-0 rounded bg-amber-200 text-amber-950 text-[8.5px] font-black uppercase tracking-tight">
+                                    Manual
+                                  </span>
+                                )}
+                                {!isManualAbsen &&
+                                  breakdown &&
+                                  !breakdown.hasPortalHistory &&
+                                  portalAttendanceSync.totalSessions > 0 && (
+                                    <span
+                                      className="px-1 py-0 rounded bg-slate-200 text-slate-600 text-[8px] font-bold leading-tight"
+                                      title="Belum ada riwayat absensi di portal untuk siswa ini"
+                                    >
+                                      Belum ada riwayat
+                                    </span>
+                                  )}
+
+                                {/* Popover Rincian Status Absensi */}
+                                {isPopoverOpen && (
+                                  <div
+                                    className="fixed sm:absolute z-40 top-full left-1/2 -translate-x-1/2 mt-1 w-64 p-3 rounded-xl bg-white border border-slate-300 shadow-xl text-left text-[11px] space-y-2"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                                      <span className="font-black text-slate-900 truncate">{r.studentName}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setOpenAbsenPopoverId(null)}
+                                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+
+                                    {breakdown && breakdown.hasPortalHistory ? (
+                                      <>
+                                        <div className="grid grid-cols-3 gap-1 text-[10px] font-bold">
+                                          <div className="px-1.5 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-center">
+                                            Hadir: {breakdown.hadir}
+                                          </div>
+                                          <div className="px-1.5 py-1 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 text-center">
+                                            Dispen: {breakdown.dispensasi}
+                                          </div>
+                                          <div className="px-1.5 py-1 rounded bg-orange-50 text-orange-800 border border-orange-200 text-center">
+                                            Telat: {breakdown.terlambat}
+                                          </div>
+                                          <div className="px-1.5 py-1 rounded bg-blue-50 text-blue-800 border border-blue-200 text-center">
+                                            Sakit: {breakdown.sakit}
+                                          </div>
+                                          <div className="px-1.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 text-center">
+                                            Izin: {breakdown.izin}
+                                          </div>
+                                          <div className="px-1.5 py-1 rounded bg-rose-50 text-rose-800 border border-rose-200 text-center">
+                                            Alpha: {breakdown.alpha}
+                                          </div>
+                                        </div>
+                                        <p className="text-[10px] text-slate-600">
+                                          Kehadiran terbobot: <strong className="text-sky-800">{breakdown.weightedPresence}</strong> / {sheetCalc.totalAbsenPertemuan} sesi
+                                        </p>
+                                      </>
+                                    ) : (
+                                      <p className="text-[10.5px] text-slate-600 italic bg-slate-50 p-2 rounded-lg border border-slate-200">
+                                        Belum ada riwayat absensi di portal untuk siswa ini pada periode aktif.
+                                      </p>
+                                    )}
+
+                                    {!isLockedOrFinal && (
+                                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEnableStudentAbsenManual(r.studentId)}
+                                          className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Edit3 className="w-3 h-3" />
+                                          <span>Ubah Manual</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
 
-                        {/* NAR (Nilai Akhir Raport) */}
+                        {/* Nilai Absen Siswa */}
+                        <td className="p-2 text-center border border-slate-200 bg-sky-50 font-black text-sky-900 text-xs">
+                          {sheetCalc.totalAbsenPertemuan === 0
+                            ? '-'
+                            : nilaiAbsen !== null
+                            ? Math.round(nilaiAbsen)
+                            : 0}
+                        </td>
+
+                        {/* NA (Nilai Akhir Mentah) */}
+                        <td
+                          className="p-2 text-center border border-slate-200 bg-orange-50 font-black text-orange-950 text-xs"
+                          title={na !== null ? `NA persis: ${na.toFixed(2)}` : undefined}
+                        >
+                          {na !== null ? Math.round(na) : '-'}
+                        </td>
+
+                        {/* NAR (Nilai Akhir Raport / Katrol) */}
                         <td className={`p-2 text-center border border-slate-200 font-black text-sm ${
                           isBelowKKTP ? 'bg-rose-100 text-rose-900 border-rose-300' : 'bg-amber-300 text-slate-950'
                         }`}>
@@ -3155,6 +4195,53 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             '-'
                           )}
                         </td>
+
+                        {/* NILAI DEAL Input (Final manual override) */}
+                        <td className="p-1 text-center border border-slate-200 bg-emerald-50/70">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            disabled={isLockedOrFinal}
+                            data-row={rowNumber - 1}
+                            data-col="DEAL"
+                            value={r.nilaiDeal ?? ''}
+                            onChange={(e) => handleScoreChange(r.studentId, 'DEAL', e.target.value)}
+                            onKeyDown={(e) => handleCellKeyDown(e, rowNumber - 1, 'DEAL')}
+                            placeholder={nar !== null ? String(nar) : '-'}
+                            className={`w-14 text-center py-1 border rounded font-black outline-none disabled:opacity-50 text-xs ${
+                              isKelasX78Or79
+                                ? 'bg-rose-100 border-rose-400 text-rose-900 focus:ring-2 focus:ring-rose-500'
+                                : 'bg-white border-emerald-300 text-emerald-950 focus:ring-2 focus:ring-emerald-500'
+                            }`}
+                          />
+                        </td>
+
+                        {/* Penyanding Nilai (Leger Panduan) */}
+                        {activeGuideLeger && (
+                          <>
+                            <td className="p-2 text-center border border-slate-200 bg-teal-50/60 font-bold text-teal-900">
+                              {guideScore !== null ? guideScore : '-'}
+                            </td>
+                            <td className="p-2 text-center border border-slate-200 font-black text-[11px]">
+                              {diffGuide !== null ? (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded ${
+                                    diffGuide > 0
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : diffGuide < 0
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {diffGuide > 0 ? `+${diffGuide}` : diffGuide}
+                                </span>
+                              ) : (
+                                '-'
+                              )}
+                            </td>
+                          </>
+                        )}
                       </tr>
                     );
                   })
@@ -3375,7 +4462,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                     ) : (
                       paginatedRecords.map((r, idx) => {
                         const rowNumber = isAll ? idx + 1 : (safeCurrentPage - 1) * pageSize + idx + 1;
-                        const { nrsTP, maxTPCode, minTPCode } = calculateStudentAverages(r);
+                        const { nrsTP, nilaiFinal, maxTPCode, minTPCode } = calculateStudentAverages(r);
                         const generatedDesc = generateCompetencyText(r);
                         const hasManualOverride = Boolean(r.manualCompetencyDesc && r.manualCompetencyDesc.trim().length > 0);
 
@@ -3402,7 +4489,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             ))}
 
                             <td className="p-2 text-center border border-slate-200 bg-blue-100 font-black text-blue-950">
-                              {nrsTP !== null ? nrsTP.toFixed(1) : '-'}
+                              {nilaiFinal !== null ? nilaiFinal : nrsTP !== null ? Math.round(nrsTP) : '-'}
                             </td>
 
                             <td className="p-2 text-center border border-slate-200 bg-emerald-50 font-black text-emerald-800 text-[10px]">
@@ -4175,9 +5262,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
               <button
                 type="button"
-                onClick={handleOpenTab1Preview}
+                onClick={handleOpenTab3Preview}
                 className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-black text-xs shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
-                title="Lihat pratinjau lembar nilai resmi sebelum dicetak"
+                title="Lihat pratinjau dokumen Final Nilai Raport (A4 Portrait)"
               >
                 <Eye className="w-4 h-4 text-indigo-600" />
                 <span>Pratinjau PDF</span>
@@ -4185,9 +5272,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
               <button
                 type="button"
-                onClick={handleDownloadTab1PDF}
+                onClick={handleDownloadTab3PDF}
                 className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-md transition-all cursor-pointer flex items-center gap-1.5"
-                title="Unduh berkas PDF resmi F4 landscape"
+                title="Unduh berkas PDF resmi Final Nilai Raport (A4 Portrait)"
               >
                 <Printer className="w-4 h-4 text-amber-300" />
                 <span>Cetak / Ekspor PDF</span>
@@ -4243,7 +5330,8 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   ) : (
                     paginatedRecords.map((r, idx) => {
                       const rowNumber = isAll ? idx + 1 : (safeCurrentPage - 1) * pageSize + idx + 1;
-                      const { nar } = calculateStudentAverages(r);
+                      const { nilaiFinal, nar } = calculateStudentAverages(r);
+                      const displayNilai = nilaiFinal ?? nar;
                       const desc = generateCompetencyText(r);
 
                       return (
@@ -4251,7 +5339,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           <td className="p-2 text-center border border-slate-300 text-slate-500 font-bold">{rowNumber}</td>
                           <td className="p-2 border border-slate-300 font-bold text-slate-900">{r.studentName}</td>
                           <td className="p-2 text-center border border-slate-300 font-black text-indigo-900 bg-amber-50/50">
-                            {nar !== null ? nar : '-'}
+                            {displayNilai !== null ? displayNilai : '-'}
                           </td>
                           <td className="p-2 border border-slate-300 leading-relaxed text-slate-700">
                             {desc || '-'}
@@ -4361,6 +5449,36 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* Toggle Mode Penyanding Nilai (Leger Panduan) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowPenyandingTab4((prev) => !prev)}
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs border flex items-center gap-1.5 cursor-pointer transition-all ${
+                      showPenyandingTab4
+                        ? 'bg-teal-600 text-white border-teal-700 shadow-sm'
+                        : 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
+                    }`}
+                    title="Sandingkan leger kelas aktif dengan Leger Panduan yang diunggah"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Penyanding Nilai {showPenyandingTab4 ? '(Aktif)' : ''}</span>
+                  </button>
+
+                  {showPenyandingTab4 && (
+                    <select
+                      value={selectedGuideLegerId || (activeGuideLeger ? activeGuideLeger.id : 'NONE')}
+                      onChange={(e) => setSelectedGuideLegerId(e.target.value)}
+                      className="p-1.5 bg-teal-50 border border-teal-300 rounded-xl font-bold text-xs text-teal-950 outline-none"
+                    >
+                      <option value="NONE">-- Pilih Leger Panduan --</option>
+                      {(state.historicalLegers || []).map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.title} ({h.kelasAsal})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleDownloadLegerTemplate}
@@ -4415,18 +5533,39 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <th className="p-2 border border-slate-800 bg-blue-700 text-white w-20">RATA2</th>
                       <th className="p-2 border border-slate-800 bg-indigo-600 text-white w-16">RANK</th>
                       <th className="p-2 border border-slate-800 bg-emerald-700 text-white w-20">% TUNTAS</th>
+                      <th className="p-2 border border-slate-800 bg-sky-800 text-sky-100 w-10" title="Sakit">S</th>
+                      <th className="p-2 border border-slate-800 bg-sky-800 text-sky-100 w-10" title="Izin">I</th>
+                      <th className="p-2 border border-slate-800 bg-sky-800 text-sky-100 w-10" title="Tanpa Keterangan (Alpha)">A</th>
+                      {showPenyandingTab4 && activeGuideLeger && (
+                        <>
+                          <th className="p-2 border border-slate-800 bg-teal-700 text-teal-100 w-24">RATA PANDUAN</th>
+                          <th className="p-2 border border-slate-800 bg-teal-800 text-teal-100 w-16">Δ</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
                     {paginatedLegerStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={7 + legerData.classSubjects.length} className="p-8 text-center text-slate-500 italic">
+                        <td
+                          colSpan={(showPenyandingTab4 && activeGuideLeger ? 11 : 9) + legerData.classSubjects.length}
+                          className="p-8 text-center text-slate-500 italic"
+                        >
                           Tidak ada data siswa ditemukan untuk kelas {selectedClass}.
                         </td>
                       </tr>
                     ) : (
                       paginatedLegerStudents.map((item, idx) => {
                         const rowNumber = isLegerAll ? idx + 1 : (safeLegerCurrentPage - 1) * legerPageSize + idx + 1;
+                        const guideRow =
+                          showPenyandingTab4 && activeGuideLeger
+                            ? findMatchingGuideRow(item.student, activeGuideLeger)
+                            : null;
+                        const guideAvg = guideRow ? guideRow.averageScore ?? null : null;
+                        const diffAvg =
+                          item.avg > 0 && typeof guideAvg === 'number' && guideAvg > 0
+                            ? Math.round((item.avg - guideAvg) * 10) / 10
+                            : null;
 
                         return (
                           <tr key={item.student.id} className="hover:bg-slate-50">
@@ -4435,7 +5574,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
                             {legerData.classSubjects.map((s) => {
                               const score = item.subjectScores[s];
-                              const isUnder = typeof score === 'number' && score < (sheet.kktp || 75);
+                              const isUnder = typeof score === 'number' && score < (sheet.kktp || 78);
                               return (
                                 <td key={s} className={`p-2 text-center border border-slate-200 font-bold ${
                                   isUnder ? 'text-rose-600 bg-rose-50/50' : 'text-slate-800'
@@ -4457,6 +5596,33 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             <td className="p-2 text-center border border-slate-200 bg-emerald-50 font-black text-emerald-900 text-xs">
                               {item.percentTuntas}%
                             </td>
+                            <td className="p-2 text-center border border-slate-200 bg-sky-50/40 font-bold text-slate-700">{item.sakit}</td>
+                            <td className="p-2 text-center border border-slate-200 bg-sky-50/40 font-bold text-slate-700">{item.izin}</td>
+                            <td className="p-2 text-center border border-slate-200 bg-sky-50/40 font-bold text-slate-700">{item.alpha}</td>
+                            {showPenyandingTab4 && activeGuideLeger && (
+                              <>
+                                <td className="p-2 text-center border border-slate-200 bg-teal-50/60 font-black text-teal-900">
+                                  {typeof guideAvg === 'number' && guideAvg > 0 ? guideAvg.toFixed(1) : '-'}
+                                </td>
+                                <td className="p-2 text-center border border-slate-200 font-black text-[11px]">
+                                  {diffAvg !== null ? (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded ${
+                                        diffAvg > 0
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : diffAvg < 0
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : 'bg-slate-100 text-slate-700'
+                                      }`}
+                                    >
+                                      {diffAvg > 0 ? `+${diffAvg}` : diffAvg}
+                                    </span>
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                              </>
+                            )}
                           </tr>
                         );
                       })
@@ -4471,7 +5637,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.avg > 0 ? legerData.subjectStats[s].avg.toFixed(1) : '-'}
                         </td>
                       ))}
-                      <td colSpan={4} className="p-2 bg-slate-200 text-slate-600">-</td>
+                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-200 text-slate-600">-</td>
                     </tr>
                     <tr className="bg-slate-50 font-bold text-slate-700 text-center text-[11px]">
                       <td colSpan={2} className="p-2 text-left uppercase text-emerald-700">Nilai Tertinggi</td>
@@ -4480,7 +5646,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.max > 0 ? legerData.subjectStats[s].max : '-'}
                         </td>
                       ))}
-                      <td colSpan={4} className="p-2 bg-slate-100 text-slate-600">-</td>
+                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-100 text-slate-600">-</td>
                     </tr>
                     <tr className="bg-slate-50 font-bold text-slate-700 text-center text-[11px]">
                       <td colSpan={2} className="p-2 text-left uppercase text-rose-700">Nilai Terendah</td>
@@ -4489,7 +5655,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.min > 0 ? legerData.subjectStats[s].min : '-'}
                         </td>
                       ))}
-                      <td colSpan={4} className="p-2 bg-slate-100 text-slate-600">-</td>
+                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-100 text-slate-600">-</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -4569,6 +5735,15 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           >
                             <Upload className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Impor Leger Lain</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleExportLegerExcel}
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Export Excel (.xlsx)</span>
                           </button>
 
                           <button
@@ -5057,7 +6232,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       </AnimatePresence>
 
       {/* ========================================================================= */}
-      {/* MODAL 3: PENGATURAN BOBOT & KKTP                                          */}
+      {/* MODAL 3: PENGATURAN BOBOT, ABSEN, KATROL & KKTP                           */}
       {/* ========================================================================= */}
       <AnimatePresence>
         {isWeightModalOpen && (
@@ -5066,12 +6241,12 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
+              className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 text-slate-800 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Sliders className="w-5 h-5 text-amber-600 shrink-0" />
-                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Pengaturan Bobot &amp; KKTP</h3>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Pengaturan Bobot, Absen, Katrol &amp; KKTP</h3>
                 </div>
                 <button onClick={() => setIsWeightModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
@@ -5080,14 +6255,14 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
               <div className="p-5 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <div className="space-y-2">
-                  <label className="font-bold text-slate-800 block">Bobot Kalkulasi Nilai Akhir (NA):</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <label className="font-bold text-slate-800 block">Bobot Kalkulasi Nilai Akhir Mentah (NA = 50% NRH + 30% NRS + 20% Absen):</label>
+                  <div className="grid grid-cols-3 gap-2.5">
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                      <span className="text-[11px] text-slate-500 font-semibold block">% NRS TP (Lingkup Materi)</span>
+                      <span className="text-[11px] text-slate-500 font-semibold block">% NRH (TP)</span>
                       <input
                         type="number"
-                        value={sheet.weightTPPercent}
-                        onChange={(e) => setSheet({ ...sheet, weightTPPercent: Number(e.target.value) || 50 })}
+                        value={sheet.weightTPPercent ?? 50}
+                        onChange={(e) => setSheet({ ...sheet, weightTPPercent: Number(e.target.value) || 0 })}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
@@ -5095,17 +6270,26 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <span className="text-[11px] text-slate-500 font-semibold block">% NRS Semester</span>
                       <input
                         type="number"
-                        value={sheet.weightSemesterPercent}
-                        onChange={(e) => setSheet({ ...sheet, weightSemesterPercent: Number(e.target.value) || 50 })}
+                        value={sheet.weightSemesterPercent ?? 30}
+                        onChange={(e) => setSheet({ ...sheet, weightSemesterPercent: Number(e.target.value) || 0 })}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
+                      />
+                    </div>
+                    <div className="p-2.5 bg-sky-50 border border-sky-200 rounded-xl space-y-1">
+                      <span className="text-[11px] text-sky-700 font-semibold block">% Nilai Absen</span>
+                      <input
+                        type="number"
+                        value={sheet.weightAbsenPercent ?? 20}
+                        onChange={(e) => setSheet({ ...sheet, weightAbsenPercent: Number(e.target.value) || 0 })}
+                        className="w-full p-2 bg-white border border-sky-300 rounded-lg font-bold text-sky-950 text-center text-sm"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="font-bold text-slate-800 block">Bobot Semester (PTS vs PAS):</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <label className="font-bold text-slate-800 block">Bobot Semester (PTS vs PAS) &amp; Total Pertemuan Absen:</label>
+                  <div className="grid grid-cols-3 gap-2.5">
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                       <span className="text-[11px] text-slate-500 font-semibold block">% PTS (ASTS)</span>
                       <input
@@ -5124,17 +6308,201 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
+                    <div className="p-2.5 bg-sky-50 border border-sky-200 rounded-xl space-y-1">
+                      <span className="text-[11px] text-sky-700 font-semibold block">Total Absen (W9)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!isTotalAbsenManual && isAutoAbsenEnabled}
+                        value={sheet.totalAbsenPertemuan ?? 0}
+                        onChange={(e) =>
+                          setSheet({
+                            ...sheet,
+                            totalAbsenPertemuan: Math.max(0, Number(e.target.value) || 0),
+                            attendanceSyncConfig: {
+                              ...(sheet.attendanceSyncConfig || {}),
+                              isTotalAbsenManual: true,
+                            },
+                          })
+                        }
+                        className="w-full p-2 bg-white border border-sky-300 rounded-lg font-bold text-sky-950 text-center text-sm disabled:bg-sky-100/70"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-800 block">Kriteria Ketercapaian Tujuan Pembelajaran (KKTP):</label>
-                  <input
-                    type="number"
-                    value={sheet.kktp}
-                    onChange={(e) => setSheet({ ...sheet, kktp: Number(e.target.value) || 75 })}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-xl font-bold text-slate-900 text-center text-sm"
-                  />
+                {/* Konfigurasi Sinkronisasi Otomatis Portal Absensi & Bobot Status */}
+                <div className="p-3 bg-sky-50/80 border border-sky-200 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-sky-950">Sinkronisasi Portal Absensi &amp; Bobot Kehadiran</span>
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-sky-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sheet.attendanceSyncConfig?.autoSyncEnabled !== false}
+                        onChange={(e) =>
+                          setSheet({
+                            ...sheet,
+                            attendanceSyncConfig: {
+                              ...(sheet.attendanceSyncConfig || {}),
+                              autoSyncEnabled: e.target.checked,
+                            },
+                          })
+                        }
+                        className="rounded border-sky-400 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>Auto-Sync Aktif</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-600 font-semibold block">Sumber Data Portal</span>
+                      <select
+                        value={sheet.attendanceSyncConfig?.sourceMode || 'auto'}
+                        onChange={(e) =>
+                          setSheet({
+                            ...sheet,
+                            attendanceSyncConfig: {
+                              ...(sheet.attendanceSyncConfig || {}),
+                              sourceMode: e.target.value as AttendanceSyncSourceMode,
+                            },
+                          })
+                        }
+                        className="w-full p-2 bg-white border border-sky-300 rounded-lg font-bold text-slate-900 text-xs"
+                      >
+                        <option value="auto">Otomatis (Jurnal Mapel -&gt; Harian)</option>
+                        <option value="jurnal_mapel">Jurnal Absensi Mapel ({portalAttendanceSync.jurnalSessionCount} sesi)</option>
+                        <option value="daily_class">Absensi Harian Kelas ({portalAttendanceSync.dailySessionCount} hari)</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSheet({
+                            ...sheet,
+                            attendanceSyncConfig: {
+                              ...(sheet.attendanceSyncConfig || {}),
+                              isTotalAbsenManual: !sheet.attendanceSyncConfig?.isTotalAbsenManual,
+                            },
+                          })
+                        }
+                        className="w-full p-2 rounded-lg bg-white hover:bg-sky-100 border border-sky-300 font-bold text-sky-900 text-xs cursor-pointer"
+                      >
+                        {sheet.attendanceSyncConfig?.isTotalAbsenManual
+                          ? 'Kunci Kembali Total W9 ke Portal'
+                          : 'Buka Edit Manual Total W9'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const w = resolveAttendanceWeights(sheet.attendanceSyncConfig);
+                    const updateW = (key: 'dispensasiWeight' | 'terlambatWeight' | 'sakitWeight' | 'izinWeight', v: number) =>
+                      setSheet({
+                        ...sheet,
+                        attendanceSyncConfig: {
+                          ...(sheet.attendanceSyncConfig || {}),
+                          [key]: v,
+                        },
+                      });
+                    return (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] text-slate-600 font-semibold block">Dispensasi (D)</span>
+                          <select
+                            value={w.dispensasiWeight}
+                            onChange={(e) => updateW('dispensasiWeight', Number(e.target.value))}
+                            className="w-full p-1.5 bg-white border border-sky-300 rounded-lg font-bold text-slate-900 text-xs text-center"
+                          >
+                            <option value={1}>1 (100% Hadir)</option>
+                            <option value={0.5}>0.5 (Parsial)</option>
+                            <option value={0}>0 (Tidak Dihitung)</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] text-slate-600 font-semibold block">Terlambat (T)</span>
+                          <select
+                            value={w.terlambatWeight}
+                            onChange={(e) => updateW('terlambatWeight', Number(e.target.value))}
+                            className="w-full p-1.5 bg-white border border-sky-300 rounded-lg font-bold text-slate-900 text-xs text-center"
+                          >
+                            <option value={1}>1 (100% Hadir)</option>
+                            <option value={0.5}>0.5 (Parsial)</option>
+                            <option value={0}>0 (Tidak Dihitung)</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] text-slate-600 font-semibold block">Sakit (S)</span>
+                          <select
+                            value={w.sakitWeight}
+                            onChange={(e) => updateW('sakitWeight', Number(e.target.value))}
+                            className="w-full p-1.5 bg-white border border-sky-300 rounded-lg font-bold text-slate-900 text-xs text-center"
+                          >
+                            <option value={0}>0 (Default)</option>
+                            <option value={0.5}>0.5 (Parsial)</option>
+                            <option value={1}>1 (Penuh)</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] text-slate-600 font-semibold block">Izin (I)</span>
+                          <select
+                            value={w.izinWeight}
+                            onChange={(e) => updateW('izinWeight', Number(e.target.value))}
+                            className="w-full p-1.5 bg-white border border-sky-300 rounded-lg font-bold text-slate-900 text-xs text-center"
+                          >
+                            <option value={0}>0 (Default)</option>
+                            <option value={0.5}>0.5 (Parsial)</option>
+                            <option value={1}>1 (Penuh)</option>
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  <p className="text-[10px] text-sky-800">
+                    Catatan: Hadir (H) selalu berbobot <strong>1</strong> dan Alpha (A) selalu berbobot <strong>0</strong>.
+                  </p>
+                </div>
+
+                <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-3">
+                  <label className="flex items-center justify-between font-bold text-slate-900 cursor-pointer">
+                    <span>Aktifkan Rumus Konversi / Katrol (NAR = U14 + (NA-MIN)/(MAX-MIN)*(U15-U14))</span>
+                    <input
+                      type="checkbox"
+                      checked={sheet.useKatrol !== false}
+                      onChange={(e) => setSheet({ ...sheet, useKatrol: e.target.checked })}
+                      className="rounded border-amber-400 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-600 font-semibold block">KKM Katrol (U14)</span>
+                      <input
+                        type="number"
+                        value={sheet.katrolKkm ?? sheet.kktp ?? 78}
+                        onChange={(e) => setSheet({ ...sheet, katrolKkm: Number(e.target.value) || 78 })}
+                        className="w-full p-2 bg-white border border-amber-300 rounded-lg font-bold text-amber-950 text-center text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-600 font-semibold block">Nilai Harapan (U15)</span>
+                      <input
+                        type="number"
+                        value={sheet.katrolNilaiHarapan ?? 90}
+                        onChange={(e) => setSheet({ ...sheet, katrolNilaiHarapan: Number(e.target.value) || 90 })}
+                        className="w-full p-2 bg-white border border-emerald-300 rounded-lg font-bold text-emerald-950 text-center text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-600 font-semibold block">KKTP (N5)</span>
+                      <input
+                        type="number"
+                        value={sheet.kktp ?? 78}
+                        onChange={(e) => setSheet({ ...sheet, kktp: Number(e.target.value) || 78 })}
+                        className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -5144,7 +6512,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   onClick={() => {
                     saveGradeRecapSheet(sheet);
                     setIsWeightModalOpen(false);
-                    showToast('Pengaturan Diterapkan', 'Konfigurasi bobot dan KKTP berhasil disimpan.', 'success');
+                    showToast('Pengaturan Diterapkan', 'Konfigurasi bobot, absen, katrol, dan KKTP berhasil disimpan.', 'success');
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs cursor-pointer shadow-md"
                 >
@@ -5565,7 +6933,90 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           highestScore: sheetMetrics.highestScore,
           lowestScore: sheetMetrics.lowestScore,
         }}
+        kelasXWarning={sheetCalc.kelasXValidation.isExceeded ? sheetCalc.kelasXValidation : undefined}
       />
+
+      {/* ========================================================================= */}
+      {/* MODAL PERINGATAN EKSPOR KELAS X (NILAI 78/79 > 3 SISWA)                   */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {pendingExportAction && (
+          <div className="fixed inset-0 z-50 flex justify-center items-center p-4 bg-slate-950/80 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-rose-300 overflow-hidden text-slate-800"
+            >
+              <div className="px-6 py-4 bg-rose-600 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <ShieldAlert className="w-5 h-5 text-amber-200 shrink-0" />
+                  <h3 className="font-black text-sm uppercase tracking-wide">
+                    Peringatan Validasi Nilai Kelas X ({sheet.kelas})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingExportAction(null)}
+                  className="p-1 rounded-lg hover:bg-rose-700 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4 text-xs">
+                <p className="font-semibold text-slate-700 leading-relaxed">
+                  Pada kelas <strong className="text-slate-900">{sheet.kelas}</strong> saat ini terdapat{' '}
+                  <strong className="text-rose-700">{sheetCalc.kelasXValidation.count78And79} siswa</strong> yang memperoleh nilai akhir{' '}
+                  <strong>78 atau 79</strong> (batas ketentuan maksimal adalah <strong>3 siswa</strong>, kelebihan{' '}
+                  <strong>{sheetCalc.kelasXValidation.excessCount} siswa</strong>).
+                </p>
+
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl space-y-2 max-h-40 overflow-y-auto">
+                  <span className="font-black text-rose-900 block uppercase text-[10.5px]">
+                    Daftar Siswa Bernilai 78 / 79:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sheetCalc.kelasXValidation.affectedStudents.map((st) => (
+                      <span
+                        key={st.studentId}
+                        className="px-2 py-0.5 rounded-lg bg-white border border-rose-300 font-bold text-rose-900 text-[11px]"
+                      >
+                        {st.studentName} ({st.score})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Disarankan menyesuaikan kolom <strong>NILAI DEAL</strong> atau parameter <strong>Katrol</strong> terlebih dahulu sebelum mengekspor dokumen resmi.
+                </p>
+              </div>
+
+              <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingExportAction(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer"
+                >
+                  Batal &amp; Perbaiki Nilai
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const fn = pendingExportAction;
+                    setPendingExportAction(null);
+                    if (fn) await fn();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs shadow-md cursor-pointer"
+                >
+                  Tetap Ekspor Dokumen
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* ========================================================================= */}
       {/* MODAL IMPOR LEGER HISTORIS EXCEL (TAHUN & KELAS SEBELUMNYA)               */}

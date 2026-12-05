@@ -1,30 +1,56 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { SchoolInfo, SubjectGradeRecapSheet, StudentGradeRecord, HistoricalLegerImportRecord } from '../types';
-import { drawOfficialKop, F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM, MARGIN_LEFT_MM } from './pdfExport';
+import {
+  HistoricalLegerImportRecord,
+  SchoolInfo,
+  StudentGradeRecord,
+  SubjectGradeRecapSheet,
+} from '../types';
+import { drawOfficialKop, F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM, MARGIN_LEFT_MM } from './pdfExport';
 import { formatAcademicTitles, getKKTPKategori } from './kktpHelper';
 import { formatMataPelajaran } from './subjectNormalization';
+import {
+  buildCompetencyDescription,
+  calculateGradeRecapSheetMetrics,
+  CompetencyStyleType,
+} from './gradeRecapCalculator';
 
-// Helper to calculate Nilai Akhir Rapor (NAR)
+const A4_PORTRAIT_WIDTH_MM = 210;
+const A4_PORTRAIT_HEIGHT_MM = 297;
+
+// Helper to calculate Nilai Akhir Rapor (NAR) for external callers
 export const calculateNAR = (
   record: StudentGradeRecord,
   weightTP: number = 50,
-  weightSemester: number = 50
+  weightSemester: number = 30,
+  weightAbsen: number = 20,
+  totalAbsenPertemuan: number = 8
 ): number | null => {
+  if (typeof record.nilaiDeal === 'number' && !isNaN(record.nilaiDeal)) {
+    return Math.round(record.nilaiDeal);
+  }
+
   const tpScores = record.tpScores || {};
   const tpValues = Object.values(tpScores).filter((v): v is number => typeof v === 'number' && !isNaN(v));
-  const nrsTP = tpValues.length > 0 ? tpValues.reduce((a, b) => a + b, 0) / tpValues.length : null;
+  const nrh = tpValues.length > 0 ? tpValues.reduce((a, b) => a + b, 0) / tpValues.length : null;
 
-  let semValues: number[] = [];
-  if (typeof record.ptsScore === 'number' && !isNaN(record.ptsScore)) semValues.push(record.ptsScore);
-  if (typeof record.pasScore === 'number' && !isNaN(record.pasScore)) semValues.push(record.pasScore);
-  const nrsSemester = semValues.length > 0 ? semValues.reduce((a, b) => a + b, 0) / semValues.length : null;
+  const hasPts = typeof record.ptsScore === 'number' && !isNaN(record.ptsScore);
+  const hasPas = typeof record.pasScore === 'number' && !isNaN(record.pasScore);
+  let nrs: number | null = null;
+  if (hasPts || hasPas) {
+    nrs = ((hasPts ? Number(record.ptsScore) : 0) + (hasPas ? Number(record.pasScore) : 0)) / 2;
+  }
 
-  if (nrsTP === null && nrsSemester === null) return null;
-  if (nrsTP !== null && nrsSemester === null) return Math.round(nrsTP);
-  if (nrsTP === null && nrsSemester !== null) return Math.round(nrsSemester);
+  const hasAbsen = typeof record.absenCount === 'number' && !isNaN(record.absenCount);
+  const nilaiAbsen = hasAbsen ? (Math.max(0, Number(record.absenCount)) / Math.max(1, totalAbsenPertemuan)) * 100 : null;
 
-  const na = (nrsTP! * (weightTP / 100)) + (nrsSemester! * (weightSemester / 100));
+  if (nrh === null && nrs === null && nilaiAbsen === null) return null;
+
+  const wTotal = weightTP + weightSemester + weightAbsen || 100;
+  const na =
+    (weightTP / wTotal) * (nrh ?? 0) +
+    (weightSemester / wTotal) * (nrs ?? 0) +
+    (weightAbsen / wTotal) * (nilaiAbsen ?? 0);
   return Math.round(na);
 };
 
@@ -37,7 +63,7 @@ export const calculateRataTP = (record: StudentGradeRecord): number | null => {
 };
 
 // Helper for Predicate & Category
-export const getPredikatKeterangan = (nilai: number | null, kktp: number = 75) => {
+export const getPredikatKeterangan = (nilai: number | null, kktp: number = 78) => {
   if (nilai === null || isNaN(nilai)) return { predikat: '-', keterangan: 'Belum Dinilai', tuntas: false };
   const info = getKKTPKategori(nilai);
   return {
@@ -48,342 +74,147 @@ export const getPredikatKeterangan = (nilai: number | null, kktp: number = 75) =
 };
 
 /**
- * 1. TAB 1: REKAP NILAI RAPORT (SUMATIF & AKHIR)
+ * 1. TAB 1: REKAPAN NILAI RAPORT (Landscape F4 — matching Sheet 1 50/30/20 + Absen + Katrol + DEAL)
  */
 export async function generateTab1NilaiRaportPDF(
   sheet: SubjectGradeRecapSheet,
   school: SchoolInfo
 ): Promise<{ doc: jsPDF; blobUrl: string }> {
   const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM],
-  });
-
-  const startY = await drawOfficialKop(doc, school, 10);
-
-  // Document Title
-  doc.setFont('times', 'bold');
-  doc.setFontSize(11);
-  doc.text('DAFTAR REKAPITULASI NILAI RAPOR PESERTA DIDIK', F4_PAPER_WIDTH_MM / 2, startY + 4, { align: 'center' });
-  doc.setFontSize(9);
-  doc.setFont('times', 'normal');
-  doc.text(
-    `TAHUN PELAJARAN ${sheet.tahunAjaran} - SEMESTER ${sheet.semester.toUpperCase()} (${sheet.fase.toUpperCase()})`,
-    F4_PAPER_WIDTH_MM / 2,
-    startY + 8.5,
-    { align: 'center' }
-  );
-
-  // Metadata Subheader
-  doc.setFontSize(8.5);
-  const leftX = MARGIN_LEFT_MM;
-  const rightX = F4_PAPER_WIDTH_MM / 2 + 5;
-  const metaY = startY + 13;
-
-  doc.text(`Mata Pelajaran : ${formatMataPelajaran(sheet.mataPelajaran)}`, leftX, metaY);
-  doc.text(`Kelas / Rombel : ${sheet.kelas}`, leftX, metaY + 4.5);
-  doc.text(`Kriteria KKTP   : ${sheet.kktp}`, leftX, metaY + 9);
-
-  doc.text(`Guru Pengampu : ${formatAcademicTitles(sheet.guruName)}`, rightX, metaY);
-  doc.text(`NIP Guru      : ${sheet.guruNip || '-'}`, rightX, metaY + 4.5);
-  doc.text(
-    `Bobot Nilai   : TP (${sheet.weightTPPercent}%) | PTS (${sheet.weightPTSPercent || 50}%) | PAS (${sheet.weightPASPercent || 50}%)`,
-    rightX,
-    metaY + 9
-  );
-
-  // Status Lock Stamp if locked
-  if (sheet.isFinalLocked) {
-    doc.setFont('times', 'bold');
-    doc.setTextColor(180, 20, 20);
-    doc.text('[ STATUS: DOKUMEN RESMI TERSIMPAN PERMANEN (FINAL) ]', F4_PAPER_WIDTH_MM / 2, metaY + 14, { align: 'center' });
-    doc.setTextColor(0, 0, 0);
-  }
-
-  // Table Columns
-  const head = [
-    ['NO', 'NISN', 'NAMA LENGKAP SISWA', 'RATA TP', 'PTS/ASTS', 'PAS/ASAS', 'NILAI AKHIR', 'PRED', 'KET KETERCAPAIAN']
-  ];
-
-  const body = sheet.studentRecords.map((r, idx) => {
-    const rTp = calculateRataTP(r);
-    const nar = calculateNAR(r, sheet.weightTPPercent, sheet.weightSemesterPercent);
-    const predInfo = getPredikatKeterangan(nar, sheet.kktp);
-
-    return [
-      idx + 1,
-      r.nisn || '-',
-      r.studentName,
-      rTp !== null ? rTp : '-',
-      r.ptsScore !== null && !isNaN(r.ptsScore) ? r.ptsScore : '-',
-      r.pasScore !== null && !isNaN(r.pasScore) ? r.pasScore : '-',
-      nar !== null ? nar : '-',
-      predInfo.predikat,
-      predInfo.keterangan,
-    ];
-  });
-
-  autoTable(doc, {
-    startY: sheet.isFinalLocked ? metaY + 17 : metaY + 14,
-    head: head,
-    body: body,
-    styles: { font: 'times', fontSize: 8, cellPadding: 2, halign: 'center' },
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 24 },
-      2: { cellWidth: 56, halign: 'left' },
-      3: { cellWidth: 16 },
-      4: { cellWidth: 16 },
-      5: { cellWidth: 16 },
-      6: { cellWidth: 18, fontStyle: 'bold' },
-      7: { cellWidth: 12 },
-      8: { cellWidth: 26 },
-    },
-    didDrawPage: (data) => {
-      const pageNumber = data.pageNumber;
-      doc.setFontSize(7);
-      doc.setFont('times', 'italic');
-      doc.text(
-        `SiMantri Academic System - Halaman ${pageNumber} | Dicetak: ${new Date().toLocaleDateString('id-ID')}`,
-        MARGIN_LEFT_MM,
-        F4_PAPER_HEIGHT_MM - 8
-      );
-    },
-  });
-
-  const finalY = (doc as any).lastAutoTable?.finalY || startY + 120;
-  const sigY = finalY > F4_PAPER_HEIGHT_MM - 60 ? 25 : finalY + 8;
-  if (finalY > F4_PAPER_HEIGHT_MM - 60) {
-    doc.addPage();
-  }
-
-  // Signature Block
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Mengetahui,', MARGIN_LEFT_MM + 6, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 6, sigY + 4);
-  doc.setFont('times', 'bold');
-  doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 6, sigY + 22);
-  doc.setFont('times', 'normal');
-  doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 6, sigY + 26);
-
-  const rightSigX = F4_PAPER_WIDTH_MM - 75;
-  doc.text(`Tumijajar, ${sheet.tanggalCetak || 'Desember 2026'}`, rightSigX, sigY);
-  doc.text('Guru Mata Pelajaran,', rightSigX, sigY + 4);
-  doc.setFont('times', 'bold');
-  doc.text(formatAcademicTitles(sheet.guruName), rightSigX, sigY + 22);
-  doc.setFont('times', 'normal');
-  doc.text(`NIP. ${sheet.guruNip || '-'}`, rightSigX, sigY + 26);
-
-  const blobUrl = String(doc.output('bloburl'));
-  return { doc, blobUrl };
-}
-
-/**
- * 2. TAB 2: PENILAIAN PENGETAHUAN & CAPAIAN KOMPETENSI
- */
-export async function generateTab2PengetahuanCompetencyPDF(
-  sheet: SubjectGradeRecapSheet,
-  school: SchoolInfo
-): Promise<{ doc: jsPDF; blobUrl: string }> {
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM],
-  });
-
-  const startY = await drawOfficialKop(doc, school, 10);
-
-  doc.setFont('times', 'bold');
-  doc.setFontSize(11);
-  doc.text('DESKRIPSI CAPAIAN KOMPETENSI PEMBELAJARAN (RAPOR)', F4_PAPER_WIDTH_MM / 2, startY + 4, { align: 'center' });
-  doc.setFontSize(9);
-  doc.setFont('times', 'normal');
-  doc.text(
-    `KURIKULUM MERDEKA & PEMBELAJARAN MENDALAM (DEEP LEARNING) - ${sheet.tahunAjaran}`,
-    F4_PAPER_WIDTH_MM / 2,
-    startY + 8.5,
-    { align: 'center' }
-  );
-
-  doc.setFontSize(8.5);
-  const leftX = MARGIN_LEFT_MM;
-  const rightX = F4_PAPER_WIDTH_MM / 2 + 5;
-  const metaY = startY + 13;
-
-  doc.text(`Mata Pelajaran : ${formatMataPelajaran(sheet.mataPelajaran)}`, leftX, metaY);
-  doc.text(`Kelas / Fase   : ${sheet.kelas} (${sheet.fase})`, leftX, metaY + 4.5);
-  doc.text(`Guru Pengampu  : ${formatAcademicTitles(sheet.guruName)}`, rightX, metaY);
-  doc.text(`KKTP / Kriteria: ${sheet.kktp} (Skala 0-100)`, rightX, metaY + 4.5);
-
-  const head = [
-    ['NO', 'NAMA SISWA', 'NAR', 'DESKRIPSI CAPAIAN KOMPETENSI (TERTINGGI & PERLU PENINGKATAN)']
-  ];
-
-  const body = sheet.studentRecords.map((r, idx) => {
-    const nar = calculateNAR(r, sheet.weightTPPercent, sheet.weightSemesterPercent);
-    // Determine competency text
-    let desc = r.manualCompetencyDesc;
-    if (!desc) {
-      const narVal = typeof nar === 'number' ? nar : 75;
-      if (narVal >= 88) {
-        desc = `Menunjukkan penguasaan sangat baik dalam memahami esensi materi ${sheet.mataPelajaran}, mampu bernalar kritis dan merefleksikan konsep secara mandiri dan kontekstual.`;
-      } else if (narVal >= sheet.kktp) {
-        desc = `Menunjukkan pemahaman yang baik dalam menganalisis konsep ${sheet.mataPelajaran}. Perlu pendalaman lebih lanjut pada penerapan sintesis dan penalaran tingkat tinggi.`;
-      } else {
-        desc = `Perlu bimbingan intensif dan penguatan pemahaman konsep esensial pada mata pelajaran ${sheet.mataPelajaran} agar mencapai target KKTP secara optimal.`;
-      }
-    }
-
-    return [
-      idx + 1,
-      r.studentName,
-      nar !== null ? nar : '-',
-      desc,
-    ];
-  });
-
-  autoTable(doc, {
-    startY: metaY + 9,
-    head: head,
-    body: body,
-    styles: { font: 'times', fontSize: 7.5, cellPadding: 2.2, halign: 'center' },
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 45, halign: 'left' },
-      2: { cellWidth: 14, fontStyle: 'bold' },
-      3: { cellWidth: 125, halign: 'left' },
-    },
-    didDrawPage: (data) => {
-      doc.setFontSize(7);
-      doc.setFont('times', 'italic');
-      doc.text(
-        `SiMantri Academic System - Halaman ${data.pageNumber} | Capaian Kompetensi Kurikulum Merdeka`,
-        MARGIN_LEFT_MM,
-        F4_PAPER_HEIGHT_MM - 8
-      );
-    },
-  });
-
-  const finalY = (doc as any).lastAutoTable?.finalY || startY + 120;
-  const sigY = finalY > F4_PAPER_HEIGHT_MM - 60 ? 25 : finalY + 8;
-  if (finalY > F4_PAPER_HEIGHT_MM - 60) {
-    doc.addPage();
-  }
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Mengetahui,', MARGIN_LEFT_MM + 6, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 6, sigY + 4);
-  doc.setFont('times', 'bold');
-  doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 6, sigY + 22);
-  doc.setFont('times', 'normal');
-  doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 6, sigY + 26);
-
-  const rightSigX = F4_PAPER_WIDTH_MM - 75;
-  doc.text(`Tumijajar, ${sheet.tanggalCetak || 'Desember 2026'}`, rightSigX, sigY);
-  doc.text('Guru Mata Pelajaran,', rightSigX, sigY + 4);
-  doc.setFont('times', 'bold');
-  doc.text(formatAcademicTitles(sheet.guruName), rightSigX, sigY + 22);
-  doc.setFont('times', 'normal');
-  doc.text(`NIP. ${sheet.guruNip || '-'}`, rightSigX, sigY + 26);
-
-  const blobUrl = String(doc.output('bloburl'));
-  return { doc, blobUrl };
-}
-
-/**
- * 3. TAB 3: ASESMEN HARIAN (TP 1 - TP N)
- */
-export async function generateTab3FormatifTPPDF(
-  sheet: SubjectGradeRecapSheet,
-  school: SchoolInfo
-): Promise<{ doc: jsPDF; blobUrl: string }> {
-  const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM],
+    format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM], // 330.2 x 215.9 mm
   });
 
-  const activeTPCount = Math.max(1, sheet.activeTPCount || 6);
+  const calc = calculateGradeRecapSheetMetrics(sheet);
   const startY = await drawOfficialKop(doc, school, 10, { pageWidth: F4_PAPER_HEIGHT_MM });
 
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
-  doc.text(`REKAPITULASI NILAI ASESMEN HARIAN (TUJUAN PEMBELAJARAN TP 1 - TP ${activeTPCount})`, F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
+  doc.text('REKAPAN NILAI AKHIR (RAPORT) PESERTA DIDIK', F4_PAPER_HEIGHT_MM / 2, startY + 4, { align: 'center' });
   doc.setFontSize(9);
   doc.setFont('times', 'normal');
   doc.text(
-    `KELAS ${sheet.kelas} - MAPEL: ${formatMataPelajaran(sheet.mataPelajaran).toUpperCase()} - TP. ${sheet.tahunAjaran}`,
+    `SEMESTER ${sheet.semester.toUpperCase()} TAHUN AJARAN ${sheet.tahunAjaran} (${sheet.fase.toUpperCase()})`,
     F4_PAPER_HEIGHT_MM / 2,
-    startY + 9,
+    startY + 8.5,
     { align: 'center' }
   );
 
-  const tpHeaders = Array.from({ length: activeTPCount }, (_, i) => `TP-${i + 1}`);
+  doc.setFontSize(8.5);
+  const leftX = MARGIN_LEFT_MM;
+  const rightX = F4_PAPER_HEIGHT_MM / 2 + 10;
+  const metaY = startY + 13;
 
+  doc.text(`Mata Pelajaran : ${formatMataPelajaran(sheet.mataPelajaran)}`, leftX, metaY);
+  doc.text(`Kelas / Rombel : ${sheet.kelas}   |   KKTP : ${sheet.kktp}`, leftX, metaY + 4.5);
+  doc.text(
+    `Bobot : NRH (${calc.weightTPPercent}%) • NRS (${calc.weightSemesterPercent}%) • Absen (${calc.weightAbsenPercent}%, Total ${calc.totalAbsenPertemuan}x)`,
+    leftX,
+    metaY + 9
+  );
+
+  doc.text(`Guru Pengampu  : ${formatAcademicTitles(sheet.guruName)}`, rightX, metaY);
+  doc.text(`NIP Guru       : ${sheet.guruNip || '-'}`, rightX, metaY + 4.5);
+  doc.text(
+    calc.useKatrol
+      ? `Katrol Nilai   : Aktif (KKM ${calc.katrolKkm} s.d. Harapan ${calc.katrolNilaiHarapan} | MAX NA ${calc.maxNa.toFixed(1)} • MIN NA ${calc.minNa.toFixed(1)})`
+      : 'Katrol Nilai   : Nonaktif (Menggunakan NA Murni Bulat)',
+    rightX,
+    metaY + 9
+  );
+
+  let tableStartY = metaY + 13;
+  if (sheet.isFinalLocked) {
+    doc.setFont('times', 'bold');
+    doc.setTextColor(180, 20, 20);
+    doc.text('[ STATUS: DOKUMEN RESMI TERSIMPAN PERMANEN (FINAL) ]', F4_PAPER_HEIGHT_MM / 2, metaY + 13.5, { align: 'center' });
+    doc.setTextColor(0, 0, 0);
+    tableStartY = metaY + 16;
+  }
+
+  const tpHeaders = calc.activeTPKeys.map((_, idx) => `TP${idx + 1}`);
   const head = [
-    ['NO', 'NISN', 'NAMA SISWA', ...tpHeaders, 'RATA TP', 'STATUS KKTP']
+    ['NO', 'NAMA LENGKAP SISWA', ...tpHeaders, 'NRH', 'PTS', 'PAS', 'NRS', 'ABS', 'N.ABS', 'NA', 'NAR', 'DEAL', 'FINAL', 'KET']
   ];
 
-  const body = sheet.studentRecords.map((r, idx) => {
-    const scores = tpHeaders.map((tpKey) => {
-      const v = r.tpScores ? r.tpScores[tpKey] : null;
+  const body = (sheet.studentRecords || []).map((r, idx) => {
+    const rowCalc = calc.byStudentId.get(r.studentId);
+    const predInfo = getPredikatKeterangan(rowCalc?.nilaiFinal ?? null, sheet.kktp);
+    const tpCells = calc.activeTPKeys.map((k) => {
+      const v = r.tpScores?.[k];
       return typeof v === 'number' && !isNaN(v) ? v : '-';
     });
-    const rTp = calculateRataTP(r);
-    const isTuntas = rTp !== null && rTp >= sheet.kktp;
 
     return [
       idx + 1,
-      r.nisn || '-',
       r.studentName,
-      ...scores,
-      rTp !== null ? rTp : '-',
-      rTp !== null ? (isTuntas ? 'Tuntas' : 'Perlu Remedial') : '-',
+      ...tpCells,
+      rowCalc?.nrh !== null && rowCalc?.nrh !== undefined ? rowCalc.nrh.toFixed(1) : '-',
+      r.ptsScore !== null && r.ptsScore !== undefined && !isNaN(r.ptsScore) ? r.ptsScore : '-',
+      r.pasScore !== null && r.pasScore !== undefined && !isNaN(r.pasScore) ? r.pasScore : '-',
+      rowCalc?.nrs !== null && rowCalc?.nrs !== undefined ? rowCalc.nrs.toFixed(1) : '-',
+      rowCalc?.absenCount !== null && rowCalc?.absenCount !== undefined ? rowCalc.absenCount : '-',
+      rowCalc?.nilaiAbsen !== null && rowCalc?.nilaiAbsen !== undefined ? Math.round(rowCalc.nilaiAbsen) : '-',
+      rowCalc?.na !== null && rowCalc?.na !== undefined ? Math.round(rowCalc.na) : '-',
+      rowCalc?.nar !== null && rowCalc?.nar !== undefined ? rowCalc.nar : '-',
+      rowCalc?.nilaiDeal !== null && rowCalc?.nilaiDeal !== undefined ? rowCalc.nilaiDeal : '-',
+      rowCalc?.nilaiFinal !== null && rowCalc?.nilaiFinal !== undefined ? rowCalc.nilaiFinal : '-',
+      predInfo.predikat,
     ];
   });
 
-  const fontSize = activeTPCount > 18 ? 6 : activeTPCount > 12 ? 6.5 : 7.5;
-  const namaColWidth = activeTPCount > 14 ? 48 : activeTPCount > 10 ? 55 : 65;
+  const tpCount = calc.activeTPKeys.length;
+  const fontSize = tpCount > 12 ? 6.2 : tpCount > 8 ? 6.8 : 7.5;
 
   autoTable(doc, {
-    startY: startY + 13,
-    head: head,
-    body: body,
-    styles: { font: 'times', fontSize, cellPadding: activeTPCount > 12 ? 1.2 : 2, halign: 'center' },
+    startY: tableStartY,
+    head,
+    body,
+    styles: { font: 'times', fontSize, cellPadding: 1.4, halign: 'center' },
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 24 },
-      2: { cellWidth: namaColWidth, halign: 'left' },
-      [activeTPCount + 3]: { cellWidth: 18, fontStyle: 'bold' },
-      [activeTPCount + 4]: { cellWidth: 25 },
+      0: { cellWidth: 7 },
+      1: { cellWidth: tpCount > 10 ? 40 : 48, halign: 'left' },
+      [2 + tpCount + 9]: { fontStyle: 'bold' }, // FINAL
     },
     didDrawPage: (data) => {
       doc.setFontSize(7);
       doc.setFont('times', 'italic');
       doc.text(
-        `SiMantri Academic System - Rekap Asesmen Harian TP | Halaman ${data.pageNumber}`,
+        `SiMantri Academic System - Rekapan Nilai Akhir | Halaman ${data.pageNumber} | Dicetak: ${new Date().toLocaleDateString('id-ID')}`,
         MARGIN_LEFT_MM,
-        F4_PAPER_WIDTH_MM - 8
+        F4_PAPER_WIDTH_MM - 7
       );
     },
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || startY + 120;
-  const sigY = finalY > F4_PAPER_WIDTH_MM - 50 ? 25 : finalY + 8;
-  if (finalY > F4_PAPER_WIDTH_MM - 50) {
+  let finalY = (doc as any).lastAutoTable?.finalY || startY + 110;
+  if (calc.kelasXValidation.isKelasX) {
+    const noteY = finalY + 5;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(calc.kelasXValidation.isExceeded ? 185 : 30, calc.kelasXValidation.isExceeded ? 28 : 64, calc.kelasXValidation.isExceeded ? 28 : 50);
+    doc.text(
+      `Catatan Khusus Kelas X: Jumlah siswa bernilai 78 atau 79 = ${calc.kelasXValidation.count78And79}/3 (${
+        calc.kelasXValidation.isExceeded ? 'MELEBIHI BATAS - HARAP SESUAIKAN' : 'MEMENUHI KETENTUAN'
+      }).`,
+      MARGIN_LEFT_MM,
+      noteY
+    );
+    doc.setTextColor(0, 0, 0);
+    finalY = noteY + 2;
+  }
+
+  const sigY = finalY > F4_PAPER_WIDTH_MM - 45 ? 25 : finalY + 6;
+  if (finalY > F4_PAPER_WIDTH_MM - 45) {
     doc.addPage();
   }
 
   doc.setFont('times', 'normal');
   doc.setFontSize(8.5);
   doc.text('Mengetahui,', MARGIN_LEFT_MM + 10, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 10, sigY + 4);
+  doc.text(`Kepala ${school.namaSekolah || 'SMAN 3 Tumijajar'}`, MARGIN_LEFT_MM + 10, sigY + 4);
   doc.setFont('times', 'bold');
   doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 10, sigY + 20);
   doc.setFont('times', 'normal');
@@ -402,6 +233,244 @@ export async function generateTab3FormatifTPPDF(
 }
 
 /**
+ * 2. TAB 2: PENILAIAN PENGETAHUAN & CAPAIAN KOMPETENSI (Landscape F4 — matching Sheet 2)
+ */
+export async function generateTab2PengetahuanCompetencyPDF(
+  sheet: SubjectGradeRecapSheet,
+  school: SchoolInfo,
+  competencyStyle: CompetencyStyleType = 'kurikulum_merdeka'
+): Promise<{ doc: jsPDF; blobUrl: string }> {
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: [F4_PAPER_HEIGHT_MM, F4_PAPER_WIDTH_MM],
+  });
+
+  const calc = calculateGradeRecapSheetMetrics(sheet);
+  const startY = await drawOfficialKop(doc, school, 10, { pageWidth: F4_PAPER_HEIGHT_MM });
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(11);
+  doc.text('REKAP PENILAIAN PENGETAHUAN & DESKRIPSI CAPAIAN KOMPETENSI', F4_PAPER_HEIGHT_MM / 2, startY + 4, { align: 'center' });
+  doc.setFontSize(9);
+  doc.setFont('times', 'normal');
+  doc.text(
+    `KURIKULUM MERDEKA & PEMBELAJARAN MENDALAM — T.P ${sheet.tahunAjaran} SEMESTER ${sheet.semester.toUpperCase()}`,
+    F4_PAPER_HEIGHT_MM / 2,
+    startY + 8.5,
+    { align: 'center' }
+  );
+
+  doc.setFontSize(8.5);
+  const leftX = MARGIN_LEFT_MM;
+  const rightX = F4_PAPER_HEIGHT_MM / 2 + 10;
+  const metaY = startY + 13;
+
+  doc.text(`Mata Pelajaran : ${formatMataPelajaran(sheet.mataPelajaran)}`, leftX, metaY);
+  doc.text(`Kelas / Fase   : ${sheet.kelas} (${sheet.fase})`, leftX, metaY + 4.5);
+  doc.text(`Guru Pengampu  : ${formatAcademicTitles(sheet.guruName)}`, rightX, metaY);
+  doc.text(`Materi Pokok   : ${sheet.materiText || '-'}`, rightX, metaY + 4.5);
+
+  const head = [
+    ['NO', 'NAMA SISWA', ...calc.activeTPKeys, 'NILAI', 'MAX', 'MIN', 'CAPAIAN KOMPETENSI']
+  ];
+
+  const body = (sheet.studentRecords || []).map((r, idx) => {
+    const rowCalc = calc.byStudentId.get(r.studentId);
+    const desc = buildCompetencyDescription({
+      record: r,
+      calcRow: rowCalc,
+      tpConfigs: sheet.tpConfigs || [],
+      mataPelajaran: sheet.mataPelajaran,
+      kktp: sheet.kktp,
+      style: competencyStyle,
+    });
+    const tpCells = calc.activeTPKeys.map((k) => {
+      const v = r.tpScores?.[k];
+      return typeof v === 'number' && !isNaN(v) ? v : '-';
+    });
+
+    return [
+      idx + 1,
+      r.studentName,
+      ...tpCells,
+      rowCalc?.nilaiFinal !== null && rowCalc?.nilaiFinal !== undefined ? rowCalc.nilaiFinal : '-',
+      rowCalc?.maxTPCode || '-',
+      rowCalc?.minTPCode || '-',
+      desc || '-',
+    ];
+  });
+
+  const tpCount = calc.activeTPKeys.length;
+  autoTable(doc, {
+    startY: metaY + 9,
+    head,
+    body,
+    styles: { font: 'times', fontSize: tpCount > 8 ? 6.8 : 7.5, cellPadding: 1.6, halign: 'center' },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: {
+      0: { cellWidth: 8 },
+      1: { cellWidth: 42, halign: 'left' },
+      [2 + tpCount]: { cellWidth: 13, fontStyle: 'bold' },
+      [3 + tpCount]: { cellWidth: 14 },
+      [4 + tpCount]: { cellWidth: 14 },
+      [5 + tpCount]: { cellWidth: 'auto', halign: 'left' },
+    },
+    didDrawPage: (data) => {
+      doc.setFontSize(7);
+      doc.setFont('times', 'italic');
+      doc.text(
+        `SiMantri Academic System - Capaian Kompetensi | Halaman ${data.pageNumber}`,
+        MARGIN_LEFT_MM,
+        F4_PAPER_WIDTH_MM - 7
+      );
+    },
+  });
+
+  const finalY = (doc as any).lastAutoTable?.finalY || startY + 110;
+  const sigY = finalY > F4_PAPER_WIDTH_MM - 45 ? 25 : finalY + 6;
+  if (finalY > F4_PAPER_WIDTH_MM - 45) {
+    doc.addPage();
+  }
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(8.5);
+  doc.text('Mengetahui,', MARGIN_LEFT_MM + 10, sigY);
+  doc.text(`Kepala ${school.namaSekolah || 'SMAN 3 Tumijajar'}`, MARGIN_LEFT_MM + 10, sigY + 4);
+  doc.setFont('times', 'bold');
+  doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 10, sigY + 20);
+  doc.setFont('times', 'normal');
+  doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 10, sigY + 24);
+
+  const rightSigX = F4_PAPER_HEIGHT_MM - 75;
+  doc.text(`Tumijajar, ${sheet.tanggalCetak || 'Desember 2026'}`, rightSigX, sigY);
+  doc.text('Guru Mata Pelajaran,', rightSigX, sigY + 4);
+  doc.setFont('times', 'bold');
+  doc.text(formatAcademicTitles(sheet.guruName), rightSigX, sigY + 20);
+  doc.setFont('times', 'normal');
+  doc.text(`NIP. ${sheet.guruNip || '-'}`, rightSigX, sigY + 24);
+
+  const blobUrl = String(doc.output('bloburl'));
+  return { doc, blobUrl };
+}
+
+/**
+ * 3. TAB 3: FINAL NILAI RAPORT (Portrait A4 — strictly bound to Sheet 3 & Tab 3 Preview)
+ */
+export async function generateTab3FinalNilaiRaportPDF(
+  sheet: SubjectGradeRecapSheet,
+  school: SchoolInfo,
+  competencyStyle: CompetencyStyleType = 'kurikulum_merdeka'
+): Promise<{ doc: jsPDF; blobUrl: string }> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4', // 210 x 297 mm
+  });
+
+  const calc = calculateGradeRecapSheetMetrics(sheet);
+  const startY = await drawOfficialKop(doc, school, 10, { pageWidth: A4_PORTRAIT_WIDTH_MM });
+
+  const semRomawi = sheet.semester === 'Ganjil' ? 'I' : 'II';
+  doc.setFont('times', 'bold');
+  doc.setFontSize(11);
+  doc.text(
+    `NILAI RAPOT PAS KELAS ${sheet.kelas} SEMESTER ${semRomawi} T.P ${sheet.tahunAjaran}`,
+    A4_PORTRAIT_WIDTH_MM / 2,
+    startY + 4.5,
+    { align: 'center' }
+  );
+
+  doc.setFontSize(8.5);
+  doc.setFont('times', 'bold');
+  const leftX = MARGIN_LEFT_MM;
+  const rightX = A4_PORTRAIT_WIDTH_MM - MARGIN_LEFT_MM;
+  doc.text(`KELAS : ${sheet.kelas}`, leftX, startY + 10);
+  doc.text(`MAPEL : ${formatMataPelajaran(sheet.mataPelajaran).toUpperCase()}`, leftX, startY + 14);
+  doc.text(`FASE ${sheet.fase.replace('Fase ', '').toUpperCase()}`, rightX, startY + 14, { align: 'right' });
+
+  const head = [['NO', 'NAMA', 'NILAI AKHIR', 'CAPAIAN KOMPETENSI']];
+  const body = (sheet.studentRecords || []).map((r, idx) => {
+    const rowCalc = calc.byStudentId.get(r.studentId);
+    const desc = buildCompetencyDescription({
+      record: r,
+      calcRow: rowCalc,
+      tpConfigs: sheet.tpConfigs || [],
+      mataPelajaran: sheet.mataPelajaran,
+      kktp: sheet.kktp,
+      style: competencyStyle,
+    });
+
+    return [
+      idx + 1,
+      r.studentName,
+      rowCalc?.nilaiFinal !== null && rowCalc?.nilaiFinal !== undefined ? rowCalc.nilaiFinal : '-',
+      desc || '-',
+    ];
+  });
+
+  autoTable(doc, {
+    startY: startY + 17,
+    head,
+    body,
+    margin: { left: MARGIN_LEFT_MM, right: MARGIN_LEFT_MM },
+    styles: { font: 'times', fontSize: 8, cellPadding: 2, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 48, halign: 'left', fontStyle: 'bold' },
+      2: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+      3: { cellWidth: 'auto', halign: 'left' },
+    },
+    didDrawPage: (data) => {
+      doc.setFontSize(7);
+      doc.setFont('times', 'italic');
+      doc.text(
+        `SiMantri Academic System - Final Nilai Raport (Portrait A4) | Halaman ${data.pageNumber}`,
+        MARGIN_LEFT_MM,
+        A4_PORTRAIT_HEIGHT_MM - 7
+      );
+    },
+  });
+
+  const finalY = (doc as any).lastAutoTable?.finalY || startY + 120;
+  const sigY = finalY > A4_PORTRAIT_HEIGHT_MM - 50 ? 25 : finalY + 8;
+  if (finalY > A4_PORTRAIT_HEIGHT_MM - 50) {
+    doc.addPage();
+  }
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(8.5);
+  doc.text('Mengetahui,', MARGIN_LEFT_MM + 6, sigY);
+  doc.text(`Kepala ${school.namaSekolah || 'SMAN 3 Tumijajar'}`, MARGIN_LEFT_MM + 6, sigY + 4);
+  doc.setFont('times', 'bold');
+  doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 6, sigY + 22);
+  doc.setFont('times', 'normal');
+  doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 6, sigY + 26);
+
+  const rightSigX = A4_PORTRAIT_WIDTH_MM - 70;
+  doc.text(`Tumijajar, ${sheet.tanggalCetak || 'Desember 2026'}`, rightSigX, sigY);
+  doc.text('Guru Mata Pelajaran,', rightSigX, sigY + 4);
+  doc.setFont('times', 'bold');
+  doc.text(formatAcademicTitles(sheet.guruName), rightSigX, sigY + 22);
+  doc.setFont('times', 'normal');
+  doc.text(`NIP. ${sheet.guruNip || '-'}`, rightSigX, sigY + 26);
+
+  const blobUrl = String(doc.output('bloburl'));
+  return { doc, blobUrl };
+}
+
+/**
+ * Legacy helper retained for compatibility if called directly.
+ */
+export async function generateTab3FormatifTPPDF(
+  sheet: SubjectGradeRecapSheet,
+  school: SchoolInfo
+): Promise<{ doc: jsPDF; blobUrl: string }> {
+  return generateTab3FinalNilaiRaportPDF(sheet, school);
+}
+
+/**
  * 4. TAB e-RAPOR: VALIDASI & PREVIEW e-RAPOR SMA
  */
 export async function generateTabERaporValidasiPDF(
@@ -414,6 +483,7 @@ export async function generateTabERaporValidasiPDF(
     format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM],
   });
 
+  const calc = calculateGradeRecapSheetMetrics(sheet);
   const startY = await drawOfficialKop(doc, school, 10);
 
   doc.setFont('times', 'bold');
@@ -439,20 +509,20 @@ export async function generateTabERaporValidasiPDF(
   doc.text(`Status Template: ${sheet.eraporMetadata ? '✓ Tersinkron UUID Resmi' : 'Template Standar Sistem'}`, rightX, metaY + 4.5);
 
   const head = [
-    ['NO', 'NISN', 'NAMA SISWA', 'NAR', 'TP OPTIMAL', 'TP PERLU TINGKAT', 'STATUS e-RAPOR']
+    ['NO', 'NISN', 'NAMA SISWA', 'NILAI', 'TP OPTIMAL', 'TP PERLU TINGKAT', 'STATUS e-RAPOR']
   ];
 
-  const body = sheet.studentRecords.map((r, idx) => {
-    const nar = calculateNAR(r, sheet.weightTPPercent, sheet.weightSemesterPercent);
+  const body = (sheet.studentRecords || []).map((r, idx) => {
+    const nar = calc.byStudentId.get(r.studentId)?.nilaiFinal ?? null;
     const achs = r.tpAchievements || {};
     let optCount = 0;
     let perCount = 0;
-    Object.values(achs).forEach((v) => {
-      if (v === 'T') optCount++;
-      if (v === 'R') perCount++;
+    calc.activeTPKeys.forEach((k) => {
+      if (achs[k] === 'T') optCount++;
+      if (achs[k] === 'R') perCount++;
     });
 
-    const isSuccess = optCount >= 1 && (nar === 100 || perCount >= 1);
+    const isSuccess = nar !== null && (nar === 100 ? optCount >= 1 && perCount === 0 : optCount >= 1 && perCount >= 1);
 
     return [
       idx + 1,
@@ -467,8 +537,8 @@ export async function generateTabERaporValidasiPDF(
 
   autoTable(doc, {
     startY: metaY + 9,
-    head: head,
-    body: body,
+    head,
+    body,
     styles: { font: 'times', fontSize: 8, cellPadding: 2, halign: 'center' },
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     columnStyles: {
@@ -500,7 +570,7 @@ export async function generateTabERaporValidasiPDF(
   doc.setFont('times', 'normal');
   doc.setFontSize(8.5);
   doc.text('Mengetahui,', MARGIN_LEFT_MM + 6, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 6, sigY + 4);
+  doc.text(`Kepala ${school.namaSekolah || 'SMAN 3 Tumijajar'}`, MARGIN_LEFT_MM + 6, sigY + 4);
   doc.setFont('times', 'bold');
   doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 6, sigY + 22);
   doc.setFont('times', 'normal');
@@ -519,7 +589,7 @@ export async function generateTabERaporValidasiPDF(
 }
 
 /**
- * 5. TAB 4: LEGER NILAI KELAS (KOMPILASI SELURUH MAPEL)
+ * 5. TAB 4: LEGER NILAI KELAS (KOMPILASI SELURUH MAPEL + S/I/A)
  */
 export async function generateTab4LegerKelasPDF(
   legerData: {
@@ -530,6 +600,9 @@ export async function generateTab4LegerKelasPDF(
       total: number;
       avg: number;
       rank: number;
+      sakit?: number;
+      izin?: number;
+      alpha?: number;
     }>;
   },
   school: SchoolInfo,
@@ -537,7 +610,8 @@ export async function generateTab4LegerKelasPDF(
   tahunAjaran: string,
   semester: string,
   fase: string,
-  waliKelasName?: string
+  waliKelasName?: string,
+  waliKelasNip?: string
 ): Promise<{ doc: jsPDF; blobUrl: string }> {
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -562,36 +636,45 @@ export async function generateTab4LegerKelasPDF(
   const headRow = [
     'NO',
     'NISN',
+    'NIS',
     'NAMA SISWA',
-    'L/P',
+    'JK',
     ...legerData.classSubjects.map((s) => (s.length > 8 ? `${s.substring(0, 6)}..` : s)),
-    'TOTAL',
+    'JML',
     'RATA',
     'RANK',
+    'S',
+    'I',
+    'A',
   ];
 
   const bodyRows = legerData.studentLeger.map((item, idx) => [
     idx + 1,
     item.student?.nisn || '-',
+    item.student?.nis || item.student?.examParticipantNumber || '-',
     item.student?.nama || '-',
     item.student?.jenisKelamin || '-',
     ...legerData.classSubjects.map((s) => item.subjectScores[s] ?? '-'),
-    item.total,
+    item.total > 0 ? item.total : '-',
     item.avg > 0 ? item.avg.toFixed(1) : '-',
-    `#${item.rank}`,
+    item.total > 0 ? `#${item.rank}` : '-',
+    item.sakit ?? 0,
+    item.izin ?? 0,
+    item.alpha ?? 0,
   ]);
 
   autoTable(doc, {
     startY: startY + 13,
     head: [headRow],
     body: bodyRows,
-    styles: { font: 'times', fontSize: 7, cellPadding: 1.5, halign: 'center' },
+    styles: { font: 'times', fontSize: 6.5, cellPadding: 1.3, halign: 'center' },
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     columnStyles: {
-      0: { cellWidth: 7 },
-      1: { cellWidth: 20 },
-      2: { cellWidth: 42, halign: 'left' },
-      3: { cellWidth: 8 },
+      0: { cellWidth: 6.5 },
+      1: { cellWidth: 18 },
+      2: { cellWidth: 13 },
+      3: { cellWidth: 38, halign: 'left' },
+      4: { cellWidth: 6.5 },
     },
     didDrawPage: (data) => {
       doc.setFontSize(7);
@@ -599,39 +682,39 @@ export async function generateTab4LegerKelasPDF(
       doc.text(
         `SiMantri Academic System - Leger Nilai Kelas ${selectedClass} | Halaman ${data.pageNumber}`,
         MARGIN_LEFT_MM,
-        F4_PAPER_WIDTH_MM - 8
+        F4_PAPER_WIDTH_MM - 7
       );
     },
   });
 
   const finalY = (doc as any).lastAutoTable?.finalY || startY + 80;
-  const sigY = finalY > F4_PAPER_WIDTH_MM - 50 ? 25 : finalY + 8;
-  if (finalY > F4_PAPER_WIDTH_MM - 50) {
+  const sigY = finalY > F4_PAPER_WIDTH_MM - 45 ? 25 : finalY + 8;
+  if (finalY > F4_PAPER_WIDTH_MM - 45) {
     doc.addPage();
   }
 
   doc.setFontSize(8);
   doc.text('Mengetahui,', MARGIN_LEFT_MM + 10, sigY);
-  doc.text('Kepala SMAN 3 Tumijajar', MARGIN_LEFT_MM + 10, sigY + 4);
+  doc.text(`Kepala ${school.namaSekolah || 'SMAN 3 Tumijajar'}`, MARGIN_LEFT_MM + 10, sigY + 4);
   doc.setFont('times', 'bold');
   doc.text(formatAcademicTitles(school.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.'), MARGIN_LEFT_MM + 10, sigY + 20);
   doc.setFont('times', 'normal');
   doc.text(`NIP. ${school.nipKepalaSekolah || '198502022008042014'}`, MARGIN_LEFT_MM + 10, sigY + 24);
 
   const rightSigX = F4_PAPER_HEIGHT_MM - 75;
-  doc.text(`Tumijajar, Desember 2026`, rightSigX, sigY);
+  doc.text(`Tumijajar, ${new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`, rightSigX, sigY);
   doc.text(`Wali Kelas ${selectedClass}`, rightSigX, sigY + 4);
   doc.setFont('times', 'bold');
   doc.text(formatAcademicTitles(waliKelasName || 'Wali Kelas'), rightSigX, sigY + 20);
   doc.setFont('times', 'normal');
-  doc.text('NIP. -', rightSigX, sigY + 24);
+  doc.text(`NIP. ${waliKelasNip || '-'}`, rightSigX, sigY + 24);
 
   const blobUrl = String(doc.output('bloburl'));
   return { doc, blobUrl };
 }
 
 /**
- * 6. LEGER HISTORIS SISWA DARI TAHUN / KELAS SEBELUMNYA
+ * 6. LEGER HISTORIS / PANDUAN SISWA
  */
 export async function generateHistoricalLegerPDF(
   record: HistoricalLegerImportRecord,
@@ -647,7 +730,7 @@ export async function generateHistoricalLegerPDF(
 
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
-  doc.text(`LEGER RIWAYAT AKADEMIK SISWA (HISTORIS KELAS SEBELUMNYA)`, F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
+  doc.text(`LEGER PANDUAN / RIWAYAT AKADEMIK SISWA`, F4_PAPER_HEIGHT_MM / 2, startY + 5, { align: 'center' });
   doc.setFontSize(9);
   doc.setFont('times', 'normal');
   doc.text(
@@ -668,38 +751,36 @@ export async function generateHistoricalLegerPDF(
     'RANK',
   ];
 
-  const bodyRows = record.records.map((r, idx) => {
-    return [
-      idx + 1,
-      r.nisn || '-',
-      r.nama,
-      r.studentId ? `✓ Cocok (${r.kelasSekarang || 'Aktif'})` : 'Belum Terhubung',
-      ...record.subjectsDetected.map((s) => r.scores[s] ?? '-'),
-      r.totalScore ?? '-',
-      r.averageScore ? r.averageScore.toFixed(1) : '-',
-      r.rank ? `#${r.rank}` : '-',
-    ];
-  });
+  const bodyRows = record.records.map((r, idx) => [
+    idx + 1,
+    r.nisn || '-',
+    r.nama,
+    r.studentId ? `✓ Cocok (${r.kelasSekarang || 'Aktif'})` : 'Belum Terhubung',
+    ...record.subjectsDetected.map((s) => r.scores[s] ?? '-'),
+    r.totalScore ?? '-',
+    r.averageScore ? r.averageScore.toFixed(1) : '-',
+    r.rank ? `#${r.rank}` : '-',
+  ]);
 
   autoTable(doc, {
     startY: startY + 13,
     head: [headRow],
     body: bodyRows,
-    styles: { font: 'times', fontSize: 7, cellPadding: 1.5, halign: 'center' },
+    styles: { font: 'times', fontSize: 6.8, cellPadding: 1.4, halign: 'center' },
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     columnStyles: {
       0: { cellWidth: 7 },
       1: { cellWidth: 20 },
-      2: { cellWidth: 42, halign: 'left' },
-      3: { cellWidth: 26 },
+      2: { cellWidth: 40, halign: 'left' },
+      3: { cellWidth: 25 },
     },
     didDrawPage: (data) => {
       doc.setFontSize(7);
       doc.setFont('times', 'italic');
       doc.text(
-        `SiMantri Academic System - Leger Riwayat Historis | File: ${record.sourceFileName} | Halaman ${data.pageNumber}`,
+        `SiMantri Academic System - Leger Panduan | File: ${record.sourceFileName} | Halaman ${data.pageNumber}`,
         MARGIN_LEFT_MM,
-        F4_PAPER_WIDTH_MM - 8
+        F4_PAPER_WIDTH_MM - 7
       );
     },
   });

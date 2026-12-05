@@ -2678,7 +2678,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               <Target className="w-4 h-4" />
               <span>Akar Masalah &amp; Rekomendasi PBD</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-slate-200 text-slate-800 font-bold">
-                {activeRaporDoc?.rekomendasi?.length || 0}
+                {smartRecommendations.totalCount}
               </span>
             </button>
           </div>
@@ -3039,7 +3039,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                             </span>
                           </div>
                           <h4 className="font-black text-sm text-slate-900">{rec.judulSederhana}</h4>
-                          <p className="text-[11.5px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                          {rec.ringkasanMasalahSederhana && (
+                            <p className="text-[11.5px] text-slate-600 leading-relaxed line-clamp-2">{rec.ringkasanMasalahSederhana}</p>
+                          )}
                           {rec.langkahPraktis[0] && (
                             <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
                               ✓ {rec.langkahPraktis[0]}
@@ -3240,7 +3242,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
                       <span className="font-bold text-indigo-800 block">Indikator Resmi: {rek.indikatorAsli}</span>
-                      <p className="text-slate-700 font-semibold leading-relaxed">{rek.ringkasanMasalahSederhana}</p>
+                      {rek.ringkasanMasalahSederhana && (
+                        <p className="text-slate-700 font-semibold leading-relaxed">{rek.ringkasanMasalahSederhana}</p>
+                      )}
                       {rek.konteksSekolahTerkini && (
                         <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 inline-block">
                           {rek.konteksSekolahTerkini}
@@ -3248,20 +3252,22 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="space-y-1.5 text-xs">
-                      <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                        <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Langkah Tindak Lanjut Sederhana untuk Sekolah:</span>
-                      </span>
-                      <ul className="space-y-1.5 text-slate-700">
-                        {rek.langkahPraktis.map((step, sIdx) => (
-                          <li key={sIdx} className="flex items-start gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                            <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                            <span className="leading-relaxed">{step}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    {rek.langkahPraktis.length > 0 && (
+                      <div className="space-y-1.5 text-xs">
+                        <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
+                          <span>Langkah Tindak Lanjut Sederhana untuk Sekolah:</span>
+                        </span>
+                        <ul className="space-y-1.5 text-slate-700">
+                          {rek.langkahPraktis.map((step, sIdx) => (
+                            <li key={sIdx} className="flex items-start gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                              <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                              <span className="leading-relaxed">{step}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     {rek.akarMasalahAsli && (
                       <p className="text-[11px] text-slate-500">
@@ -3271,7 +3277,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        Pelaksana: <strong>{rek.targetPihak}</strong> • <span className="font-semibold">{rek.dampakEstimasi}</span>
+                        Pelaksana: <strong>{rek.targetPihak}</strong>
+                        {rek.dampakEstimasi ? <> • <span className="font-semibold">{rek.dampakEstimasi}</span></> : null}
                       </span>
                       {rek.programArkas && (
                         <span className="font-medium">ARKAS: <strong>{rek.programArkas}</strong></span>

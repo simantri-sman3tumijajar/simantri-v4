@@ -26,6 +26,17 @@ export interface PermanentLockConfirmModalProps {
     highestScore: number;
     lowestScore: number;
   };
+  kelasXWarning?: {
+    count78And79: number;
+    maxAllowed: number;
+    excessCount: number;
+    affectedStudents: Array<{
+      studentId: string;
+      studentName: string;
+      score: number;
+      source: 'NILAI DEAL' | 'NAR';
+    }>;
+  };
 }
 
 export const PermanentLockConfirmModal: React.FC<PermanentLockConfirmModalProps> = ({
@@ -34,6 +45,7 @@ export const PermanentLockConfirmModal: React.FC<PermanentLockConfirmModalProps>
   sheet,
   onConfirmLock,
   metrics,
+  kelasXWarning,
 }) => {
   const [agreementChecked, setAgreementChecked] = useState(false);
   const [confirmInput, setConfirmInput] = useState('');
@@ -105,6 +117,31 @@ export const PermanentLockConfirmModal: React.FC<PermanentLockConfirmModalProps>
 
           {/* Modal Content */}
           <div className="p-4 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            {/* Kelas X Warning if > 3 students with score 78 or 79 */}
+            {kelasXWarning && kelasXWarning.excessCount > 0 && (
+              <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-950 space-y-1.5">
+                  <p className="font-black">
+                    Peringatan Aturan Khusus Kelas X: {kelasXWarning.count78And79} Siswa Bernilai 78 / 79 (Maksimal {kelasXWarning.maxAllowed})
+                  </p>
+                  <p className="text-amber-900 leading-relaxed">
+                    Saat ini terdapat kelebihan <strong>{kelasXWarning.excessCount} siswa</strong> dengan nilai akhir 78 atau 79. Disarankan membatalkan penguncian terlebih dahulu untuk menyesuaikan NILAI DEAL / katrol, atau lanjutkan hanya jika sudah disetujui kurikulum:
+                  </p>
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {kelasXWarning.affectedStudents.map((st) => (
+                      <span
+                        key={st.studentId}
+                        className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-[10.5px] font-bold text-amber-950"
+                      >
+                        {st.studentName} ({st.score})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Warning Callout Box */}
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
@@ -115,7 +152,7 @@ export const PermanentLockConfirmModal: React.FC<PermanentLockConfirmModalProps>
                 <p className="text-rose-800 leading-relaxed">
                   Setelah disimpan secara final, lembar rekapitulasi nilai ini akan berstatus{' '}
                   <span className="font-black text-rose-950 underline">TERSIMPAN PERMANEN</span>. Seluruh kolom nilai
-                  (TP 1-6, PTS, PAS, Nilai Akhir Rapor, dan Capaian Kompetensi) akan terkunci dan tidak dapat diedit
+                  (TP, PTS, PAS, Absen, Nilai Akhir Rapor, Nilai Deal, dan Capaian Kompetensi) akan terkunci dan tidak dapat diedit
                   kembali oleh Guru Pengampu.
                 </p>
               </div>

@@ -37,7 +37,6 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useLanguage } from '../context/LanguageContext';
@@ -49,6 +48,8 @@ import { AuthenticProofModal } from './AuthenticProofModal';
 import { TeacherPenaltyModal } from './TeacherPenaltyModal';
 import { UploadRaporSTSModal } from './UploadRaporSTSModal';
 import { PaginationControls } from './PaginationControls';
+import { exportRosterGradesExcelJS } from '../utils/rekapNilaiExcelExport';
+import { buildDynamicExportFileName } from '../utils/gradeRecapCalculator';
 
 type ClassificationMode = 'by-class' | 'by-subject' | 'by-teacher' | 'all-classes' | 'by-assessment-type';
 type SortField = 'rank-asc' | 'rank-desc' | 'avg-desc' | 'avg-asc' | 'name-asc' | 'name-desc' | 'no-asc' | 'class-asc';
@@ -731,17 +732,10 @@ export const StudentGradesRosterView: React.FC = () => {
     };
   }, [calculatedRows]);
 
-  // Export to Excel Function
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-
-    const title1 = [`PEMERINTAH PROVINSI LAMPUNG`];
-    const title2 = [`SMA NEGERI 3 TUMIJAJAR`];
-    const title3 = [
-      `DAFTAR REKAPITULASI NILAI DAN PERINGKAT HASIL ASESMEN PESERTA DIDIK`,
-    ];
-    const meta1 = [
-      `Klasifikasi: ${
+  // Export to Excel Function (ExcelJS with live SUM / AVERAGE formulas & styling)
+  const handleExportExcel = async () => {
+    try {
+      const modeLabel =
         mode === 'by-class'
           ? `Kelas ${selectedClass}`
           : mode === 'by-subject'
@@ -750,140 +744,32 @@ export const StudentGradesRosterView: React.FC = () => {
           ? `Guru Pengampu ${currentSelectedTeacher.nama}`
           : mode === 'all-classes'
           ? `Keseluruhan Kelas (${selectedFase})`
-          : `Model Asesmen ${selectedAssessmentType}`
-      }`,
-      '',
-      '',
-      `Tahun Ajaran: ${school.tahunAjaranAktif} (${selectedSemester})`,
-      '',
-    ];
-    const meta2 = [
-      mode === 'by-subject' && currentSubjectObj?.kktp
-        ? `KKTP Mapel: ${currentSubjectObj.kktp}`
-        : 'KKTP: Ketentuan Per Mata Pelajaran',
-      '',
-      '',
-      `Dicetak pada: ${new Date().toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      })}`,
-      '',
-    ];
-    const blankRow: any[] = [];
+          : `Model Asesmen ${selectedAssessmentType}`;
 
-    // Header Row
-    const headerRow: any[] = [
-      'RANK',
-      'NO. URUT',
-      'NISN',
-      'NAMA SISWA',
-      'KELAS',
-      'JK (L/P)',
-      ...columnKeys.map((k) => columnLabels[k] || k),
-      'TOTAL NILAI',
-      'NILAI RATA-RATA',
-      'STATUS KKTP',
-    ];
+      const kktpInfo =
+        mode === 'by-subject' && currentSubjectObj?.kktp
+          ? `KKTP Mapel: ${currentSubjectObj.kktp}`
+          : 'KKTP: Ketentuan Per Mata Pelajaran';
 
-    // Data Rows
-    const dataRows = filteredAndSortedRows.map((r) => {
-      const colValues = columnKeys.map((k) => (r.scores[k] !== null ? r.scores[k] : '-'));
-      return [
-        r.rank,
-        r.student.noUrut || '-',
-        r.student.nisn || '-',
-        r.student.nama,
-        r.student.kelas,
-        r.student.jenisKelamin,
-        ...colValues,
-        r.totalScore,
-        r.averageScore,
-        r.tuntas ? 'Tuntas' : 'Belum Tuntas',
-      ];
-    });
+      const fileName = await exportRosterGradesExcelJS({
+        school,
+        modeLabel,
+        selectedClass: mode === 'all-classes' ? selectedFase : selectedClass,
+        selectedSubject: mode === 'by-subject' ? selectedSubject : mode,
+        selectedSemester: selectedSemester === 'ALL' ? 'Semua_Semester' : selectedSemester,
+        columnKeys,
+        columnLabels,
+        rows: filteredAndSortedRows,
+        kktpInfo,
+        signerName: mode === 'by-teacher' ? currentSelectedTeacher.nama : currentUser.nama,
+        signerNip: mode === 'by-teacher' ? currentSelectedTeacher.nip || '-' : currentUser.nip || '-',
+      });
 
-    const signRow1 = ['', '', '', '', '', '', '', `Tumijajar, ${formatIndonesianDate(new Date())}`];
-    const signRow2 = ['', '', '', 'Mengetahui,', '', '', '', 'Guru Pengampu / Wali Kelas,'];
-    const signRow3 = ['', '', '', 'Kepala SMAN 3 Tumijajar,', '', '', '', ''];
-    const signRow4 = ['', '', '', '', '', '', '', ''];
-    const signRow5 = ['', '', '', '', '', '', '', ''];
-    const signRow6 = [
-      '',
-      '',
-      '',
-      formatAcademicTitles(school.kepalaSekolah || 'Drs. Puji Astuti, M.Pd.'),
-      '',
-      '',
-      '',
-      formatAcademicTitles(mode === 'by-teacher' ? currentSelectedTeacher.nama : currentUser.nama),
-    ];
-    const signRow7 = [
-      '',
-      '',
-      '',
-      `NIP. ${school.nipKepalaSekolah || '-'}`,
-      '',
-      '',
-      '',
-      `NIP. ${mode === 'by-teacher' ? currentSelectedTeacher.nip || '-' : currentUser.nip || '-'}`,
-    ];
-
-    const wsData = [
-      title1,
-      title2,
-      title3,
-      blankRow,
-      meta1,
-      meta2,
-      blankRow,
-      headerRow,
-      ...dataRows,
-      blankRow,
-      signRow1,
-      signRow2,
-      signRow3,
-      signRow4,
-      signRow5,
-      signRow6,
-      signRow7,
-    ];
-
-    const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-    // Merge metadata & title cells across columns left-aligned so text is never cut off
-    ws['!merges'] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }, // Row 1 title
-      { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } }, // Row 2 title
-      { s: { r: 2, c: 0 }, e: { r: 2, c: 5 } }, // Row 3 title
-      { s: { r: 4, c: 0 }, e: { r: 4, c: 2 } }, // Row 5 Klasifikasi A5:C5 left-aligned
-      { s: { r: 4, c: 3 }, e: { r: 4, c: 5 } }, // Row 5 TA D5:F5 left-aligned
-      { s: { r: 5, c: 0 }, e: { r: 5, c: 2 } }, // Row 6 KKTP A6:C6 left-aligned
-      { s: { r: 5, c: 3 }, e: { r: 5, c: 5 } }, // Row 6 Dicetak D6:F6 left-aligned
-    ];
-
-    // Auto column widths with dynamic padding to prevent text truncation
-    ws['!cols'] = [
-      { wch: 8 },  // Rank
-      { wch: 9 },  // No
-      { wch: 16 }, // NISN
-      { wch: 38 }, // Nama
-      { wch: 12 }, // Kelas
-      { wch: 10 }, // JK
-      ...columnKeys.map((k) => ({ wch: Math.max(18, (columnLabels[k] || k).length + 4) })),
-      { wch: 16 }, // Total
-      { wch: 18 }, // Rata-rata
-      { wch: 16 }, // Status
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, 'Daftar Nilai Siswa');
-    const safeCls = (selectedClass || selectedFase || 'SEMUA').replace(/[^a-zA-Z0-9]/g, '_');
-    const safeSbj = (selectedSubject || mode).replace(/[^a-zA-Z0-9]/g, '_');
-    XLSX.writeFile(
-      wb,
-      `DAFTAR_NILAI_SMANTRI_${mode.toUpperCase()}_KELAS_${safeCls}_${safeSbj}_${new Date().toISOString().slice(0, 10)}.xlsx`
-    );
-    showToast('Ekspor Berhasil', 'File Excel daftar nilai telah diunduh ke perangkat Anda.', 'success');
+      showToast('Ekspor Berhasil', `File Excel (${fileName}) dengan rumus otomatis berhasil diunduh.`, 'success');
+    } catch (err: any) {
+      console.error('Excel export error:', err);
+      showToast('Gagal Ekspor Excel', err?.message || 'Terjadi kesalahan saat menyusun file Excel.', 'error');
+    }
   };
 
   // Export to PDF Function (Official Landscape Standar F4 / Folio)
@@ -1030,9 +916,15 @@ export const StudentGradesRosterView: React.FC = () => {
       doc.text(`NIP. ${school.nipKepalaSekolah || '-'}`, leftSignX, signY + 30);
       doc.text(`NIP. ${mode === 'by-teacher' ? currentSelectedTeacher.nip || '-' : currentUser.nip || '-'}`, rightSignX, signY + 30);
 
-      const safeClsPdf = (selectedClass || selectedFase || 'SEMUA').replace(/[^a-zA-Z0-9]/g, '_');
-      const safeSbjPdf = (selectedSubject || mode).replace(/[^a-zA-Z0-9]/g, '_');
-      doc.save(`DAFTAR_NILAI_SMANTRI_${mode.toUpperCase()}_KELAS_${safeClsPdf}_${safeSbjPdf}_LANDSCAPE.pdf`);
+      const pdfFileName = buildDynamicExportFileName({
+        jenisDokumen: 'Daftar_Nilai_Roster',
+        kelas: selectedClass || selectedFase || 'SEMUA',
+        mapel: selectedSubject || mode,
+        semester: selectedSemester,
+        tahunAjaran: school.tahunAjaranAktif,
+        ext: 'pdf',
+      });
+      doc.save(pdfFileName);
       showToast('Ekspor PDF Berhasil', 'Dokumen PDF daftar nilai landscape telah diunduh.', 'success');
     } catch (err) {
       console.error(err);

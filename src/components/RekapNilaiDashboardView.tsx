@@ -27,29 +27,7 @@ import {
 import { motion } from 'motion/react';
 import { SubjectGradeRecapSheet, StudentGradeRecord } from '../types';
 import { TablePagination } from './TablePagination';
-
-// Helper function to calculate Nilai Akhir Rapor (NAR) from StudentGradeRecord
-const getRecordNAR = (
-  record: StudentGradeRecord,
-  weightTP: number = 50,
-  weightSemester: number = 50
-): number | null => {
-  const tpScores = record.tpScores || {};
-  const tpValues = Object.values(tpScores).filter((v): v is number => typeof v === 'number' && !isNaN(v));
-  const nrsTP = tpValues.length > 0 ? tpValues.reduce((a, b) => a + b, 0) / tpValues.length : null;
-
-  let semValues: number[] = [];
-  if (typeof record.ptsScore === 'number' && !isNaN(record.ptsScore)) semValues.push(record.ptsScore);
-  if (typeof record.pasScore === 'number' && !isNaN(record.pasScore)) semValues.push(record.pasScore);
-  const nrsSemester = semValues.length > 0 ? semValues.reduce((a, b) => a + b, 0) / semValues.length : null;
-
-  if (nrsTP === null && nrsSemester === null) return null;
-  if (nrsTP !== null && nrsSemester === null) return Math.round(nrsTP);
-  if (nrsTP === null && nrsSemester !== null) return Math.round(nrsSemester);
-
-  const na = (nrsTP! * (weightTP / 100)) + (nrsSemester! * (weightSemester / 100));
-  return Math.round(na);
-};
+import { calculateGradeRecapSheetMetrics } from '../utils/gradeRecapCalculator';
 
 // Helper for e-Rapor validation
 const isRecordERaporValid = (record: StudentGradeRecord, nar: number | null): boolean => {
@@ -122,10 +100,11 @@ export const RekapNilaiDashboardView: React.FC = () => {
     let lowestScore = 100;
 
     recapSheets.forEach((sheet) => {
+      const calc = calculateGradeRecapSheetMetrics(sheet);
       sheet.studentRecords.forEach((record) => {
         totalStudentsCount += 1;
 
-        const na = getRecordNAR(record, sheet.weightTPPercent, sheet.weightSemesterPercent);
+        const na = calc.byStudentId.get(record.studentId)?.nilaiFinal ?? null;
 
         if (typeof na === 'number' && !isNaN(na)) {
           totalScoresSum += na;
@@ -206,8 +185,9 @@ export const RekapNilaiDashboardView: React.FC = () => {
     let d = 0;
 
     recapSheets.forEach((sheet) => {
+      const calc = calculateGradeRecapSheetMetrics(sheet);
       sheet.studentRecords.forEach((r) => {
-        const val = getRecordNAR(r, sheet.weightTPPercent, sheet.weightSemesterPercent);
+        const val = calc.byStudentId.get(r.studentId)?.nilaiFinal ?? null;
         if (typeof val === 'number') {
           if (val >= 90) a++;
           else if (val >= 80) b++;
@@ -655,13 +635,14 @@ export const RekapNilaiDashboardView: React.FC = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {paginatedSheets.map((sheet) => {
+                const calc = calculateGradeRecapSheetMetrics(sheet);
                 const totalStudents = sheet.studentRecords.length;
                 let filledScoresCount = 0;
                 let validERaporCount = 0;
                 let sheetScoreSum = 0;
 
                 sheet.studentRecords.forEach((r) => {
-                  const na = getRecordNAR(r, sheet.weightTPPercent, sheet.weightSemesterPercent);
+                  const na = calc.byStudentId.get(r.studentId)?.nilaiFinal ?? null;
 
                   if (typeof na === 'number' && !isNaN(na)) {
                     filledScoresCount += 1;
