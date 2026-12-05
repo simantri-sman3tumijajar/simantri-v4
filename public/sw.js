@@ -1,5 +1,5 @@
-// Service Worker for SiMantri PWA Offline & Network Resilience
-const CACHE_NAME = 'simantri-cache-v4';
+// Service Worker for SiMantri PWA Offline & Network Resilience (v4.0.0)
+const CACHE_NAME = 'simantri-cache-v4.0.0';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/logo-simantri-192.png',

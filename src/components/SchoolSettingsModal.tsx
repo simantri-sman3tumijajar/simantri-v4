@@ -9,6 +9,7 @@ import { verifyGoogleDriveLink, DriveLinkVerificationResult } from '../utils/dri
 import { webrtcSession } from '../utils/webrtcManager';
 import { STUDENT_LOCK_PRESETS } from '../utils/studentPortalLockHelper';
 import { Loader2 } from 'lucide-react';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 interface SchoolSettingsModalProps {
   isOpen: boolean;
@@ -189,7 +190,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-base">Pengaturan Sekolah & Format Kop Surat</h3>
                 <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-extrabold text-[10px]">
-                  v.3.9.0
+                  {APP_VERSION_BADGE}
                 </span>
               </div>
               <p className="text-xs text-slate-400">Sesuaikan data identitas resmi SMAN 3 Tumijajar</p>

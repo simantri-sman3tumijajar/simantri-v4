@@ -12,6 +12,7 @@ export async function onRequestGet() {
   return new Response(
     JSON.stringify({
       status: 'ok',
+      version: '4.0.0',
       service: 'simantri-cloudflare-pages-api',
       serverTime: Date.now(),
       timestamp: new Date().toISOString(),

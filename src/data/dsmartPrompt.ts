@@ -78,7 +78,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
   "exam_metadata": {
     "exam_id": "DSMART_LAMPUNG_SIMULASI_001",
     "school": "SMAN 3 Tumijajar",
-    "platform": "SiMantri v2.4",
+    "platform": "SiMantri v4.0",
     "total_items": 50,
     "passing_grade": 75
   },
@@ -101,7 +101,7 @@ export const DSMART_STUDENT_SYNC_PAYLOAD = {
   exam_metadata: {
     exam_id: 'DSMART_LAMPUNG_SIMULASI_001',
     school: 'SMAN 3 Tumijajar',
-    platform: 'SiMantri v2.4',
+    platform: 'SiMantri v4.0',
     total_items: 50,
     passing_grade: 75,
   },

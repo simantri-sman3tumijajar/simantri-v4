@@ -1,3 +1,5 @@
+# SiMantri v4.0.0 — Cloudflare Pages & D1 Configuration
+# Slug project dipertahankan agar deployment ke https://simantri.sman3tumijajar.sch.id tetap tersambung.
 name = "simantri-v3-3"
 compatibility_date = "2026-01-01"
 pages_build_output_dir = "dist"

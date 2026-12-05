@@ -2,6 +2,7 @@
   "id": "/",
   "name": "SiMantri SMAN 3 Tumijajar",
   "short_name": "SiMantri",
+  "version": "4.0.0",
   "description": "Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen & Koreksi AI, Ujian CBT Live, Rekap Nilai & e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah.",
   "start_url": "/",
   "scope": "/",

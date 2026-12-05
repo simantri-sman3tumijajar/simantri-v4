@@ -39,6 +39,7 @@ import { LitNumStatusModal } from './LitNumStatusModal';
 import { PublicExamScheduleModal } from './PublicExamScheduleModal';
 import { evaluateLitNumSchedule } from '../utils/litnumScheduleHelper';
 import { LoginFooter } from './LoginFooter';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 interface RoleGatewayViewProps {
   onSelectRole?: (role: 'admin' | 'guru' | 'siswa', mode?: string) => void;
@@ -292,7 +293,7 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
                 <span>T.A. {school?.tahunAjaranAktif || '2026/2027'} ({school?.semesterAktif || 'Ganjil'})</span>
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100/90 text-emerald-800 border border-emerald-200 shadow-2xs">
-                v.3.9.0
+                {APP_VERSION_BADGE}
               </span>
             </div>
 

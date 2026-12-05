@@ -7,15 +7,15 @@ export interface RouteSeoMetadata {
   type: 'website';
 }
 
-const DEFAULT_SITE_NAME = 'SiMantri — SMAN 3 Tumijajar';
+const DEFAULT_SITE_NAME = 'SiMantri';
 
 export const DEFAULT_SEO_METADATA: RouteSeoMetadata = {
-  title: 'SiMantri — Sistem Informasi & Manajemen Akademik Terpadu SMAN 3 Tumijajar',
+  title: 'SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar',
   description:
-    'Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen & Koreksi AI, Ujian CBT Live, Rekap Nilai & e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah.',
+    'SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat & LitNum.',
   siteName: DEFAULT_SITE_NAME,
   imagePath: '/og-simantri.jpg',
-  imageAlt: 'Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri',
+  imageAlt: 'SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar',
   type: 'website',
 };
 
@@ -145,9 +145,9 @@ export function resolveRouteSeoMetadata(pathname: string = '/', schoolName?: str
     title: resolvedSchool === 'SMAN 3 Tumijajar' ? baseTitle : baseTitle.replace(/SMAN 3 Tumijajar/g, resolvedSchool),
     description:
       resolvedSchool === 'SMAN 3 Tumijajar' ? baseDesc : baseDesc.replace(/SMAN 3 Tumijajar/g, resolvedSchool),
-    siteName: `SiMantri — ${resolvedSchool}`,
+    siteName: DEFAULT_SITE_NAME,
     imagePath: DEFAULT_SEO_METADATA.imagePath,
-    imageAlt: `Logo Resmi ${resolvedSchool} dan Identitas Ekosistem Digital SiMantri`,
+    imageAlt: `SiMantri — Sistem Manajemen Akademik Terpadu ${resolvedSchool}`,
     type: 'website',
   };
 }
@@ -178,7 +178,7 @@ export function applyDocumentSeoMetadata(pathname: string, schoolName?: string) 
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const meta = resolveRouteSeoMetadata(pathname, schoolName);
   const origin = window.location.origin;
-  const canonicalUrl = `${origin}${pathname === '/' ? '' : pathname}`;
+  const canonicalUrl = `${origin}${pathname === '/' ? '/' : pathname}`;
   const absoluteImageUrl = `${origin}${meta.imagePath}`;
 
   document.title = meta.title;
@@ -199,6 +199,7 @@ export function applyDocumentSeoMetadata(pathname: string, schoolName?: string) 
   upsertMetaTag('property', 'og:image:alt', meta.imageAlt);
 
   upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+  upsertMetaTag('name', 'twitter:url', canonicalUrl);
   upsertMetaTag('name', 'twitter:title', meta.title);
   upsertMetaTag('name', 'twitter:description', meta.description);
   upsertMetaTag('name', 'twitter:image', absoluteImageUrl);

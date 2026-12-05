@@ -8,9 +8,9 @@ interface RouteMeta {
 }
 
 const DEFAULT_META: RouteMeta = {
-  title: 'SiMantri — Sistem Informasi & Manajemen Akademik Terpadu SMAN 3 Tumijajar',
+  title: 'SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar',
   description:
-    'Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen & Koreksi AI, Ujian CBT Live, Rekap Nilai & e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah.',
+    'SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat & LitNum.',
 };
 
 const ROUTE_RULES: Array<{ test: (p: string) => boolean; meta: RouteMeta }> = [
@@ -203,17 +203,18 @@ export async function onRequest(context: { request: Request; next: () => Promise
   }
 
   const meta = resolveMetaForPath(url.pathname);
-  const canonicalUrl = `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
+  const canonicalUrl = `${url.origin}${url.pathname === '/' ? '/' : url.pathname}`;
   const ogImageUrl = `${url.origin}/og-simantri.jpg`;
 
   let html = await response.text();
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(meta.title)}</title>`);
   html = replaceOrInjectCanonical(html, canonicalUrl);
   html = replaceOrInjectMeta(html, 'name', 'description', meta.description);
+  html = replaceOrInjectMeta(html, 'name', 'robots', 'index, follow');
 
   html = replaceOrInjectMeta(html, 'property', 'og:type', 'website');
   html = replaceOrInjectMeta(html, 'property', 'og:locale', 'id_ID');
-  html = replaceOrInjectMeta(html, 'property', 'og:site_name', 'SiMantri — SMAN 3 Tumijajar');
+  html = replaceOrInjectMeta(html, 'property', 'og:site_name', 'SiMantri');
   html = replaceOrInjectMeta(html, 'property', 'og:url', canonicalUrl);
   html = replaceOrInjectMeta(html, 'property', 'og:title', meta.title);
   html = replaceOrInjectMeta(html, 'property', 'og:description', meta.description);
@@ -226,10 +227,11 @@ export async function onRequest(context: { request: Request; next: () => Promise
     html,
     'property',
     'og:image:alt',
-    'Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri'
+    'SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar'
   );
 
   html = replaceOrInjectMeta(html, 'name', 'twitter:card', 'summary_large_image');
+  html = replaceOrInjectMeta(html, 'name', 'twitter:url', canonicalUrl);
   html = replaceOrInjectMeta(html, 'name', 'twitter:title', meta.title);
   html = replaceOrInjectMeta(html, 'name', 'twitter:description', meta.description);
   html = replaceOrInjectMeta(html, 'name', 'twitter:image', ogImageUrl);
@@ -237,7 +239,7 @@ export async function onRequest(context: { request: Request; next: () => Promise
     html,
     'name',
     'twitter:image:alt',
-    'Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri'
+    'SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar'
   );
 
   // Rewrite JSON-LD url dynamically to match the active Cloudflare domain

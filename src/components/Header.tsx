@@ -31,6 +31,7 @@ import { NotificationBellDropdown } from './NotificationBellDropdown';
 import { FeedbackModal } from './FeedbackModal';
 import { resolveProfilePhotoSrc } from '../utils/imageCompressor';
 import { canAccessKesiswaanPath, getCanonicalAttendanceView } from '../utils/urlRouter';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -640,7 +641,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <div className="h-px bg-slate-100 my-1.5" />
 
                       <div className="px-3 py-1 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>SiMantri v.3.9.0</span>
+                        <span>SiMantri {APP_VERSION_BADGE}</span>
                         <span>SMAN 3 Tumijajar</span>
                       </div>
 

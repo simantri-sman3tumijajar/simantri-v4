@@ -1,6 +1,6 @@
-# Panduan Deploy GitHub ke Custom Domain (Pihak Ketiga)
+# Panduan Deploy GitHub ke Custom Domain (SiMantri v4.0.0)
 
-Sistem SMANTRI ASESMEN telah dirancang penuh sebagai aplikasi mandiri (*self-contained full-stack application*). Ketika kode dari GitHub ini di-deploy ke custom domain menggunakan penyedia hosting pihak ketiga apa pun, sistem akan bekerja dan berfungsi 100% sama persis seperti saat dijalankan di lingkungan `ai.studio`.
+Sistem **SiMantri v4.0.0** (*Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar*) telah dirancang penuh sebagai aplikasi mandiri (*self-contained full-stack application*). Ketika kode dari GitHub ini di-deploy ke custom domain resmi `https://simantri.sman3tumijajar.sch.id` atau penyedia hosting pihak ketiga lainnya, seluruh modul bekerja konsisten.
 
 ---
 
@@ -13,7 +13,7 @@ Pada dashboard hosting pihak ketiga Anda (Render, Railway, VPS, Dokku, Coolify, 
 | `GEMINI_API_KEY` | `AIzaSy...` | Dapatkan API Key gratis di [Google AI Studio](https://aistudio.google.com/app/apikey) |
 | `NODE_ENV` | `production` | Mengaktifkan mode produksi berkecepatan tinggi |
 | `PORT` | `3000` | Port server (otomatis ditentukan pada PaaS seperti Render/Railway) |
-| `APP_URL` | `https://asesmen.domainanda.sch.id` | Alamat domain resmi Anda |
+| `APP_URL` | `https://simantri.sman3tumijajar.sch.id` | Alamat domain resmi Anda |
 
 ---
 
@@ -27,7 +27,7 @@ Pada dashboard hosting pihak ketiga Anda (Render, Railway, VPS, Dokku, Coolify, 
    - **Start Command**: `npm start`
 4. Masukkan Environment Variable `GEMINI_API_KEY`.
 5. Klik **Deploy**.
-6. Pada menu **Custom Domains**, masukkan nama domain sekolah Anda (misal: `asesmen.sman3tumijajar.sch.id`), lalu arahkan CNAME DNS sesuai petunjuk hosting.
+6. Pada menu **Custom Domains**, masukkan nama domain sekolah Anda (`simantri.sman3tumijajar.sch.id`), lalu arahkan CNAME DNS sesuai petunjuk hosting.
 
 ---
 

@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../context/AppContext';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 export const FooterDisclaimer: React.FC = () => {
   const { state } = useApp();
@@ -61,7 +62,7 @@ export const FooterDisclaimer: React.FC = () => {
                 SiMantri &bull; SMA Negeri 3 Tumijajar
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[10px] tracking-wide">
-                v.3.9.0
+                {APP_VERSION_BADGE}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-[10px] flex items-center gap-1 shadow-2xs">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -69,7 +70,7 @@ export const FooterDisclaimer: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-              Ekosistem Digital Sekolah Terpadu: Presensi Siswa Terkini, Master Data 323 Siswa 10 Rombel, Bank Asesmen Merdeka, Koreksi AI Vision Ultra-Tinggi, Buku Rapor STS/SAS, Supervisi Manajerial Kepala Sekolah, Kalender Pendidikan, Literasi &amp; Numerasi Terjadwal, dan 7 Jurus Guru BK Hebat Kemendikdasmen RI dengan jaminan kepatuhan penuh regulasi Pelindungan Data Pribadi (UU PDP).
+              Ekosistem Digital Sekolah Terpadu SiMantri 4.0: Portal Presensi Terintegrasi &amp; Sinkronisasi Otomatis Rekap Nilai, Rekap Nilai &amp; Leger 3-Sheet ExcelJS/e-Rapor, Bank Asesmen CBT Merdeka, Koreksi AI Vision Ultra-Tinggi, Buku Rapor STS/SAS, Supervisi Manajerial Kepala Sekolah, Kalender Pendidikan, Literasi &amp; Numerasi (Estimasi Rapor Pendidikan), serta 7 Jurus Guru BK Hebat Kemendikdasmen RI dengan jaminan kepatuhan penuh regulasi Pelindungan Data Pribadi (UU PDP).
             </p>
           </div>
 

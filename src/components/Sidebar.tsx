@@ -56,6 +56,7 @@ import { isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive, canUs
 import { canAccessKesiswaanPath, AppModuleType } from '../utils/urlRouter';
 import { getUserAttendanceCapabilities } from '../utils/attendanceAccessHelper';
 import { reconcileLitNumRecords } from '../utils/masterDataMatcher';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -1452,7 +1453,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-900">
           <span className="flex items-center gap-1 font-bold text-slate-400">
             <ShieldCheck className="w-3 h-3 text-emerald-400" />
-            <span>SiMantri v.3.9.0</span>
+            <span>SiMantri {APP_VERSION_BADGE}</span>
           </span>
           <span className="text-[9.5px]">SMAN 3 Tumijajar</span>
         </div>

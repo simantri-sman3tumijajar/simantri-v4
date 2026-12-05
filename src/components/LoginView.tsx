@@ -23,6 +23,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { resolveRouteFromUrl, getPathnameFromModule } from '../utils/urlRouter';
 import { LoginFooter } from './LoginFooter';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 interface LoginViewProps {
   defaultRole?: 'admin' | 'guru' | 'siswa';
@@ -517,7 +518,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
               {t('header.deep_learning', 'Pembelajaran Mendalam')} (Fase E & F)
             </span>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-2xs">
-              v.3.9.0
+              {APP_VERSION_BADGE}
             </span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">

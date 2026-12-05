@@ -1151,6 +1151,7 @@ function mergeFullState(current: any, incoming: any) {
 app.get(['/api/health', '/health', '/healthz', '/_health'], (req: Request, res: Response) => {
   res.json({
     status: 'ok',
+    version: '4.0.0',
     timestamp: Date.now(),
     uptime: process.uptime(),
   });
@@ -5098,7 +5099,7 @@ async function startServer() {
           const origin = `${proto}://${host}`;
           const schoolName = (cachedDB || loadDB())?.schoolInfo?.namaSekolah;
           const seo = resolveRouteSeoMetadata(req.path, schoolName);
-          const canonicalUrl = `${origin}${req.path === '/' ? '' : req.path}`;
+          const canonicalUrl = `${origin}${req.path === '/' ? '/' : req.path}`;
           const ogImageUrl = `${origin}${seo.imagePath}`;
           const esc = (v: string) =>
             v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -5113,6 +5114,7 @@ async function startServer() {
           html = html.replace(/<meta\s+property=["']og:description["'][^>]*>/i, `<meta property="og:description" content="${esc(seo.description)}" />`);
           html = html.replace(/<meta\s+property=["']og:image["'][^>]*>/i, `<meta property="og:image" content="${esc(ogImageUrl)}" />`);
           html = html.replace(/<meta\s+property=["']og:image:secure_url["'][^>]*>/i, `<meta property="og:image:secure_url" content="${esc(ogImageUrl)}" />`);
+          html = html.replace(/<meta\s+name=["']twitter:url["'][^>]*>/i, `<meta name="twitter:url" content="${esc(canonicalUrl)}" />`);
           html = html.replace(/<meta\s+name=["']twitter:title["'][^>]*>/i, `<meta name="twitter:title" content="${esc(seo.title)}" />`);
           html = html.replace(/<meta\s+name=["']twitter:description["'][^>]*>/i, `<meta name="twitter:description" content="${esc(seo.description)}" />`);
           html = html.replace(/<meta\s+name=["']twitter:image["'][^>]*>/i, `<meta name="twitter:image" content="${esc(ogImageUrl)}" />`);
@@ -5136,7 +5138,7 @@ async function startServer() {
   });
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SMANTRI ASESMEN Server is running on port ${PORT}`);
+    console.log(`SiMantri v4.0.0 Server is running on port ${PORT}`);
   });
 }
 

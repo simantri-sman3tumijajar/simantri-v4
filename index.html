@@ -7,9 +7,8 @@
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <script>
-      (function() {
-        // Intercept and prevent benign unhandled rejections from Vite HMR WebSockets in iFrame proxy
-        function isIgnorableError(msg) {
+      (function () {
+        function isIgnorableConnectionError(msg) {
           if (!msg) return false;
           var s = String(msg).toLowerCase();
           return (
@@ -19,13 +18,18 @@
         }
 
         var origError = console.error;
-        console.error = function() {
+        console.error = function () {
           var str = '';
           for (var i = 0; i < arguments.length; i++) {
             var arg = arguments[i];
-            str += (typeof arg === 'string' ? arg : (arg && arg.message ? arg.message : JSON.stringify(arg) || '')) + ' ';
+            str +=
+              (typeof arg === 'string'
+                ? arg
+                : arg && arg.message
+                ? arg.message
+                : JSON.stringify(arg) || '') + ' ';
           }
-          if (isIgnorableError(str)) {
+          if (isIgnorableConnectionError(str)) {
             return;
           }
           if (origError) {
@@ -33,71 +37,121 @@
           }
         };
 
-        window.addEventListener('unhandledrejection', function(event) {
-          var reason = event && event.reason;
-          var msg = reason ? (reason.message || String(reason)) : '';
-          if (isIgnorableError(msg)) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-          }
-        }, true);
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = event && event.reason;
+            var msg = reason ? reason.message || String(reason) : '';
+            if (isIgnorableConnectionError(msg)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
 
-        window.addEventListener('error', function(event) {
-          var msg = event ? (event.message || String(event.error || '')) : '';
-          if (isIgnorableError(msg)) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-          }
-        }, true);
+        window.addEventListener(
+          'error',
+          function (event) {
+            var msg = event ? event.message || String(event.error || '') : '';
+            if (isIgnorableConnectionError(msg)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
       })();
     </script>
-    <title>SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar</title>
-    <meta name="description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
-    <link rel="canonical" href="https://simantri.sman3tumijajar.sch.id" />
+
+    <!-- Metadata Standar & Canonical -->
+    <title>SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar</title>
+    <meta
+      name="description"
+      content="SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat &amp; LitNum."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://simantri.sman3tumijajar.sch.id/" />
+
+    <!-- Open Graph / WhatsApp / Telegram / Media Sosial -->
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="id_ID" />
-    <meta property="og:site_name" content="SiMantri — SMAN 3 Tumijajar" />
-    <meta property="og:url" content="https://simantri.sman3tumijajar.sch.id" />
-    <meta property="og:title" content="SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar" />
-    <meta property="og:description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
-    <meta property="og:image" content="/og-simantri.jpg" />
-    <meta property="og:image:secure_url" content="/og-simantri.jpg" />
-    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:site_name" content="SiMantri" />
+    <meta property="og:url" content="https://simantri.sman3tumijajar.sch.id/" />
+    <meta
+      property="og:title"
+      content="SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar"
+    />
+    <meta
+      property="og:description"
+      content="SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat &amp; LitNum."
+    />
+    <meta property="og:image" content="https://simantri.sman3tumijajar.sch.id/og-simantri.jpg" />
+    <meta
+      property="og:image:secure_url"
+      content="https://simantri.sman3tumijajar.sch.id/og-simantri.jpg"
+    />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta
+      property="og:image:alt"
+      content="SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar"
+    />
+
+    <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="SiMantri — Sistem Informasi &amp; Manajemen Akademik Terpadu SMAN 3 Tumijajar" />
-    <meta name="twitter:description" content="Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen &amp; Koreksi AI, Ujian CBT Live, Rekap Nilai &amp; e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah." />
-    <meta name="twitter:image" content="/og-simantri.jpg" />
-    <meta name="twitter:image:alt" content="Logo Resmi SMAN 3 Tumijajar dan Identitas Ekosistem Digital SiMantri" />
+    <meta name="twitter:url" content="https://simantri.sman3tumijajar.sch.id/" />
+    <meta
+      name="twitter:title"
+      content="SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar"
+    />
+    <meta
+      name="twitter:description"
+      content="SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat &amp; LitNum."
+    />
+    <meta name="twitter:image" content="https://simantri.sman3tumijajar.sch.id/og-simantri.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar"
+    />
+
+    <!-- Structured Data (Schema.org JSON-LD) -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
-        "name": "SiMantri — SMAN 3 Tumijajar",
-        "alternateName": "Sistem Informasi & Manajemen Akademik Terpadu SMAN 3 Tumijajar",
-        "url": "https://simantri.sman3tumijajar.sch.id",
-        "image": "/og-simantri.jpg",
+        "name": "SiMantri",
+        "alternateName": "SiMantri — Sistem Manajemen Akademik Terpadu SMAN 3 Tumijajar",
+        "softwareVersion": "4.0.0",
+        "url": "https://simantri.sman3tumijajar.sch.id/",
+        "image": "https://simantri.sman3tumijajar.sch.id/og-simantri.jpg",
         "applicationCategory": "EducationalApplication",
         "operatingSystem": "All",
         "inLanguage": "id-ID",
-        "description": "Ekosistem digital terpadu SMAN 3 Tumijajar untuk Asesmen & Koreksi AI, Ujian CBT Live, Rekap Nilai & e-Rapor, Presensi Kesiswaan, BK Hebat, Literasi-Numerasi, dan Supervisi Kepala Sekolah.",
+        "description": "SiMantri SMAN 3 Tumijajar: Platform akademik terpadu untuk Ujian CBT, Asesmen AI, Rekap Nilai e-Rapor, Presensi, BK Hebat & LitNum.",
         "provider": {
           "@type": "EducationalOrganization",
-          "name": "SMAN 3 Tumijajar"
+          "name": "SMAN 3 Tumijajar",
+          "url": "https://simantri.sman3tumijajar.sch.id/"
         }
       }
     </script>
+
+    <!-- PWA & Favicon Resmi SiMantri -->
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#1e293b" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SiMantri" />
+    <link rel="shortcut icon" type="image/png" href="/logo-simantri-192.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/logo-simantri-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/logo-simantri.png" />
-    <link rel="apple-touch-icon" href="/logo-simantri.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/logo-simantri-192.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="/logo-simantri.png" />
+
+    <!-- Tipografi -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -123,4 +177,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

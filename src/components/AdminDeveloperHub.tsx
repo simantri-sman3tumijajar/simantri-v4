@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UploadRaporSTSModal } from './UploadRaporSTSModal';
+import { APP_VERSION_BADGE } from '../constants/version';
 
 export const AdminDeveloperHub: React.FC = () => {
   const {
@@ -294,7 +295,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
               <Bot className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Pusat Kendali Pengembang &amp; Administrator</span>
+              <span>Pusat Kendali Pengembang &amp; Administrator • SiMantri {APP_VERSION_BADGE}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Google AI Studio &amp; Administrator System Hub
@@ -1184,7 +1185,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
           <div className="space-y-3">
             <div className="p-4 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 font-mono text-xs space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-indigo-400 font-bold">SDK Status: @google/genai v0.1.1</span>
+                <span className="text-indigo-400 font-bold">SDK Status: @google/genai v2.4.0 • Platform SiMantri {APP_VERSION_BADGE}</span>
                 <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
                   CONNECTED
                 </span>
