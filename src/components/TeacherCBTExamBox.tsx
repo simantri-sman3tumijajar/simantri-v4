@@ -206,19 +206,19 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold shadow-xs whitespace-nowrap">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               <span>Terkoneksi Real-Time</span>
             </span>
 
             <button
               type="button"
               onClick={() => setIsGuideModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs transition-all cursor-pointer flex-1 sm:flex-initial"
               title="Buka panduan resmi keamanan, kartu login, hasil akhir, dan daftar hadir F4 D'SMART Lampung"
             >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>Panduan &amp; Hasil D&apos;SMART</span>
             </button>
 
@@ -228,9 +228,9 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
                 setActivePreFill(null);
                 setIsCreateModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-black text-xs shadow-md shadow-cyan-500/20 transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-black text-xs shadow-md shadow-cyan-500/20 transition-all cursor-pointer flex-1 sm:flex-initial"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Rancang Soal Baru</span>
             </button>
           </div>
@@ -285,9 +285,9 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 flex-wrap shrink-0 self-stretch sm:self-auto justify-end">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <div className="flex items-center gap-2.5 flex-wrap w-full md:w-auto justify-start md:justify-end">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span>Otomatis Terkoneksi ke CBT</span>
               </span>
 
@@ -295,7 +295,7 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
                 <select
                   value={effectiveTeacherId}
                   onChange={(e) => onSelectTeacher && onSelectTeacher(e.target.value)}
-                  className="px-3 py-1.5 bg-slate-800/95 hover:bg-slate-800 border border-white/20 rounded-xl text-xs font-bold text-slate-200 focus:outline-hidden cursor-pointer max-w-[240px] truncate"
+                  className="px-3 py-1.5 bg-slate-800/95 hover:bg-slate-800 border border-white/20 rounded-xl text-xs font-bold text-slate-200 focus:outline-hidden cursor-pointer w-full sm:w-auto sm:max-w-[240px] truncate"
                   title="Ganti tinjauan akun guru mapel"
                 >
                   {state.teachers.map((t) => (
@@ -579,7 +579,7 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -590,9 +590,9 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
                     });
                     setIsCreateModalOpen(true);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-md whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md flex-1 sm:flex-initial"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>Garap D&apos;SMART Lampung</span>
                 </button>
 
@@ -602,9 +602,9 @@ export const TeacherCBTExamBox: React.FC<TeacherCBTExamBoxProps> = ({
                     setActivePreFill({ jenis: 'ASAS', mcqCount: 40 });
                     setIsCreateModalOpen(true);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-black text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-md whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-black text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md flex-1 sm:flex-initial"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Buat Soal ASAS/ASTS</span>
                 </button>
               </div>

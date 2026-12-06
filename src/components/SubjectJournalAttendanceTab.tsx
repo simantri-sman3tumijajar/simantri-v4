@@ -13,6 +13,7 @@ import {
   getAccessibleSubjectsForTeacher,
   getAccessibleClassesForSubject,
   getUserAttendanceCapabilities,
+  isJournalOwnedByTeacher,
 } from '../utils/attendanceAccessHelper';
 import {
   getIndonesianDayName,
@@ -24,6 +25,8 @@ import {
   computeSubjectSemesterRecap,
   filterSchedulesForTeacherAndDay,
   buildScheduleId,
+  buildSubjectJournalDetailedReports,
+  detectCurrentSchoolHourSlot,
 } from '../utils/integratedAttendanceService';
 import { isClassMatch, cleanCanonicalClass } from '../utils/classHelper';
 import {
@@ -36,12 +39,15 @@ import {
   Download,
   Edit3,
   FileSpreadsheet,
+  FileText,
   History,
   Info,
   Plus,
+  Printer,
   Save,
   Search,
   Trash2,
+  UserX,
   Users,
   AlertTriangle,
   X,
@@ -50,7 +56,7 @@ import {
 import * as XLSX from 'xlsx';
 
 interface SubjectJournalAttendanceTabProps {
-  initialSubTab?: 'input' | 'riwayat' | 'rekap';
+  initialSubTab?: 'input' | 'riwayat' | 'rekap' | 'laporan';
 }
 
 const HARI_OPTIONS: HariMengajar[] = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -77,17 +83,19 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
     setSelectedModule,
   } = useApp();
 
-  const [subTab, setSubTab] = useState<'input' | 'riwayat' | 'rekap'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'input' | 'riwayat' | 'rekap' | 'laporan'>(initialSubTab);
 
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
 
-  const handleSwitchSubTab = (nextTab: 'input' | 'riwayat' | 'rekap') => {
+  const handleSwitchSubTab = (nextTab: 'input' | 'riwayat' | 'rekap' | 'laporan') => {
     setSubTab(nextTab);
     setSelectedModule('kesiswaan');
     setCurrentView(
-      nextTab === 'riwayat'
+      nextTab === 'laporan'
+        ? 'absensi-mapel-laporan'
+        : nextTab === 'riwayat'
         ? 'absensi-mapel-riwayat'
         : nextTab === 'rekap'
         ? 'absensi-mapel-rekap'
@@ -492,19 +500,14 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   const [riwayatSearch, setRiwayatSearch] = useState<string>('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const accessibleMapelNamesSet = useMemo(
-    () => new Set(accessibleSubjects.map((s) => s.nama.toLowerCase())),
-    [accessibleSubjects]
-  );
+  const isGlobalSubjectSupervisor =
+    capabilities.isAdminOrOperator || capabilities.isKepalaSekolah;
 
   const filteredJournals = useMemo(() => {
     return [...(state.jurnalMengajar || [])]
       .filter((j) => {
-        if (!capabilities.isAdminOrOperator && !capabilities.isKepalaSekolah) {
-          const isMine =
-            j.guruId === currentUser?.id ||
-            accessibleMapelNamesSet.has(j.mapelName.toLowerCase());
-          if (!isMine) return false;
+        if (!isGlobalSubjectSupervisor) {
+          if (!isJournalOwnedByTeacher(j, currentUser)) return false;
         }
         if (riwayatKelasFilter !== 'ALL' && !isClassMatch(j.kelasName, riwayatKelasFilter)) {
           return false;
@@ -532,9 +535,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.updatedAt.localeCompare(a.updatedAt));
   }, [
     state.jurnalMengajar,
-    capabilities,
+    isGlobalSubjectSupervisor,
     currentUser,
-    accessibleMapelNamesSet,
     riwayatKelasFilter,
     riwayatMapelFilter,
     riwayatTanggalFilter,
@@ -626,6 +628,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
       semester: rekapSemester,
       kelasName: rekapKelasName,
       mapelName: rekapSubject.nama,
+      ownerGuruId: !isGlobalSubjectSupervisor ? currentUser?.id : undefined,
+      ownerGuruName: !isGlobalSubjectSupervisor ? currentUser?.nama : undefined,
     });
   }, [
     state.students,
@@ -635,12 +639,174 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
     rekapSemester,
     rekapKelasName,
     rekapSubject,
+    isGlobalSubjectSupervisor,
+    currentUser,
   ]);
 
   const criticalStudentsCount = useMemo(
     () => semesterRecap.rows.filter((r) => r.totalPertemuan > 0 && r.persentase < 75).length,
     [semesterRecap]
   );
+
+  // ============================================================================
+  // SUB-TAB 4: LAPORAN MAPEL & JAM INI (MATERI POKOK, HADIR, TIDAK HADIR & ALASAN)
+  // ============================================================================
+  const [laporanTanggal, setLaporanTanggal] = useState<string>(todayISO);
+  const [laporanJamKeFilter, setLaporanJamKeFilter] = useState<string>('ALL');
+  const [laporanKelasFilter, setLaporanKelasFilter] = useState<string>('ALL');
+  const [laporanMapelFilter, setLaporanMapelFilter] = useState<string>('ALL');
+  const [laporanOnlyAbsent, setLaporanOnlyAbsent] = useState<boolean>(false);
+
+  const detectedCurrentHour = useMemo(() => detectCurrentSchoolHourSlot(new Date()), []);
+
+  const allSessionsForLaporanDate = useMemo(
+    () =>
+      buildSubjectJournalDetailedReports({
+        journals: state.jurnalMengajar,
+        details: state.absensiMapelDetails,
+        dailyAttendances: state.dailyAttendances,
+        students: state.students || [],
+        classes: state.classes || [],
+        tanggal: laporanTanggal,
+        ownerGuruId: currentUser?.id,
+        ownerGuruName: currentUser?.nama,
+        includeAllTeachers: isGlobalSubjectSupervisor,
+      }),
+    [
+      state.jurnalMengajar,
+      state.absensiMapelDetails,
+      state.dailyAttendances,
+      state.students,
+      state.classes,
+      laporanTanggal,
+      currentUser,
+      isGlobalSubjectSupervisor,
+    ]
+  );
+
+  const availableJamKeOnDate = useMemo(() => {
+    const set = new Set<string>();
+    allSessionsForLaporanDate.forEach((s) => {
+      if (s.jamKe) set.add(s.jamKe);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+  }, [allSessionsForLaporanDate]);
+
+  const laporanSessions = useMemo(() => {
+    const base = buildSubjectJournalDetailedReports({
+      journals: state.jurnalMengajar,
+      details: state.absensiMapelDetails,
+      dailyAttendances: state.dailyAttendances,
+      students: state.students || [],
+      classes: state.classes || [],
+      tanggal: laporanTanggal,
+      jamKeFilter: laporanJamKeFilter,
+      kelasFilter: laporanKelasFilter,
+      mapelFilter: laporanMapelFilter,
+      ownerGuruId: currentUser?.id,
+      ownerGuruName: currentUser?.nama,
+      includeAllTeachers: isGlobalSubjectSupervisor,
+    });
+    return laporanOnlyAbsent ? base.filter((s) => s.tidakHadirCount > 0) : base;
+  }, [
+    state.jurnalMengajar,
+    state.absensiMapelDetails,
+    state.dailyAttendances,
+    state.students,
+    state.classes,
+    laporanTanggal,
+    laporanJamKeFilter,
+    laporanKelasFilter,
+    laporanMapelFilter,
+    laporanOnlyAbsent,
+    currentUser,
+    isGlobalSubjectSupervisor,
+  ]);
+
+  const laporanSummary = useMemo(() => {
+    let totalHadir = 0;
+    let totalTidakHadir = 0;
+    laporanSessions.forEach((s) => {
+      totalHadir += s.hadirCount;
+      totalTidakHadir += s.tidakHadirCount;
+    });
+    return {
+      totalSesi: laporanSessions.length,
+      totalHadir,
+      totalTidakHadir,
+    };
+  }, [laporanSessions]);
+
+  // Quick lookup for absent students in Riwayat rows
+  const journalAbsentDetailsMap = useMemo(() => {
+    const map = new Map<string, Array<{ nama: string; reason: string }>>();
+    const dailyCache = new Map<string, ReturnType<typeof findDailyAttendanceDoc>>();
+    (state.absensiMapelDetails || []).forEach((d) => {
+      if (d.status === 'H' || d.status === 'T') return;
+      const key = `${d.tanggal}__${cleanCanonicalClass(d.kelasName)}`;
+      if (!dailyCache.has(key)) {
+        dailyCache.set(
+          key,
+          findDailyAttendanceDoc(state.dailyAttendances, d.tanggal, d.kelasName, state.classes || [])
+        );
+      }
+      const dailyDoc = dailyCache.get(key);
+      const cross = getDailyCrossCheckForStudent(dailyDoc, d.siswaId);
+      const reason =
+        d.keterangan?.trim() ||
+        (cross && cross.status !== 'H'
+          ? `${cross.label}${cross.keterangan ? ` (${cross.keterangan})` : ''}`
+          : 'Tanpa Keterangan');
+      const arr = map.get(d.jurnalId) || [];
+      arr.push({ nama: d.siswaNama, reason });
+      map.set(d.jurnalId, arr);
+    });
+    return map;
+  }, [state.absensiMapelDetails, state.dailyAttendances, state.classes]);
+
+  const handleExportLaporanMapelExcel = () => {
+    if (laporanSessions.length === 0) {
+      showToast('Tidak Ada Data', 'Belum ada sesi jurnal mengajar pada tanggal dan filter ini.', 'warning');
+      return;
+    }
+    const rows = laporanSessions.map((s, idx) => ({
+      No: idx + 1,
+      Tanggal: s.tanggal,
+      Jam_Ke: s.jamKe,
+      Kelas: s.kelasName,
+      Mata_Pelajaran: s.mapelName,
+      Guru_Pengampu: s.guruName,
+      Materi_Pokok: s.materiPokok,
+      Jumlah_Siswa: s.totalSiswa,
+      Jumlah_Hadir: s.hadirCount,
+      Jumlah_Tidak_Hadir: s.tidakHadirCount,
+      Siswa_Tidak_Hadir_Dan_Alasan:
+        s.absentStudents.length > 0
+          ? s.absentStudents
+              .map((ab, i) => `${i + 1}. ${ab.nama} [${ab.statusLabel}: ${ab.resolvedReason}]`)
+              .join('; ')
+          : 'Nihil (Semua Hadir)',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 36 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 52 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Laporan Jurnal Mapel');
+    const fileName = `Laporan_Absensi_Mapel_${laporanTanggal}_${laporanJamKeFilter === 'ALL' ? 'SemuaJam' : `Jam${laporanJamKeFilter}`}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast('Ekspor Berhasil', `File ${fileName} berhasil diunduh.`, 'success');
+  };
 
   const handleExportRekapMapelExcel = () => {
     if (!rekapSubject || !rekapKelasName) return;
@@ -671,35 +837,56 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Sub-Navigation Tabs */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2 shadow-xs">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full lg:w-auto">
           <button
             type="button"
             onClick={() => handleSwitchSubTab('input')}
-            className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5 transition-colors cursor-pointer ${
               subTab === 'input'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <ClipboardList className="w-4 h-4" />
-            <span>Input Absensi &amp; Jurnal Mengajar</span>
+            <ClipboardList className="w-4 h-4 shrink-0" />
+            <span className="truncate">Input Absensi &amp; Jurnal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchSubTab('laporan')}
+            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5 transition-colors cursor-pointer ${
+              subTab === 'laporan'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileText className="w-4 h-4 shrink-0" />
+            <span className="truncate">Laporan Mapel &amp; Jam Ini</span>
+            {allSessionsForLaporanDate.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
+                  subTab === 'laporan' ? 'bg-indigo-500 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                }`}
+              >
+                {allSessionsForLaporanDate.length}
+              </span>
+            )}
           </button>
           <button
             type="button"
             onClick={() => handleSwitchSubTab('riwayat')}
-            className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5 transition-colors cursor-pointer ${
               subTab === 'riwayat'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <History className="w-4 h-4" />
-            <span>Riwayat Jurnal</span>
+            <History className="w-4 h-4 shrink-0" />
+            <span className="truncate">Riwayat Jurnal</span>
             <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
                 subTab === 'riwayat' ? 'bg-indigo-500 text-white' : 'bg-slate-100 text-slate-700'
               }`}
             >
@@ -709,23 +896,23 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           <button
             type="button"
             onClick={() => handleSwitchSubTab('rekap')}
-            className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5 transition-colors cursor-pointer ${
               subTab === 'rekap'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <BarChart3 className="w-4 h-4" />
-            <span>Rekap 1 Semester Mapel</span>
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span className="truncate">Rekap 1 Semester</span>
           </button>
         </div>
 
         <button
           type="button"
           onClick={openScheduleModal}
-          className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className="w-full lg:w-auto px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+          <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
           <span>Kelola Jadwal ({mySchedules.length})</span>
         </button>
       </div>
@@ -1240,45 +1427,57 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredJournals.map((j) => (
-                    <tr key={j.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                        <div className="font-bold text-slate-900">
-                          {j.tanggal} ({j.hari})
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          Jam {j.jamKe} &middot; Pert. #{j.pertemuanKe}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900">{j.mapelName}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {j.kelasName} &middot; {j.guruName}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 max-w-md">
-                        <div className="font-medium text-slate-800 line-clamp-2">{j.materiPokok}</div>
-                        {j.catatanKhusus && (
-                          <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
-                            Catatan: {j.catatanKhusus}
+                  {filteredJournals.map((j) => {
+                    const absentList = journalAbsentDetailsMap.get(j.id) || [];
+                    return (
+                      <tr key={j.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 whitespace-nowrap tabular-nums">
+                          <div className="font-bold text-slate-900">
+                            {j.tanggal} ({j.hari})
                           </div>
-                        )}
-                        <span className="inline-block mt-1 text-[10px] font-bold text-indigo-700">
-                          {j.statusValidasiGuru}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                        <div className="flex items-center gap-2 text-[11px] font-bold">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <Check className="w-3 h-3 stroke-[2.75]" />
-                            {(j.jumlahHadir ?? 0) + (j.jumlahTerlambat ?? 0)}
+                          <div className="text-[11px] text-slate-500">
+                            Jam {j.jamKe} &middot; Pert. #{j.pertemuanKe}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900">{j.mapelName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {j.kelasName} &middot; {j.guruName}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 max-w-md">
+                          <div className="font-medium text-slate-800 line-clamp-2">{j.materiPokok}</div>
+                          {j.catatanKhusus && (
+                            <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                              Catatan: {j.catatanKhusus}
+                            </div>
+                          )}
+                          {absentList.length > 0 && (
+                            <div className="mt-1.5 p-2 rounded-lg bg-rose-50/70 border border-rose-200 text-[10.5px] text-rose-900 space-y-0.5">
+                              <span className="font-bold block">Tidak Hadir ({absentList.length}):</span>
+                              {absentList.map((ab, aIdx) => (
+                                <span key={aIdx} className="block text-rose-800">
+                                  &bull; <strong>{ab.nama}</strong> ({ab.reason})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <span className="inline-block mt-1 text-[10px] font-bold text-indigo-700">
+                            {j.statusValidasiGuru}
                           </span>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
-                            <X className="w-3 h-3 stroke-[2.75]" />
-                            {(j.jumlahAlpha ?? 0) + (j.jumlahSakit ?? 0) + (j.jumlahIzin ?? 0)}
-                          </span>
-                        </div>
-                      </td>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap tabular-nums">
+                          <div className="flex items-center gap-2 text-[11px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <Check className="w-3 h-3 stroke-[2.75]" />
+                              {(j.jumlahHadir ?? 0) + (j.jumlahTerlambat ?? 0)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
+                              <X className="w-3 h-3 stroke-[2.75]" />
+                              {(j.jumlahAlpha ?? 0) + (j.jumlahSakit ?? 0) + (j.jumlahIzin ?? 0)}
+                            </span>
+                          </div>
+                        </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
@@ -1301,9 +1500,350 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* SUB-TAB 4: LAPORAN ABSENSI MAPEL & JURNAL JAM INI / HARI INI        */}
+      {/* ==================================================================== */}
+      {subTab === 'laporan' && (
+        <div className="space-y-4">
+          {/* Header & Filter Panel */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Laporan Absensi Mapel &amp; Jurnal Mengajar (Jam Ini &amp; Hari Ini)</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isGlobalSubjectSupervisor
+                    ? 'Rekap seluruh laporan kehadiran per jam pelajaran, materi pokok, dan daftar siswa tidak hadir beserta alasan di semua mapel.'
+                    : `Rekap khusus sesi mengajar Anda (${currentUser?.nama || 'Guru Mapel'}): materi pokok, jumlah hadir, serta nama & alasan siswa yang tidak hadir.`}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportLaporanMapelExcel}
+                  disabled={laporanSessions.length === 0}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer flex-1 sm:flex-initial justify-center"
+                >
+                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  <span>Ekspor Excel (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer flex-1 sm:flex-initial justify-center"
+                >
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>Cetak Laporan</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Tanggal</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={laporanTanggal}
+                    onChange={(e) => setLaporanTanggal(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLaporanTanggal(todayISO)}
+                    className="px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold border border-indigo-200 shrink-0 cursor-pointer"
+                  >
+                    Hari Ini
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Jam Pelajaran</label>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={laporanJamKeFilter}
+                    onChange={(e) => setLaporanJamKeFilter(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                  >
+                    <option value="ALL">Semua Jam ({allSessionsForLaporanDate.length} Sesi)</option>
+                    {availableJamKeOnDate.map((jk) => (
+                      <option key={jk} value={jk}>
+                        Jam Ke-{jk}
+                      </option>
+                    ))}
+                    {JAM_KE_PRESETS.filter((p) => !availableJamKeOnDate.includes(p)).map((p) => (
+                      <option key={p} value={p}>
+                        Jam Ke-{p}
+                      </option>
+                    ))}
+                  </select>
+                  {detectedCurrentHour && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLaporanTanggal(todayISO);
+                        setLaporanJamKeFilter(String(detectedCurrentHour));
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold shrink-0 cursor-pointer"
+                      title={`Filter Jam Pelajaran Saat Ini (Jam Ke-${detectedCurrentHour})`}
+                    >
+                      Jam Ini ({detectedCurrentHour})
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Kelas / Rombel</label>
+                <select
+                  value={laporanKelasFilter}
+                  onChange={(e) => setLaporanKelasFilter(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {(state.classes || [])
+                    .slice()
+                    .sort((a, b) => a.nama.localeCompare(b.nama, 'id', { numeric: true }))
+                    .map((c) => (
+                      <option key={c.id} value={c.nama}>
+                        {c.nama}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Mata Pelajaran</label>
+                <select
+                  value={laporanMapelFilter}
+                  onChange={(e) => setLaporanMapelFilter(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Mapel</option>
+                  {accessibleSubjects.map((s) => (
+                    <option key={s.id} value={s.nama}>
+                      {s.nama}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLaporanJamKeFilter('ALL')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                    laporanJamKeFilter === 'ALL'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Semua Jam
+                </button>
+                {availableJamKeOnDate.map((jk) => (
+                  <button
+                    key={jk}
+                    type="button"
+                    onClick={() => setLaporanJamKeFilter(jk)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                      laporanJamKeFilter === jk
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                    }`}
+                  >
+                    Jam {jk}
+                  </button>
+                ))}
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={laporanOnlyAbsent}
+                  onChange={(e) => setLaporanOnlyAbsent(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Hanya sesi dengan siswa tidak hadir</span>
+              </label>
+            </div>
+          </div>
+
+          {/* KPI Summary */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+              <p className="text-[11px] font-bold text-slate-500 uppercase">Sesi Tercatat</p>
+              <p className="text-2xl font-black text-slate-900 tabular-nums mt-1">{laporanSummary.totalSesi}</p>
+              <p className="text-[10.5px] text-slate-500 mt-0.5">
+                {laporanTanggal} ({getIndonesianDayName(laporanTanggal)})
+              </p>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+              <p className="text-[11px] font-bold text-slate-500 uppercase">Filter Jam Aktif</p>
+              <p className="text-2xl font-black text-indigo-700 tabular-nums mt-1">
+                {laporanJamKeFilter === 'ALL' ? 'Semua' : `Jam ${laporanJamKeFilter}`}
+              </p>
+              <p className="text-[10.5px] text-slate-500 mt-0.5">
+                {detectedCurrentHour ? `Jam sekolah sekarang: Ke-${detectedCurrentHour}` : 'Di luar jam KBM reguler'}
+              </p>
+            </div>
+            <div className="bg-emerald-50/60 rounded-2xl border border-emerald-200 p-4 shadow-xs">
+              <p className="text-[11px] font-bold text-emerald-800 uppercase">Total Hadir di Sesi</p>
+              <p className="text-2xl font-black text-emerald-900 tabular-nums mt-1">{laporanSummary.totalHadir}</p>
+              <p className="text-[10.5px] text-emerald-700 mt-0.5">Akumulasi kehadiran siswa</p>
+            </div>
+            <div className="bg-rose-50/60 rounded-2xl border border-rose-200 p-4 shadow-xs">
+              <p className="text-[11px] font-bold text-rose-800 uppercase">Total Tidak Hadir</p>
+              <p className="text-2xl font-black text-rose-900 tabular-nums mt-1">{laporanSummary.totalTidakHadir}</p>
+              <p className="text-[10.5px] text-rose-700 mt-0.5">Beserta nama &amp; alasan di bawah</p>
+            </div>
+          </div>
+
+          {/* Session Detailed Cards */}
+          {laporanSessions.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <Clock className="w-10 h-10 text-slate-300 mx-auto" />
+              <p className="text-sm font-bold text-slate-800">
+                Belum Ada Laporan Jurnal &amp; Absensi Mapel untuk Filter Ini
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Pastikan tanggal ({laporanTanggal}) dan jam pelajaran sudah diinput di tab &ldquo;Input Absensi &amp; Jurnal&rdquo;.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {laporanSessions.map((sess) => (
+                <div
+                  key={sess.jurnalId}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+                >
+                  <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/60">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black tabular-nums">
+                          Jam Ke-{sess.jamKe}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold">
+                          {sess.kelasName}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold">
+                          Pertemuan #{sess.pertemuanKe}
+                        </span>
+                        <span className="text-[11px] text-slate-500 font-semibold">
+                          &middot; {sess.tanggal} ({sess.hari})
+                        </span>
+                      </div>
+                      <h4 className="text-sm sm:text-base font-black text-slate-900">
+                        {sess.mapelName}
+                      </h4>
+                      <p className="text-xs text-slate-600">
+                        Guru Pengampu: <strong className="text-slate-900">{sess.guruName}</strong> &middot;{' '}
+                        <span className="text-indigo-700 font-semibold">{sess.statusValidasiGuru}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
+                      <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center min-w-[82px]">
+                        <span className="text-[10px] font-bold text-emerald-700 uppercase block">Hadir</span>
+                        <span className="text-lg font-black text-emerald-900">{sess.hadirCount}</span>
+                      </div>
+                      <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center min-w-[88px]">
+                        <span className="text-[10px] font-bold text-rose-700 uppercase block">Tidak Hadir</span>
+                        <span className="text-lg font-black text-rose-900">{sess.tidakHadirCount}</span>
+                      </div>
+                      <div className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-center min-w-[76px]">
+                        <span className="text-[10px] font-bold text-slate-600 uppercase block">Total</span>
+                        <span className="text-lg font-black text-slate-900">{sess.totalSiswa}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 space-y-3">
+                    {/* Materi Pokok */}
+                    <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100">
+                      <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-800 flex items-center gap-1.5 mb-1">
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Materi Pokok / Kegiatan Pembelajaran</span>
+                      </span>
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed">
+                        {sess.materiPokok}
+                      </p>
+                      {sess.catatanKhusus && (
+                        <p className="text-[11px] text-slate-600 mt-1 italic">
+                          Catatan Guru: {sess.catatanKhusus}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Daftar Nama Siswa Tidak Hadir & Alasan */}
+                    <div>
+                      <h5 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5 mb-2">
+                        <UserX className="w-4 h-4 text-rose-600" />
+                        <span>Daftar Siswa Tidak Hadir &amp; Keterangan ({sess.absentStudents.length} Siswa)</span>
+                      </h5>
+
+                      {sess.absentStudents.length === 0 ? (
+                        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>Nihil Ketidakhadiran — Seluruh {sess.totalSiswa} siswa mengikuti pembelajaran di jam ini.</span>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                              <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
+                                <th className="py-2 px-3 w-10 text-center">No</th>
+                                <th className="py-2 px-3">Nama Siswa</th>
+                                <th className="py-2 px-3 w-28">Status</th>
+                                <th className="py-2 px-3">Alasan / Keterangan</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {sess.absentStudents.map((ab, abIdx) => (
+                                <tr key={ab.studentId} className="hover:bg-rose-50/20">
+                                  <td className="py-2 px-3 text-center font-bold text-slate-400 tabular-nums">
+                                    {abIdx + 1}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    <span className="font-bold text-slate-900 block">{ab.nama}</span>
+                                    <span className="text-[10px] text-slate-500 font-mono">NISN: {ab.nisn}</span>
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    <span
+                                      className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${
+                                        ATTENDANCE_STATUS[ab.status]?.badge || 'bg-rose-100 text-rose-800 border-rose-200'
+                                      }`}
+                                    >
+                                      {ab.statusLabel} ({ab.status})
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 text-slate-700 font-medium">
+                                    {ab.resolvedReason}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

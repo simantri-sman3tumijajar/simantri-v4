@@ -116,8 +116,8 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs">
       {/* Top Urgent Flash Broadcast Alert Bar */}
       {flashBroadcasts.length > 0 && (
-        <div className="bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 text-white px-4 py-2 text-xs font-black shadow-md flex items-center justify-between gap-3 border-b border-rose-700 animate-pulse">
-          <div className="flex items-center gap-2 truncate">
+        <div className="bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 text-white px-3 sm:px-4 py-2 text-xs font-black shadow-md flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 border-b border-rose-700 animate-pulse min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="px-2 py-0.5 rounded-md bg-white text-rose-950 font-black text-[10px] uppercase tracking-wider shrink-0 shadow-2xs">
               PENGUMUMAN MENDESAK
             </span>
@@ -138,8 +138,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-15 sm:h-16 gap-3 min-w-0">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 xl:px-8">
+        <div className="flex items-center justify-between h-15 sm:h-16 gap-2 sm:gap-3 min-w-0">
           {/* SISI KIRI: Navigasi Sidebar, Logo Sekolah, dan Identitas Brand Bersih */}
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
             {/* Tombol Buka Menu di Mobile */}
@@ -189,7 +189,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setCurrentView('students');
                 }
               }}
-              className="flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer group"
+              className="flex items-center gap-2 sm:gap-3 text-left cursor-pointer group min-w-0 max-w-full"
               title="Kembali ke Menu Modul Aktif"
             >
               <div className="relative flex items-center justify-center shrink-0">
@@ -372,7 +372,7 @@ export const Header: React.FC<HeaderProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 8, scale: 0.97 }}
                     transition={{ duration: 0.15, ease: 'easeOut' }}
-                    className="absolute right-0 mt-2 w-80 rounded-2xl bg-white border border-slate-200 shadow-2xl p-2 z-50 text-slate-700"
+                    className="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1rem))] max-h-[calc(100dvh-4.5rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white border border-slate-200 shadow-2xl p-2 z-50 text-slate-700"
                   >
                       {/* Kartu Profil Utama */}
                       <div className="p-3 bg-gradient-to-br from-slate-50 to-indigo-50/40 rounded-xl mb-2 border border-slate-100">

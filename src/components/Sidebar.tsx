@@ -55,7 +55,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive, canUserAccessSupervisorPortal } from '../types';
 import { canAccessKesiswaanPath, AppModuleType } from '../utils/urlRouter';
-import { getUserAttendanceCapabilities } from '../utils/attendanceAccessHelper';
+import { getUserAttendanceCapabilities, isJournalOwnedByTeacher } from '../utils/attendanceAccessHelper';
 import { reconcileLitNumRecords } from '../utils/masterDataMatcher';
 import { APP_VERSION_BADGE } from '../constants/version';
 
@@ -1028,6 +1028,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 badge: dailyBadge,
               },
               {
+                id: 'kesiswaan-laporan',
+                label: 'Laporan Absensi Harian',
+                desc: 'Daftar siswa tidak hadir & alasan hari ini',
+                icon: FileText,
+                badge: attendanceCaps.canViewAllDailyReports ? 'Semua Kelas' : dailyBadge,
+              },
+              {
                 id: 'kesiswaan-rekap',
                 label: 'Rekapitulasi & Laporan Harian',
                 desc: 'Analisis kehadiran semester & ekspor Excel/PDF',
@@ -1046,6 +1053,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }
 
         if (attendanceCaps.canAccessSubjectJournal) {
+          const scopedJournalCount =
+            isAdmin || isOperator || isKepalaSekolah
+              ? (state.jurnalMengajar || []).length
+              : (state.jurnalMengajar || []).filter((j) =>
+                  isJournalOwnedByTeacher(j, liveCurrentUser)
+                ).length;
+
           categories.push({
             key: 'cat-2',
             title: 'Absensi Mapel & Jurnal Mengajar',
@@ -1059,11 +1073,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 badge: 'Jurnal',
               },
               {
+                id: 'absensi-mapel-laporan',
+                label: 'Laporan Mapel & Jam Ini',
+                desc: 'Materi pokok, jumlah hadir & siswa absen',
+                icon: FileText,
+                badge: 'Jam Ini',
+              },
+              {
                 id: 'absensi-mapel-riwayat',
                 label: 'Riwayat Jurnal Mengajar',
                 desc: 'Arsip pertemuan, edit jurnal & ekspor Excel',
                 icon: Clock,
-                badge: `${(state.jurnalMengajar || []).length}`,
+                badge: `${scopedJournalCount}`,
               },
               {
                 id: 'absensi-mapel-rekap',
@@ -1273,7 +1294,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
             <button
               onClick={onCloseMobile}
-              className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+              className="lg:hidden min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Tutup Menu"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1459,7 +1481,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <button
                             key={`${sub.id}-${sub.examTab || sub.litnumTab || sub.supervisiTab || sIdx}`}
                             onClick={() => handleNavClick(sub.id, sub.examTab, sub.litnumTab, sub.supervisiTab, sub.moduleOverride)}
-                            className={`w-full flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs transition-all cursor-pointer group text-left ${
+                            className={`w-full min-h-[36px] flex items-center justify-between py-2 px-2.5 rounded-lg text-xs transition-all cursor-pointer group text-left ${
                               isSubActive
                                 ? 'bg-sky-600/35 text-sky-200 font-extrabold border-l-2 border-sky-400 pl-2 shadow-2xs'
                                 : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'

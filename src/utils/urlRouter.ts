@@ -54,12 +54,14 @@ export const VIEW_TO_PATH_MAP: Record<string, string> = {
   'presensi-siswa': '/presensi-siswa',
   'absensi-mapel': '/absensi-mapel',
   'jurnal-mengajar': '/jurnal-mengajar',
+  'absensi-mapel-laporan': '/absensi-mapel/laporan',
   'absensi-mapel-riwayat': '/absensi-mapel/riwayat',
   'absensi-mapel-rekap': '/absensi-mapel/rekap',
   'kesiswaan': '/kesiswaan',
   'kesiswaan-dashboard': '/kesiswaan',
   'kesiswaan-ringkasan': '/kesiswaan',
   'kesiswaan-input': '/kesiswaan/input',
+  'kesiswaan-laporan': '/kesiswaan/laporan',
   'kesiswaan-rekap': '/kesiswaan/rekap',
   'kesiswaan-rawan': '/kesiswaan/rawan',
   'supervisi-dashboard': '/supervisi/dashboard',
@@ -201,16 +203,20 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/kesiswaan/dashboard': 'kesiswaan',
   '/kesiswaan/ringkasan': 'kesiswaan',
   '/kesiswaan/input': 'kesiswaan-input',
+  '/kesiswaan/laporan': 'kesiswaan-laporan',
   '/kesiswaan/rekap': 'kesiswaan-rekap',
   '/kesiswaan/rawan': 'kesiswaan-rawan',
   '/presensi': 'presensi-siswa',
   '/presensi-siswa': 'presensi-siswa',
+  '/presensi-siswa/laporan': 'kesiswaan-laporan',
   '/presensi-siswa/mapel': 'absensi-mapel',
+  '/presensi-siswa/mapel-laporan': 'absensi-mapel-laporan',
   '/presensi-siswa/jurnal': 'absensi-mapel',
   '/presensi-siswa/riwayat': 'absensi-mapel-riwayat',
   '/presensi-siswa/rekap': 'absensi-mapel-rekap',
   '/absensi': 'presensi-siswa',
   '/absensi-mapel': 'absensi-mapel',
+  '/absensi-mapel/laporan': 'absensi-mapel-laporan',
   '/jurnal-mengajar': 'absensi-mapel',
   '/absensi-mapel/riwayat': 'absensi-mapel-riwayat',
   '/absensi-mapel/rekap': 'absensi-mapel-rekap',
@@ -569,10 +575,12 @@ export function getPathnameFromModule(
   }
   if (module === 'kesiswaan') {
     if (currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar') return '/absensi-mapel';
+    if (currentView === 'absensi-mapel-laporan') return '/absensi-mapel/laporan';
     if (currentView === 'absensi-mapel-riwayat') return '/absensi-mapel/riwayat';
     if (currentView === 'absensi-mapel-rekap') return '/absensi-mapel/rekap';
     if (user && !canAccessKesiswaanPath(user)) {
       if (canAccessDailyAttendancePath(user)) {
+        if (currentView === 'kesiswaan-laporan') return '/presensi-siswa/laporan';
         if (currentView === 'kesiswaan-rekap') return '/kesiswaan/rekap';
         if (currentView === 'kesiswaan-rawan') return '/kesiswaan/rawan';
         return '/presensi-siswa';
@@ -583,6 +591,7 @@ export function getPathnameFromModule(
       return '/presensi-siswa';
     }
     if (currentView === 'kesiswaan-input' || currentView === 'presensi-siswa') return '/kesiswaan/input';
+    if (currentView === 'kesiswaan-laporan') return '/kesiswaan/laporan';
     if (currentView === 'kesiswaan-rekap') return '/kesiswaan/rekap';
     if (currentView === 'kesiswaan-rawan') return '/kesiswaan/rawan';
     return '/kesiswaan';

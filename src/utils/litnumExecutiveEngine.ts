@@ -9,6 +9,8 @@ import {
   detectGradeLevel,
   resolveCanonicalClassName,
   allocateExactPercentages,
+  allocateAccuratePercentages,
+  roundAccuratePercent,
   extractNisnToken,
 } from './masterDataMatcher';
 
@@ -510,11 +512,11 @@ export function buildUnifiedLitNumDataset(
 
     let combinedAverage: number | null = null;
     if (hasLit && hasNum) {
-      combinedAverage = Math.round((entry.literasiScore! + entry.numerasiScore!) / 2);
+      combinedAverage = roundAccuratePercent((entry.literasiScore! + entry.numerasiScore!) / 2, 1);
     } else if (hasLit) {
-      combinedAverage = entry.literasiScore;
+      combinedAverage = roundAccuratePercent(entry.literasiScore!, 1);
     } else if (hasNum) {
-      combinedAverage = entry.numerasiScore;
+      combinedAverage = roundAccuratePercent(entry.numerasiScore!, 1);
     }
 
     const capaianLiterasi = getLitNumCategory(entry.literasiScore);
@@ -585,7 +587,7 @@ export function buildUnifiedLitNumDataset(
   const testedProfiles = profiles.filter((p) => p.combinedAverage !== null);
   const totalTestedStudents = testedProfiles.length;
   const participationRate = totalRegisteredStudents > 0
-    ? Math.round((totalTestedStudents / totalRegisteredStudents) * 100)
+    ? roundAccuratePercent((totalTestedStudents / totalRegisteredStudents) * 100, 1)
     : 0;
 
   const litScores = profiles.map((p) => p.literasiScore).filter((s): s is number => s !== null);
@@ -593,18 +595,18 @@ export function buildUnifiedLitNumDataset(
   const combinedScores = testedProfiles.map((p) => p.combinedAverage!).filter((s) => !isNaN(s));
 
   const avgLiterasiScore = litScores.length > 0
-    ? Math.round(litScores.reduce((a, b) => a + b, 0) / litScores.length)
+    ? roundAccuratePercent(litScores.reduce((a, b) => a + b, 0) / litScores.length, 1)
     : 0;
 
   const avgNumerasiScore = numScores.length > 0
-    ? Math.round(numScores.reduce((a, b) => a + b, 0) / numScores.length)
+    ? roundAccuratePercent(numScores.reduce((a, b) => a + b, 0) / numScores.length, 1)
     : 0;
 
   const overallAverageScore = combinedScores.length > 0
-    ? Math.round(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length)
+    ? roundAccuratePercent(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length, 1)
     : 0;
 
-  // 4 Categories breakdown for Overall (exact sum = 100%)
+  // 4 Categories breakdown for Overall (accurate 1-decimal sum = 100%)
   let mahirCount = 0;
   let cakapCount = 0;
   let dasarCount = 0;
@@ -617,16 +619,16 @@ export function buildUnifiedLitNumDataset(
     else if (p.overallCapaian === 'Perlu Intervensi Khusus') intervensiCount++;
   });
 
-  const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+  const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateAccuratePercentages([
     mahirCount,
     cakapCount,
     dasarCount,
     intervensiCount,
-  ]);
+  ], 1);
 
   const minCompetenceCount = mahirCount + cakapCount;
   const minCompetenceRate = totalTestedStudents > 0
-    ? Math.round((minCompetenceCount / totalTestedStudents) * 100)
+    ? roundAccuratePercent((minCompetenceCount / totalTestedStudents) * 100, 1)
     : 0;
 
   const categoryDistribution = {
@@ -684,9 +686,9 @@ export function buildUnifiedLitNumDataset(
     const num = members.map((m) => m.numerasiScore).filter((s): s is number => s !== null);
     const comb = testedMembers.map((m) => m.combinedAverage!).filter((s) => !isNaN(s));
 
-    const avgLit = lit.length > 0 ? Math.round(lit.reduce((a, b) => a + b, 0) / lit.length) : 0;
-    const avgNum = num.length > 0 ? Math.round(num.reduce((a, b) => a + b, 0) / num.length) : 0;
-    const avgComb = comb.length > 0 ? Math.round(comb.reduce((a, b) => a + b, 0) / comb.length) : 0;
+    const avgLit = lit.length > 0 ? roundAccuratePercent(lit.reduce((a, b) => a + b, 0) / lit.length, 1) : 0;
+    const avgNum = num.length > 0 ? roundAccuratePercent(num.reduce((a, b) => a + b, 0) / num.length, 1) : 0;
+    const avgComb = comb.length > 0 ? roundAccuratePercent(comb.reduce((a, b) => a + b, 0) / comb.length, 1) : 0;
     const minCompCount = testedMembers.filter((m) => m.meetsMinCompetence).length;
 
     return {
@@ -696,7 +698,7 @@ export function buildUnifiedLitNumDataset(
       avgLiterasi: avgLit,
       avgNumerasi: avgNum,
       avgCombined: avgComb,
-      minCompetenceRate: testedMembers.length > 0 ? Math.round((minCompCount / testedMembers.length) * 100) : 0,
+      minCompetenceRate: testedMembers.length > 0 ? roundAccuratePercent((minCompCount / testedMembers.length) * 100, 1) : 0,
     };
   });
 
@@ -796,12 +798,12 @@ export async function exportExecutiveLitNumPdfReport(
     const domainLabel = isLit ? 'LITERASI' : 'NUMERASI';
     const testedList = reportProfiles.filter((p) => (isLit ? p.literasiScore !== null : p.numerasiScore !== null));
     const testedCount = testedList.length;
-    const partRate = profiles.length > 0 ? Math.round((testedCount / profiles.length) * 100) : 0;
+    const partRate = profiles.length > 0 ? roundAccuratePercent((testedCount / profiles.length) * 100, 1) : 0;
     const avgScore = isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore;
     const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
     const mahirCakap = cats.mahir + cats.cakap;
     const dasarIntervensi = cats.dasar + cats.intervensi;
-    const minCompRate = testedCount > 0 ? Math.round((mahirCakap / testedCount) * 100) : 0;
+    const minCompRate = testedCount > 0 ? roundAccuratePercent((mahirCakap / testedCount) * 100, 1) : 0;
 
     // KPI 1
     doc.setFont('times', 'normal');
@@ -818,13 +820,13 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text(`RATA-RATA ${domainLabel}`, MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${avgScore}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
+    doc.text(`${avgScore}%`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
     doc.text(`Kategori: ${getLitNumCategory(avgScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
 
     // KPI 3
-    doc.text('KOMPETENSI MINIMUM (>= 70)', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
+    doc.text('KOMPETENSI MINIMUM (>= 70%)', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
     doc.text(`${minCompRate}%`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
@@ -833,7 +835,7 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text(`${mahirCakap} dari ${testedCount} siswa`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
 
     // KPI 4
-    doc.text('PERLU PENDAMPINGAN (< 70)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    doc.text('PERLU PENDAMPINGAN (< 70%)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
     doc.text(`${dasarIntervensi} Siswa`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
@@ -856,7 +858,7 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text('RATA-RATA LITERASI', MARGIN_LEFT_MM + colW * 1.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${stats.avgLiterasiScore}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
+    doc.text(`${stats.avgLiterasiScore}%`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
     doc.text(`Kategori: ${getLitNumCategory(stats.avgLiterasiScore)}`, MARGIN_LEFT_MM + colW * 1.5, boxTop + 12, { align: 'center' });
@@ -865,19 +867,19 @@ export async function exportExecutiveLitNumPdfReport(
     doc.text('RATA-RATA NUMERASI', MARGIN_LEFT_MM + colW * 2.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${stats.avgNumerasiScore}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
+    doc.text(`${stats.avgNumerasiScore}%`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
     doc.text(`Kategori: ${getLitNumCategory(stats.avgNumerasiScore)}`, MARGIN_LEFT_MM + colW * 2.5, boxTop + 12, { align: 'center' });
 
-    // Combined KPI 4: Kompetensi Minimum
-    doc.text('KOMPETENSI MINIMUM (>= 70)', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
+    // Combined KPI 4: Rata-rata Gabungan & Kompetensi Minimum
+    doc.text('RATA-RATA GABUNGAN', MARGIN_LEFT_MM + colW * 3.5, boxTop, { align: 'center' });
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
-    doc.text(`${stats.minCompetenceRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
+    doc.text(`${stats.overallAverageScore}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 7, { align: 'center' });
     doc.setFontSize(7.5);
     doc.setFont('times', 'normal');
-    doc.text(`Rata2 Gabungan: ${stats.overallAverageScore}`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
+    doc.text(`Komp. Min (>=70%): ${stats.minCompetenceRate}%`, MARGIN_LEFT_MM + colW * 3.5, boxTop + 12, { align: 'center' });
   }
 
   currentY += 28;
@@ -897,17 +899,17 @@ export async function exportExecutiveLitNumPdfReport(
   if (domainFilter === 'literasi' || domainFilter === 'numerasi') {
     const isLit = domainFilter === 'literasi';
     const cats = isLit ? stats.literasiCategories : stats.numerasiCategories;
-    const [pctM, pctC, pctD, pctI] = allocateExactPercentages([cats.mahir, cats.cakap, cats.dasar, cats.intervensi]);
+    const [pctM, pctC, pctD, pctI] = allocateAccuratePercentages([cats.mahir, cats.cakap, cats.dasar, cats.intervensi], 1);
 
     autoTable(doc, {
       startY: currentY,
       margin: { left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
-      head: [['Kategori Capaian', 'Rentang Skor', `Jumlah Siswa (${isLit ? 'Literasi' : 'Numerasi'})`, 'Persentase']],
+      head: [['Kategori Capaian', 'Rentang Persentase', `Jumlah Siswa (${isLit ? 'Literasi' : 'Numerasi'})`, 'Persentase']],
       body: [
-        ['Mahir', '85 - 100', `${cats.mahir} siswa`, `${pctM}%`],
-        ['Cakap', '70 - 84', `${cats.cakap} siswa`, `${pctC}%`],
-        ['Dasar', '40 - 69', `${cats.dasar} siswa`, `${pctD}%`],
-        ['Perlu Intervensi Khusus', '0 - 39', `${cats.intervensi} siswa`, `${pctI}%`],
+        ['Mahir', '85% - 100%', `${cats.mahir} siswa`, `${pctM}%`],
+        ['Cakap', '70% - 84.9%', `${cats.cakap} siswa`, `${pctC}%`],
+        ['Dasar', '40% - 69.9%', `${cats.dasar} siswa`, `${pctD}%`],
+        ['Perlu Intervensi Khusus', '0% - 39.9%', `${cats.intervensi} siswa`, `${pctI}%`],
       ],
       theme: 'grid',
       headStyles: {
@@ -1174,12 +1176,12 @@ export function exportExecutiveLitNumExcelReport(
       { 'Parameter Evaluasi': 'Tahun Pelajaran', 'Nilai / Statistik': resolvedSchool.tahunAjaranAktif },
       { 'Parameter Evaluasi': 'Semester', 'Nilai / Statistik': resolvedSchool.semesterAktif },
       { 'Parameter Evaluasi': `Peserta ${domLabel}`, 'Nilai / Statistik': testedCount },
-      { 'Parameter Evaluasi': `Rata-rata Skor ${domLabel}`, 'Nilai / Statistik': isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore },
-      { 'Parameter Evaluasi': `Mencapai Kompetensi Minimum ${domLabel} (>= 70)`, 'Nilai / Statistik': `${testedCount > 0 ? Math.round((minCompCount / testedCount) * 100) : 0}%` },
-      { 'Parameter Evaluasi': 'Siswa Mahir (85-100)', 'Nilai / Statistik': cats.mahir },
-      { 'Parameter Evaluasi': 'Siswa Cakap (70-84)', 'Nilai / Statistik': cats.cakap },
-      { 'Parameter Evaluasi': 'Siswa Dasar (40-69)', 'Nilai / Statistik': cats.dasar },
-      { 'Parameter Evaluasi': 'Siswa Perlu Intervensi (0-39)', 'Nilai / Statistik': cats.intervensi },
+      { 'Parameter Evaluasi': `Rata-rata ${domLabel} (%)`, 'Nilai / Statistik': `${isLit ? stats.avgLiterasiScore : stats.avgNumerasiScore}%` },
+      { 'Parameter Evaluasi': `Mencapai Kompetensi Minimum ${domLabel} (>= 70%)`, 'Nilai / Statistik': `${testedCount > 0 ? roundAccuratePercent((minCompCount / testedCount) * 100, 1) : 0}%` },
+      { 'Parameter Evaluasi': 'Siswa Mahir (85%-100%)', 'Nilai / Statistik': cats.mahir },
+      { 'Parameter Evaluasi': 'Siswa Cakap (70%-84.9%)', 'Nilai / Statistik': cats.cakap },
+      { 'Parameter Evaluasi': 'Siswa Dasar (40%-69.9%)', 'Nilai / Statistik': cats.dasar },
+      { 'Parameter Evaluasi': 'Siswa Perlu Intervensi (<40%)', 'Nilai / Statistik': cats.intervensi },
     ];
     const wsSummary = XLSX.utils.json_to_sheet(summaryData);
     XLSX.utils.book_append_sheet(wb, wsSummary, `Ringkasan ${domLabel}`);
@@ -1188,7 +1190,7 @@ export function exportExecutiveLitNumExcelReport(
       'No': idx + 1,
       'Kelas': c.kelas,
       'Total Siswa': c.totalStudents,
-      [`Rata-rata ${domLabel}`]: isLit ? c.avgLiterasi : c.avgNumerasi,
+      [`Rata-rata ${domLabel} (%)`]: `${isLit ? c.avgLiterasi : c.avgNumerasi}%`,
     }));
     const wsClass = XLSX.utils.json_to_sheet(classData);
     XLSX.utils.book_append_sheet(wb, wsClass, `${domLabel} per Kelas`);
@@ -1206,13 +1208,13 @@ export function exportExecutiveLitNumExcelReport(
     'Kelas': p.kelas,
     'Tingkat': p.tingkat,
     'Jurusan / Fase': p.jurusan,
-    'Skor Literasi': p.literasiScore !== null ? p.literasiScore : '',
+    'Capaian Literasi (%)': p.literasiScore !== null ? `${p.literasiScore}%` : '',
     'Kategori Literasi': p.capaianLiterasi,
-    'Skor Numerasi': p.numerasiScore !== null ? p.numerasiScore : '',
+    'Capaian Numerasi (%)': p.numerasiScore !== null ? `${p.numerasiScore}%` : '',
     'Kategori Numerasi': p.capaianNumerasi,
-    'Nilai Rata-rata Gabungan': p.combinedAverage !== null ? p.combinedAverage : '',
+    'Rata-rata Gabungan (%)': p.combinedAverage !== null ? `${p.combinedAverage}%` : '',
     'Status Capaian Mutu': p.overallCapaian,
-    'Kompetensi Minimum (>= 70)': p.combinedAverage === null ? 'BELUM TES' : p.meetsMinCompetence ? 'MENCAPAI' : 'PERLU PENDAMPINGAN',
+    'Kompetensi Minimum (>= 70%)': p.combinedAverage === null ? 'BELUM TES' : p.meetsMinCompetence ? 'MENCAPAI' : 'PERLU PENDAMPINGAN',
     'Sumber Data': p.sourceLabel,
     'Tanggal Terakhir Tes': p.lastTestDate || '-',
     'Jumlah Sesi Dikerjakan': p.totalTestsCompleted,
@@ -1228,14 +1230,14 @@ export function exportExecutiveLitNumExcelReport(
     { 'Parameter Evaluasi': 'Total Siswa Terdaftar', 'Nilai / Statistik': stats.totalRegisteredStudents },
     { 'Parameter Evaluasi': 'Total Siswa Mengikuti Asesmen', 'Nilai / Statistik': stats.totalTestedStudents },
     { 'Parameter Evaluasi': 'Tingkat Partisipasi (%)', 'Nilai / Statistik': `${stats.participationRate}%` },
-    { 'Parameter Evaluasi': 'Rata-rata Skor Literasi', 'Nilai / Statistik': stats.avgLiterasiScore },
-    { 'Parameter Evaluasi': 'Rata-rata Skor Numerasi', 'Nilai / Statistik': stats.avgNumerasiScore },
-    { 'Parameter Evaluasi': 'Rata-rata Gabungan LitNum', 'Nilai / Statistik': stats.overallAverageScore },
-    { 'Parameter Evaluasi': 'Mencapai Kompetensi Minimum (>= 70)', 'Nilai / Statistik': `${stats.minCompetenceRate}%` },
-    { 'Parameter Evaluasi': 'Jumlah Siswa Mahir (85-100)', 'Nilai / Statistik': `${stats.categoryDistribution.mahirCount} (${stats.categoryDistribution.mahirPercent}%)` },
-    { 'Parameter Evaluasi': 'Jumlah Siswa Cakap (70-84)', 'Nilai / Statistik': `${stats.categoryDistribution.cakapCount} (${stats.categoryDistribution.cakapPercent}%)` },
-    { 'Parameter Evaluasi': 'Jumlah Siswa Dasar (40-69)', 'Nilai / Statistik': `${stats.categoryDistribution.dasarCount} (${stats.categoryDistribution.dasarPercent}%)` },
-    { 'Parameter Evaluasi': 'Jumlah Siswa Perlu Intervensi (0-39)', 'Nilai / Statistik': `${stats.categoryDistribution.intervensiCount} (${stats.categoryDistribution.intervensiPercent}%)` },
+    { 'Parameter Evaluasi': 'Rata-rata Literasi (%)', 'Nilai / Statistik': `${stats.avgLiterasiScore}%` },
+    { 'Parameter Evaluasi': 'Rata-rata Numerasi (%)', 'Nilai / Statistik': `${stats.avgNumerasiScore}%` },
+    { 'Parameter Evaluasi': 'Rata-rata Gabungan LitNum (%)', 'Nilai / Statistik': `${stats.overallAverageScore}%` },
+    { 'Parameter Evaluasi': 'Mencapai Kompetensi Minimum (>= 70%)', 'Nilai / Statistik': `${stats.minCompetenceRate}%` },
+    { 'Parameter Evaluasi': 'Jumlah Siswa Mahir (85%-100%)', 'Nilai / Statistik': `${stats.categoryDistribution.mahirCount} (${stats.categoryDistribution.mahirPercent}%)` },
+    { 'Parameter Evaluasi': 'Jumlah Siswa Cakap (70%-84.9%)', 'Nilai / Statistik': `${stats.categoryDistribution.cakapCount} (${stats.categoryDistribution.cakapPercent}%)` },
+    { 'Parameter Evaluasi': 'Jumlah Siswa Dasar (40%-69.9%)', 'Nilai / Statistik': `${stats.categoryDistribution.dasarCount} (${stats.categoryDistribution.dasarPercent}%)` },
+    { 'Parameter Evaluasi': 'Jumlah Siswa Perlu Intervensi (<40%)', 'Nilai / Statistik': `${stats.categoryDistribution.intervensiCount} (${stats.categoryDistribution.intervensiPercent}%)` },
     { 'Parameter Evaluasi': 'Data CBT SiMantri', 'Nilai / Statistik': `${stats.sourceMetrics.cbtOnlyCount} siswa` },
     { 'Parameter Evaluasi': 'Data Upload Excel', 'Nilai / Statistik': `${stats.sourceMetrics.excelOnlyCount} siswa` },
     { 'Parameter Evaluasi': 'Data CBT & Excel', 'Nilai / Statistik': `${stats.sourceMetrics.dualSyncedCount} siswa` },
@@ -1249,9 +1251,9 @@ export function exportExecutiveLitNumExcelReport(
     'Kelas': c.kelas,
     'Total Siswa Terdaftar': c.totalStudents,
     'Siswa Telah Mengikuti': c.testedStudents,
-    'Rata-rata Literasi': c.avgLiterasi,
-    'Rata-rata Numerasi': c.avgNumerasi,
-    'Rata-rata Gabungan': c.avgCombined,
+    'Rata-rata Literasi (%)': `${c.avgLiterasi}%`,
+    'Rata-rata Numerasi (%)': `${c.avgNumerasi}%`,
+    'Rata-rata Gabungan (%)': `${c.avgCombined}%`,
     'Kompetensi Minimum (%)': `${c.minCompetenceRate}%`,
   }));
   const wsClass = XLSX.utils.json_to_sheet(classData);
@@ -1307,9 +1309,9 @@ export async function exportLitNumRekapPdfReport(
   currentY += 5;
 
   const scoped = domainFilter === 'SEMUA' ? records : records.filter((r) => r.type === domainFilter);
-  const avg = scoped.length > 0 ? Math.round(scoped.reduce((acc, r) => acc + r.score, 0) / scoped.length) : 0;
+  const avg = scoped.length > 0 ? roundAccuratePercent(scoped.reduce((acc, r) => acc + r.score, 0) / scoped.length, 1) : 0;
   const passCount = scoped.filter((r) => r.score >= 70).length;
-  const passRate = scoped.length > 0 ? Math.round((passCount / scoped.length) * 100) : 0;
+  const passRate = scoped.length > 0 ? roundAccuratePercent((passCount / scoped.length) * 100, 1) : 0;
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
@@ -1317,7 +1319,7 @@ export async function exportLitNumRekapPdfReport(
   doc.setFont('times', 'bold');
   doc.setFontSize(8.5);
   doc.text(
-    `Jumlah Data: ${scoped.length}   |   Rata-rata Skor: ${avg}   |   Mencapai Kompetensi (>= 70): ${passCount} (${passRate}%)`,
+    `Jumlah Data: ${scoped.length}   |   Rata-rata Capaian: ${avg}%   |   Mencapai Kompetensi (>= 70%): ${passCount} (${passRate}%)`,
     pageWidth / 2,
     currentY + 7.5,
     { align: 'center' }

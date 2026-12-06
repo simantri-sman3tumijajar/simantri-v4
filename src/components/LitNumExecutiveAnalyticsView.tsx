@@ -52,7 +52,7 @@ import {
   LitNumCategory,
   LitNumDomainFilter,
 } from '../utils/litnumExecutiveEngine';
-import { allocateExactPercentages } from '../utils/masterDataMatcher';
+import { allocateAccuratePercentages, roundAccuratePercent } from '../utils/masterDataMatcher';
 import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
 import { buildSmartRaporRecommendations } from '../utils/raporRecommendationEngine';
 import { TablePagination } from './TablePagination';
@@ -233,16 +233,16 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     const tested = filteredProfiles.filter((p) => p.combinedAverage !== null);
     const totalTestedStudents = tested.length;
     const participationRate = totalRegisteredStudents > 0
-      ? Math.round((totalTestedStudents / totalRegisteredStudents) * 100)
+      ? roundAccuratePercent((totalTestedStudents / totalRegisteredStudents) * 100, 1)
       : 0;
 
     const litScores = filteredProfiles.map((p) => p.literasiScore).filter((s): s is number => s !== null);
     const numScores = filteredProfiles.map((p) => p.numerasiScore).filter((s): s is number => s !== null);
     const combinedScores = tested.map((p) => p.combinedAverage!).filter((s) => !isNaN(s));
 
-    const avgLiterasiScore = litScores.length > 0 ? Math.round(litScores.reduce((a, b) => a + b, 0) / litScores.length) : 0;
-    const avgNumerasiScore = numScores.length > 0 ? Math.round(numScores.reduce((a, b) => a + b, 0) / numScores.length) : 0;
-    const overallAverageScore = combinedScores.length > 0 ? Math.round(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length) : 0;
+    const avgLiterasiScore = litScores.length > 0 ? roundAccuratePercent(litScores.reduce((a, b) => a + b, 0) / litScores.length, 1) : 0;
+    const avgNumerasiScore = numScores.length > 0 ? roundAccuratePercent(numScores.reduce((a, b) => a + b, 0) / numScores.length, 1) : 0;
+    const overallAverageScore = combinedScores.length > 0 ? roundAccuratePercent(combinedScores.reduce((a, b) => a + b, 0) / combinedScores.length, 1) : 0;
 
     let mahirCount = 0;
     let cakapCount = 0;
@@ -256,15 +256,15 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
       else if (p.overallCapaian === 'Perlu Intervensi Khusus') intervensiCount++;
     });
 
-    const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+    const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateAccuratePercentages([
       mahirCount,
       cakapCount,
       dasarCount,
       intervensiCount,
-    ]);
+    ], 1);
 
     const minCompetenceCount = mahirCount + cakapCount;
-    const minCompetenceRate = totalTestedStudents > 0 ? Math.round((minCompetenceCount / totalTestedStudents) * 100) : 0;
+    const minCompetenceRate = totalTestedStudents > 0 ? roundAccuratePercent((minCompetenceCount / totalTestedStudents) * 100, 1) : 0;
 
     let cbtOnlyCount = 0;
     let excelOnlyCount = 0;
@@ -291,10 +291,10 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         kelas,
         totalStudents: members.length,
         testedStudents: testedM.length,
-        avgLiterasi: l.length > 0 ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : 0,
-        avgNumerasi: n.length > 0 ? Math.round(n.reduce((a, b) => a + b, 0) / n.length) : 0,
-        avgCombined: c.length > 0 ? Math.round(c.reduce((a, b) => a + b, 0) / c.length) : 0,
-        minCompetenceRate: testedM.length > 0 ? Math.round((minComp / testedM.length) * 100) : 0,
+        avgLiterasi: l.length > 0 ? roundAccuratePercent(l.reduce((a, b) => a + b, 0) / l.length, 1) : 0,
+        avgNumerasi: n.length > 0 ? roundAccuratePercent(n.reduce((a, b) => a + b, 0) / n.length, 1) : 0,
+        avgCombined: c.length > 0 ? roundAccuratePercent(c.reduce((a, b) => a + b, 0) / c.length, 1) : 0,
+        minCompetenceRate: testedM.length > 0 ? roundAccuratePercent((minComp / testedM.length) * 100, 1) : 0,
       };
     });
 
@@ -354,13 +354,13 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     if (activeDomain === 'literasi') {
       const { mahir, cakap, dasar, intervensi } = activeStats.literasiCategories;
       const tot = mahir + cakap + dasar + intervensi;
-      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateAccuratePercentages([
         mahir,
         cakap,
         dasar,
         intervensi,
-      ]);
-      const minCompetenceRate = tot > 0 ? Math.round(((mahir + cakap) / tot) * 100) : 0;
+      ], 1);
+      const minCompetenceRate = tot > 0 ? roundAccuratePercent(((mahir + cakap) / tot) * 100, 1) : 0;
       return {
         testedCount: tot,
         minCompetenceRate,
@@ -377,13 +377,13 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
     if (activeDomain === 'numerasi') {
       const { mahir, cakap, dasar, intervensi } = activeStats.numerasiCategories;
       const tot = mahir + cakap + dasar + intervensi;
-      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateExactPercentages([
+      const [mahirPercent, cakapPercent, dasarPercent, intervensiPercent] = allocateAccuratePercentages([
         mahir,
         cakap,
         dasar,
         intervensi,
-      ]);
-      const minCompetenceRate = tot > 0 ? Math.round(((mahir + cakap) / tot) * 100) : 0;
+      ], 1);
+      const minCompetenceRate = tot > 0 ? roundAccuratePercent(((mahir + cakap) / tot) * 100, 1) : 0;
       return {
         testedCount: tot,
         minCompetenceRate,
@@ -406,19 +406,19 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
 
   const pieSpectrumData = useMemo(() => {
     return [
-      { name: 'Mahir (85-100)', value: domainCounts.mahirCount, color: '#4f46e5' },
-      { name: 'Cakap (70-84)', value: domainCounts.cakapCount, color: '#0ea5e9' },
-      { name: 'Dasar (40-69)', value: domainCounts.dasarCount, color: '#f59e0b' },
-      { name: 'Perlu Intervensi (<40)', value: domainCounts.intervensiCount, color: '#ef4444' },
+      { name: 'Mahir (85%–100%)', value: domainCounts.mahirCount, pct: domainCounts.mahirPercent, color: '#4f46e5' },
+      { name: 'Cakap (70%–84.9%)', value: domainCounts.cakapCount, pct: domainCounts.cakapPercent, color: '#0ea5e9' },
+      { name: 'Dasar (40%–69.9%)', value: domainCounts.dasarCount, pct: domainCounts.dasarPercent, color: '#f59e0b' },
+      { name: 'Perlu Intervensi (<40%)', value: domainCounts.intervensiCount, pct: domainCounts.intervensiPercent, color: '#ef4444' },
     ].filter((item) => item.value > 0);
   }, [domainCounts]);
 
   // Chart 2: Per-Class Bar Chart Data
   const barClassData = useMemo(() => {
     // Group active filtered profiles by class
-    const map = new Map<string, { litSum: number; litCount: number; numSum: number; numCount: number; count: number }>();
+    const map = new Map<string, { litSum: number; litCount: number; numSum: number; numCount: number; combSum: number; combCount: number; count: number }>();
     filteredProfiles.forEach((p) => {
-      const entry = map.get(p.kelas) || { litSum: 0, litCount: 0, numSum: 0, numCount: 0, count: 0 };
+      const entry = map.get(p.kelas) || { litSum: 0, litCount: 0, numSum: 0, numCount: 0, combSum: 0, combCount: 0, count: 0 };
       if (p.literasiScore !== null) {
         entry.litSum += p.literasiScore;
         entry.litCount++;
@@ -427,14 +427,19 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         entry.numSum += p.numerasiScore;
         entry.numCount++;
       }
+      if (p.combinedAverage !== null) {
+        entry.combSum += p.combinedAverage;
+        entry.combCount++;
+      }
       entry.count++;
       map.set(p.kelas, entry);
     });
 
     const result = Array.from(map.entries()).map(([kelas, v]) => ({
       kelas,
-      Literasi: v.litCount > 0 ? Math.round(v.litSum / v.litCount) : 0,
-      Numerasi: v.numCount > 0 ? Math.round(v.numSum / v.numCount) : 0,
+      Literasi: v.litCount > 0 ? roundAccuratePercent(v.litSum / v.litCount, 1) : 0,
+      Numerasi: v.numCount > 0 ? roundAccuratePercent(v.numSum / v.numCount, 1) : 0,
+      Gabungan: v.combCount > 0 ? roundAccuratePercent(v.combSum / v.combCount, 1) : 0,
       Siswa: v.count,
     }));
 
@@ -579,7 +584,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
           </div>
 
           {/* Separated Export Actions: PDF & Excel per Domain */}
-          <div className="flex flex-col gap-2 shrink-0">
+          <div className="flex flex-col gap-2 w-full xl:w-auto shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-bold text-indigo-200 mr-1 flex items-center gap-1">
                 <Printer className="w-3.5 h-3.5" /> PDF Resmi:
@@ -587,21 +592,21 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleExportPDF('literasi')}
-                className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 PDF Literasi
               </button>
               <button
                 type="button"
                 onClick={() => handleExportPDF('numerasi')}
-                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 PDF Numerasi
               </button>
               <button
                 type="button"
                 onClick={() => handleExportPDF('all')}
-                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 PDF Gabungan
               </button>
@@ -614,21 +619,21 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleExportExcel('literasi')}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 Excel Literasi
               </button>
               <button
                 type="button"
                 onClick={() => handleExportExcel('numerasi')}
-                className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 Excel Numerasi
               </button>
               <button
                 type="button"
                 onClick={() => handleExportExcel('all')}
-                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer flex-1 sm:flex-initial text-center"
               >
                 Excel Gabungan
               </button>
@@ -643,46 +648,46 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
         <button
           type="button"
           onClick={() => { setActiveDomain('all'); setCurrentPage(1); }}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 flex-1 sm:flex-initial ${
             activeDomain === 'all'
               ? 'bg-slate-900 text-white shadow-sm'
               : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
           }`}
         >
-          <Layers className="w-3.5 h-3.5" />
+          <Layers className="w-3.5 h-3.5 shrink-0" />
           <span>Semua (Gabungan)</span>
         </button>
         <button
           type="button"
           onClick={() => { setActiveDomain('literasi'); setCurrentPage(1); }}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 flex-1 sm:flex-initial ${
             activeDomain === 'literasi'
               ? 'bg-indigo-600 text-white shadow-sm'
               : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
           }`}
         >
-          <BookOpen className="w-3.5 h-3.5" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span>Khusus Literasi</span>
         </button>
         <button
           type="button"
           onClick={() => { setActiveDomain('numerasi'); setCurrentPage(1); }}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 flex-1 sm:flex-initial ${
             activeDomain === 'numerasi'
               ? 'bg-teal-600 text-white shadow-sm'
               : 'bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200'
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" />
+          <Calculator className="w-3.5 h-3.5 shrink-0" />
           <span>Khusus Numerasi</span>
         </button>
       </div>
 
-      {/* 2. STATISTIC SUMMARY CARDS */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${activeDomain === 'all' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
+      {/* 2. STATISTIC SUMMARY CARDS (ALL RATES IN ACCURATE %) */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${activeDomain === 'all' ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-3'} gap-4`}>
         {/* Card 1: Total Peserta */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="flex items-start justify-between">
+          <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
                 {activeDomain === 'literasi'
@@ -691,32 +696,32 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   ? 'Peserta Numerasi'
                   : 'Total Peserta Teruji'}
               </span>
-              <h3 className="text-3xl font-black text-slate-900 mt-1 font-mono">{domainCounts.testedCount}</h3>
+              <h3 className="text-3xl font-black text-slate-900 mt-1 font-mono tabular-nums">{domainCounts.testedCount}</h3>
               <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
                 dari {activeStats.totalRegisteredStudents} siswa terdaftar
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs">
+            <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs shrink-0">
               <Users className="w-6 h-6" />
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-600 font-medium">Partisipasi:</span>
-            <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
+            <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 tabular-nums">
               {activeStats.totalRegisteredStudents > 0
-                ? Math.round((domainCounts.testedCount / activeStats.totalRegisteredStudents) * 100)
+                ? roundAccuratePercent((domainCounts.testedCount / activeStats.totalRegisteredStudents) * 100, 1)
                 : 0}%
             </span>
           </div>
         </div>
 
-        {/* Card 2: Literasi (shown in all or literasi mode) */}
+        {/* Card 2: Literasi (%) */}
         {activeDomain !== 'numerasi' && (
           <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[11px] font-black uppercase tracking-wider text-sky-700 block">Rata-rata Literasi</span>
-                <h3 className="text-3xl font-black text-sky-900 mt-1 font-mono">{activeStats.avgLiterasiScore}</h3>
+                <span className="text-[11px] font-black uppercase tracking-wider text-sky-700 block">Rata-rata Literasi (%)</span>
+                <h3 className="text-3xl font-black text-sky-900 mt-1 font-mono tabular-nums">{activeStats.avgLiterasiScore}%</h3>
                 <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
                   Kategori:{' '}
                   <strong>
@@ -730,26 +735,26 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   </strong>
                 </span>
               </div>
-              <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs">
+              <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs shrink-0">
                 <BookOpen className="w-6 h-6" />
               </div>
             </div>
             <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
               <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
-              <span className="font-mono font-black text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
+              <span className="font-mono font-black text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200 tabular-nums">
                 {activeStats.literasiCategories.mahir + activeStats.literasiCategories.cakap} Siswa
               </span>
             </div>
           </div>
         )}
 
-        {/* Card 3: Numerasi (shown in all or numerasi mode) */}
+        {/* Card 3: Numerasi (%) */}
         {activeDomain !== 'literasi' && (
           <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 block">Rata-rata Numerasi</span>
-                <h3 className="text-3xl font-black text-teal-900 mt-1 font-mono">{activeStats.avgNumerasiScore}</h3>
+                <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 block">Rata-rata Numerasi (%)</span>
+                <h3 className="text-3xl font-black text-teal-900 mt-1 font-mono tabular-nums">{activeStats.avgNumerasiScore}%</h3>
                 <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
                   Kategori:{' '}
                   <strong>
@@ -763,40 +768,69 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   </strong>
                 </span>
               </div>
-              <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 shadow-2xs">
+              <div className="p-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 shadow-2xs shrink-0">
                 <Calculator className="w-6 h-6" />
               </div>
             </div>
             <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
               <span className="text-slate-600 font-medium">Mahir + Cakap:</span>
-              <span className="font-mono font-black text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+              <span className="font-mono font-black text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200 tabular-nums">
                 {activeStats.numerasiCategories.mahir + activeStats.numerasiCategories.cakap} Siswa
               </span>
             </div>
           </div>
         )}
 
-        {/* Card 4: Kompetensi Minimum Kemendikdasmen (>= 70, tanpa KKTP) */}
+        {/* Card 3B: Rata-rata Gabungan LitNum (%) in All Mode */}
+        {activeDomain === 'all' && (
+          <div className="p-5 rounded-3xl bg-white border border-indigo-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-indigo-700 block">Rata-rata Gabungan (%)</span>
+                <h3 className="text-3xl font-black text-indigo-900 mt-1 font-mono tabular-nums">{activeStats.overallAverageScore}%</h3>
+                <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
+                  Kategori:{' '}
+                  <strong>
+                    {activeStats.totalTestedStudents > 0
+                      ? getLitNumCategory(activeStats.overallAverageScore)
+                      : 'Belum Ada Data'}
+                  </strong>
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-2xs shrink-0">
+                <TrendingUp className="w-6 h-6" />
+              </div>
+            </div>
+            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">Gabungan Lit + Num:</span>
+              <span className="font-mono font-black text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 tabular-nums">
+                {activeStats.totalTestedStudents} Siswa
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Card 4: Kompetensi Minimum Kemendikdasmen (>= 70%) */}
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden group">
-          <div className="flex items-start justify-between">
+          <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">
-                Kompetensi Minimum (&ge;70)
+                Kompetensi Min. (&ge;70%)
               </span>
-              <h3 className="text-3xl font-black text-emerald-700 mt-1 font-mono">
+              <h3 className="text-3xl font-black text-emerald-700 mt-1 font-mono tabular-nums">
                 {domainCounts.minCompetenceRate}%
               </h3>
               <span className="text-xs text-slate-500 font-semibold mt-0.5 block">
                 {domainCounts.mahirCount + domainCounts.cakapCount} dari {domainCounts.testedCount} siswa (Mahir + Cakap)
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 shadow-2xs">
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 shadow-2xs shrink-0">
               <Award className="w-6 h-6" />
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-600 font-medium">Perlu Pendampingan (&lt;70):</span>
-            <span className="font-mono font-black text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+            <span className="text-slate-600 font-medium">Pendampingan (&lt;70%):</span>
+            <span className="font-mono font-black text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 tabular-nums">
               {domainCounts.dasarCount + domainCounts.intervensiCount} Siswa
             </span>
           </div>
@@ -867,10 +901,10 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barClassData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
+                <BarChart data={barClassData} margin={{ top: 10, right: 10, left: -12, bottom: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="kelas" tick={{ fontSize: 11, fontWeight: 700, fill: '#475569' }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <YAxis domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11, fill: '#64748b' }} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#0f172a',
@@ -879,14 +913,17 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       border: 'none',
                       fontSize: '12px',
                     }}
-                    formatter={(val: any, name: any) => [`${val} Poin`, name]}
+                    formatter={(val: any, name: any) => [`${val}%`, name]}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                   {activeDomain !== 'numerasi' && (
-                    <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 18 : 26} />
+                    <Bar dataKey="Literasi" fill="#4f46e5" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 14 : 26} />
                   )}
                   {activeDomain !== 'literasi' && (
-                    <Bar dataKey="Numerasi" fill="#0d9488" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 18 : 26} />
+                    <Bar dataKey="Numerasi" fill="#0d9488" radius={[6, 6, 0, 0]} barSize={activeDomain === 'all' ? 14 : 26} />
+                  )}
+                  {activeDomain === 'all' && (
+                    <Bar dataKey="Gabungan" fill="#f59e0b" radius={[6, 6, 0, 0]} barSize={14} />
                   )}
                 </BarChart>
               </ResponsiveContainer>
@@ -939,7 +976,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       border: 'none',
                       fontSize: '11.5px',
                     }}
-                    formatter={(val: any, name: any) => [`${val} Siswa`, name]}
+                    formatter={(val: any, name: any, props: any) => [`${val} Siswa (${props?.payload?.pct ?? 0}%)`, name]}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -958,33 +995,33 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
             <div className="flex items-center gap-2 p-2 rounded-xl bg-indigo-50/70 border border-indigo-100">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
-              <div>
-                <span className="font-bold text-indigo-950 block text-[11px]">Mahir (85-100)</span>
-                <span className="text-[10.5px] font-mono font-bold text-indigo-700">{domainCounts.mahirCount} ({domainCounts.mahirPercent}%)</span>
+              <div className="min-w-0">
+                <span className="font-bold text-indigo-950 block text-[11px]">Mahir (85%–100%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-indigo-700 tabular-nums">{domainCounts.mahirPercent}% ({domainCounts.mahirCount} org)</span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 p-2 rounded-xl bg-sky-50/70 border border-sky-100">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0" />
-              <div>
-                <span className="font-bold text-sky-950 block text-[11px]">Cakap (70-84)</span>
-                <span className="text-[10.5px] font-mono font-bold text-sky-700">{domainCounts.cakapCount} ({domainCounts.cakapPercent}%)</span>
+              <div className="min-w-0">
+                <span className="font-bold text-sky-950 block text-[11px]">Cakap (70%–84.9%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-sky-700 tabular-nums">{domainCounts.cakapPercent}% ({domainCounts.cakapCount} org)</span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 p-2 rounded-xl bg-amber-50/70 border border-amber-100">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-              <div>
-                <span className="font-bold text-amber-950 block text-[11px]">Dasar (40-69)</span>
-                <span className="text-[10.5px] font-mono font-bold text-amber-700">{domainCounts.dasarCount} ({domainCounts.dasarPercent}%)</span>
+              <div className="min-w-0">
+                <span className="font-bold text-amber-950 block text-[11px]">Dasar (40%–69.9%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-amber-700 tabular-nums">{domainCounts.dasarPercent}% ({domainCounts.dasarCount} org)</span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50/70 border border-rose-100">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
-              <div>
-                <span className="font-bold text-rose-950 block text-[11px]">Intervensi (&lt;40)</span>
-                <span className="text-[10.5px] font-mono font-bold text-rose-700">{domainCounts.intervensiCount} ({domainCounts.intervensiPercent}%)</span>
+              <div className="min-w-0">
+                <span className="font-bold text-rose-950 block text-[11px]">Intervensi (&lt;40%)</span>
+                <span className="text-[10.5px] font-mono font-bold text-rose-700 tabular-nums">{domainCounts.intervensiPercent}% ({domainCounts.intervensiCount} org)</span>
               </div>
             </div>
           </div>
@@ -1309,8 +1346,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       {activeDomain !== 'numerasi' && (
                         <td className="p-3 text-center">
                           {p.literasiScore !== null ? (
-                            <span className={`font-mono font-black text-sm ${p.literasiScore >= 70 ? 'text-indigo-700' : p.literasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
-                              {p.literasiScore}
+                            <span className={`font-mono font-black text-sm tabular-nums ${p.literasiScore >= 70 ? 'text-indigo-700' : p.literasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
+                              {p.literasiScore}%
                             </span>
                           ) : (
                             <span className="text-slate-300 font-mono">-</span>
@@ -1320,8 +1357,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       {activeDomain !== 'literasi' && (
                         <td className="p-3 text-center">
                           {p.numerasiScore !== null ? (
-                            <span className={`font-mono font-black text-sm ${p.numerasiScore >= 70 ? 'text-teal-700' : p.numerasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
-                              {p.numerasiScore}
+                            <span className={`font-mono font-black text-sm tabular-nums ${p.numerasiScore >= 70 ? 'text-teal-700' : p.numerasiScore >= 40 ? 'text-amber-600' : 'text-rose-600'}`}>
+                              {p.numerasiScore}%
                             </span>
                           ) : (
                             <span className="text-slate-300 font-mono">-</span>
@@ -1331,8 +1368,8 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                       {activeDomain === 'all' && (
                         <td className="p-3 text-center">
                           {p.combinedAverage !== null ? (
-                            <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
-                              {p.combinedAverage}
+                            <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 tabular-nums">
+                              {p.combinedAverage}%
                             </span>
                           ) : (
                             <span className="text-slate-300 font-mono">-</span>
@@ -1412,16 +1449,16 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-1">
                   <span className="font-extrabold text-indigo-900 block text-[11px] uppercase">Domain Literasi</span>
-                  <div className="text-2xl font-black text-indigo-700 font-mono">
-                    {inspectStudent.literasiScore !== null ? inspectStudent.literasiScore : 'Belum Tes'}
+                  <div className="text-2xl font-black text-indigo-700 font-mono tabular-nums">
+                    {inspectStudent.literasiScore !== null ? `${inspectStudent.literasiScore}%` : 'Belum Tes'}
                   </div>
                   <div>{renderCapaianBadge(inspectStudent.capaianLiterasi)}</div>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 space-y-1">
                   <span className="font-extrabold text-teal-900 block text-[11px] uppercase">Domain Numerasi</span>
-                  <div className="text-2xl font-black text-teal-700 font-mono">
-                    {inspectStudent.numerasiScore !== null ? inspectStudent.numerasiScore : 'Belum Tes'}
+                  <div className="text-2xl font-black text-teal-700 font-mono tabular-nums">
+                    {inspectStudent.numerasiScore !== null ? `${inspectStudent.numerasiScore}%` : 'Belum Tes'}
                   </div>
                   <div>{renderCapaianBadge(inspectStudent.capaianNumerasi)}</div>
                 </div>
@@ -1430,9 +1467,9 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
               {/* Combined Status & Metadata */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-600 font-medium">Nilai Akhir Rata-rata:</span>
-                  <strong className="text-sm font-mono font-black text-slate-900">
-                    {inspectStudent.combinedAverage !== null ? `${inspectStudent.combinedAverage} / 100` : 'Belum Lengkap'}
+                  <span className="text-slate-600 font-medium">Rata-rata Gabungan LitNum:</span>
+                  <strong className="text-sm font-mono font-black text-slate-900 tabular-nums">
+                    {inspectStudent.combinedAverage !== null ? `${inspectStudent.combinedAverage}%` : 'Belum Lengkap'}
                   </strong>
                 </div>
 

@@ -2711,7 +2711,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                   {readingPassages.map((pas, pIdx) => (
                     <div key={pas.id || pIdx} className="p-3.5 bg-white rounded-xl border border-amber-300 space-y-2.5 relative">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+                        <div className="flex flex-wrap items-center gap-2 flex-1 w-full sm:w-auto sm:min-w-[220px] min-w-0">
                           <input
                             type="text"
                             value={pas.judul || ''}
@@ -2720,8 +2720,8 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                               updated[pIdx].judul = e.target.value;
                               setReadingPassages(updated);
                             }}
-                            placeholder="Judul Wacana / Teks Cerita (Opsional)..."
-                            className="p-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-xs font-bold text-amber-900 flex-1 focus:bg-white"
+                            placeholder="Judul Wacana Paragraf (Opsional)..."
+                            className="p-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-xs font-bold text-amber-900 flex-1 min-w-[160px] focus:bg-white"
                           />
                           <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
                             <span>Untuk Soal No.</span>

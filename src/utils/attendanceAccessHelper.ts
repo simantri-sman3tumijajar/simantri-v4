@@ -19,6 +19,7 @@ export interface UserAttendanceCapabilities {
   canEditDailyAttendance: boolean;
   canAccessSubjectJournal: boolean;
   canViewAllClassesDaily: boolean;
+  canViewAllDailyReports: boolean;
   waliKelasResolved: ClassItem | null;
   kelasBinaanResolved: ClassItem[];
   activeRoleBadges: string[];
@@ -80,6 +81,7 @@ export function getUserAttendanceCapabilities(
       canEditDailyAttendance: false,
       canAccessSubjectJournal: false,
       canViewAllClassesDaily: false,
+      canViewAllDailyReports: false,
       waliKelasResolved: null,
       kelasBinaanResolved: [],
       activeRoleBadges: [],
@@ -172,6 +174,11 @@ export function getUserAttendanceCapabilities(
     isAdminOrOperator || isKepalaSekolah || isTimKesiswaan
   );
 
+  // Seluruh laporan absensi harian mengalir penuh ke Guru BK, Tim Kesiswaan, Admin/Operator, dan Kepala Sekolah.
+  const canViewAllDailyReports = Boolean(
+    canViewAllClassesDaily || isGuruBK
+  );
+
   // Guru BK with no specific kelasBinaanIds assigned still gets fallback to all classes in BK mode so they are never locked out, unless specific classes were configured.
   const canAccessDailyAttendance = Boolean(
     canViewAllClassesDaily || isWaliKelas || isGuruBK
@@ -223,6 +230,7 @@ export function getUserAttendanceCapabilities(
     canEditDailyAttendance,
     canAccessSubjectJournal,
     canViewAllClassesDaily,
+    canViewAllDailyReports,
     waliKelasResolved,
     kelasBinaanResolved,
     activeRoleBadges,
@@ -284,6 +292,72 @@ export function getAccessibleDailyClasses(
   return Array.from(allowedMap.values()).sort((a, b) =>
     a.nama.localeCompare(b.nama, 'id', { numeric: true })
   );
+}
+
+/**
+ * Returns classes whose Daily Attendance Reports are visible to the user:
+ * - Admin/Operator, Kepala Sekolah, Tim Kesiswaan, & Guru BK -> ALL school classes
+ * - Wali Kelas (merangkap guru mapel) -> strictly their own homeroom class
+ */
+export function getAccessibleDailyReportClasses(
+  user: Teacher | null | undefined,
+  classes: ClassItem[],
+  students: Student[] = []
+): ClassItem[] {
+  if (!user) return [];
+  const allClasses: ClassItem[] = [...(classes || [])];
+  const existingCanonical = new Set(allClasses.map((c) => cleanCanonicalClass(c.nama)));
+  students.forEach((st) => {
+    if (st.kelas) {
+      const cClean = cleanCanonicalClass(st.kelas);
+      if (cClean && !existingCanonical.has(cClean)) {
+        existingCanonical.add(cClean);
+        allClasses.push({
+          id: `cls-auto-${cClean}`,
+          nama: st.kelas,
+          fase: st.kelas.startsWith('X.') || st.kelas.startsWith('X-') || st.kelas === 'X' ? 'Fase E' : 'Fase F',
+          waliKelas: '-',
+          totalSiswa: 0,
+        });
+      }
+    }
+  });
+
+  const sortedAll = [...allClasses].sort((a, b) =>
+    a.nama.localeCompare(b.nama, 'id', { numeric: true })
+  );
+
+  const caps = getUserAttendanceCapabilities(user, sortedAll);
+  if (caps.canViewAllDailyReports) {
+    return sortedAll;
+  }
+  if (caps.isWaliKelas && caps.waliKelasResolved) {
+    return [caps.waliKelasResolved];
+  }
+  return [];
+}
+
+/**
+ * Strict ownership check for Guru Mapel journals/reports:
+ * Ensures subject attendance reports & recaps are strictly isolated per teacher unless Admin/Kepsek.
+ */
+export function isJournalOwnedByTeacher(
+  jurnal: { guruId?: string; guruName?: string } | null | undefined,
+  user: Teacher | null | undefined
+): boolean {
+  if (!jurnal || !user) return false;
+  if (jurnal.guruId && user.id && jurnal.guruId === user.id) {
+    return true;
+  }
+  if (
+    (!jurnal.guruId || jurnal.guruId === 'guru') &&
+    jurnal.guruName &&
+    user.nama &&
+    cleanCanonicalStr(jurnal.guruName) === cleanCanonicalStr(user.nama)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**

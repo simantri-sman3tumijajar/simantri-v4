@@ -38,6 +38,7 @@ import {
   Brain,
   Zap,
   ArrowLeft,
+  ArrowRight,
   Pencil,
   Trash2,
   RotateCcw,
@@ -46,6 +47,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BKProfile, BKEmotionLog, BKReferral, BKCounselingLog, BKHabitLog, Student } from '../types';
+import { buildDailyDetailedAbsenceReports } from '../utils/integratedAttendanceService';
+import { getAccessibleDailyReportClasses } from '../utils/attendanceAccessHelper';
 
 interface BimbinganKonselingViewProps {
   activeTabFromParent?: string;
@@ -337,6 +340,23 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
     };
   }, [studentsList, emotionLogs, vulnerabilityList, referrals, profiles, counselingLogs, habitLogs]);
 
+  const todayISO = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const bkDailyReportClasses = useMemo(() => {
+    const resolved = getAccessibleDailyReportClasses(currentUser, state?.classes || [], studentsList);
+    return resolved.length > 0 ? resolved : state?.classes || [];
+  }, [currentUser, state?.classes, studentsList]);
+
+  const todayDailyReport = useMemo(
+    () =>
+      buildDailyDetailedAbsenceReports({
+        dailyAttendances: state?.dailyAttendances,
+        classes: bkDailyReportClasses,
+        students: studentsList,
+        tanggal: todayISO,
+      }),
+    [state?.dailyAttendances, bkDailyReportClasses, studentsList, todayISO]
+  );
+
   // Execute confirmed delete
   const handleConfirmDelete = async () => {
     if (!deleteConfirmation) return;
@@ -377,24 +397,24 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
           {/* Tombol Mulai dari 0 / Reset Data BK */}
           <button
             type="button"
             onClick={() => setIsResetConfirmOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-colors cursor-pointer flex-1 sm:flex-initial"
             title="Kosongkan seluruh data BK dan mulai dari 0"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+            <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
             <span>Mulai dari 0 (Bersihkan Data BK)</span>
           </button>
 
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold transition-colors cursor-pointer flex-1 sm:flex-initial"
           >
-            <Printer className="w-3.5 h-3.5 text-purple-700" />
+            <Printer className="w-3.5 h-3.5 text-purple-700 shrink-0" />
             <span>Cetak Dokumen BK (A4)</span>
           </button>
         </div>
@@ -502,6 +522,66 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
         </div>
       </div>
 
+      {/* Laporan Absensi Harian Otomatis Masuk ke Guru BK */}
+      <div className="p-4 sm:p-5 rounded-3xl bg-white border border-purple-200 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900 flex flex-wrap items-center gap-2">
+                <span>Laporan Absensi Harian Masuk ({todayISO})</span>
+                <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 text-[10px] font-extrabold tabular-nums">
+                  {todayDailyReport.recordedClassesCount}/{todayDailyReport.totalClassesCount} Rombel Terinput
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                Hadir: <strong>{todayDailyReport.totalHadir}</strong> &middot; Tidak Hadir:{' '}
+                <strong className="text-rose-700">{todayDailyReport.totalTidakHadir}</strong> (S:{' '}
+                {todayDailyReport.totalSakit} &middot; I: {todayDailyReport.totalIzin} &middot; A:{' '}
+                {todayDailyReport.totalAlpha}) &middot; Terlambat:{' '}
+                <strong className="text-orange-700">{todayDailyReport.totalTerlambat}</strong>
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedModule('kesiswaan');
+              setCurrentView('kesiswaan-laporan');
+            }}
+            className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <span>Buka Laporan Harian Lengkap</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {todayDailyReport.flatAbsentStudents.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+            {todayDailyReport.flatAbsentStudents.slice(0, 6).map((item) => (
+              <div
+                key={`${item.kelas}-${item.studentId}`}
+                className="px-3 py-2 rounded-xl bg-rose-50/60 border border-rose-200 text-xs flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">
+                    {item.nama}{' '}
+                    <span className="text-[10.5px] font-semibold text-slate-500">({item.kelas})</span>
+                  </div>
+                  <div className="text-[11px] text-rose-800 truncate">{item.alasan}</div>
+                </div>
+                <span className="px-1.5 py-0.5 rounded bg-white border border-rose-300 text-rose-800 text-[10px] font-black shrink-0">
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Main 4 Navigation Tabs */}
       <div className="bg-slate-200/90 p-1.5 rounded-2xl flex flex-wrap items-center gap-1.5 shadow-inner border border-slate-300">
         <button
@@ -559,40 +639,40 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {activeMainTab === 'preventif' && (
         <div className="space-y-6">
           {/* Sub-tab selection */}
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-200 pb-2">
             <button
               onClick={() => handleNavigatePreventifSubTab('potensi')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'potensi'
                   ? 'bg-purple-100 text-purple-900 font-black'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <Brain className="w-4 h-4 text-purple-600" />
+              <Brain className="w-4 h-4 text-purple-600 shrink-0" />
               <span>Jurus 1: Profil Potensi Murid ({profiles.length})</span>
             </button>
 
             <button
               onClick={() => handleNavigatePreventifSubTab('emosi')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'emosi'
                   ? 'bg-purple-100 text-purple-900 font-black'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <Smile className="w-4 h-4 text-purple-600" />
+              <Smile className="w-4 h-4 text-purple-600 shrink-0" />
               <span>Jurus 2: Emotion Check-In &bull; EMC2 ({emotionLogs.length})</span>
             </button>
 
             <button
               onClick={() => handleNavigatePreventifSubTab('kebiasaan')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 preventifSubTab === 'kebiasaan'
                   ? 'bg-purple-100 text-purple-900 font-black'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <TrendingUp className="w-4 h-4 text-purple-600" />
+              <TrendingUp className="w-4 h-4 text-purple-600 shrink-0" />
               <span>Jurus 4: 7 Kebiasaan Anak Hebat ({habitLogs.length})</span>
             </button>
           </div>
@@ -601,9 +681,9 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
           {preventifSubTab === 'potensi' && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-                <div>
+                <div className="min-w-0">
                   <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
-                    <Brain className="w-4 h-4 text-purple-600" />
+                    <Brain className="w-4 h-4 text-purple-600 shrink-0" />
                     <span>Jurus 1: Kenali Potensi &bull; Profil Kekuatan Murid (Strength-Based)</span>
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -611,15 +691,15 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="relative">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:flex-initial sm:w-52 min-w-0">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari nama siswa / NISN..."
-                      className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-purple-500"
+                      className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-purple-500"
                     />
                   </div>
 
@@ -628,7 +708,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                       setEditingProfile(null);
                       setIsProfileModalOpen(true);
                     }}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer active:scale-95 transition-all"
+                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer active:scale-95 transition-all w-full sm:w-auto shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Tambah Profil Siswa</span>
@@ -998,7 +1078,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
       {activeMainTab === 'intervensi' && (
         <div className="space-y-6">
           {/* Sub-tab selection */}
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-200 pb-2">
             <button
               onClick={() => handleNavigateIntervensiSubTab('kerawanan')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${

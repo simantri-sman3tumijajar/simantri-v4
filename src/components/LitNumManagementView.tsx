@@ -71,6 +71,8 @@ import {
   detectGradeLevel,
   createMasterStudentMatcher,
   allocateExactPercentages,
+  allocateAccuratePercentages,
+  roundAccuratePercent,
 } from '../utils/masterDataMatcher';
 import { MCQQuestionItem, ReadingPassage, Assessment, LitNumRecord, RaporPendidikanDoc, LitNumScheduleConfig } from '../types';
 import {
@@ -768,13 +770,20 @@ export const LitNumManagementView: React.FC = () => {
     });
 
     return Object.values(classAnalyticsMap).map((item) => {
-      const litAvg = item.litScores.length > 0 ? Math.round((item.litScores.reduce((a, b) => a + b, 0) / item.litScores.length) * 10) / 10 : 0;
-      const numAvg = item.numScores.length > 0 ? Math.round((item.numScores.reduce((a, b) => a + b, 0) / item.numScores.length) * 10) / 10 : 0;
+      const litAvg = item.litScores.length > 0 ? roundAccuratePercent(item.litScores.reduce((a, b) => a + b, 0) / item.litScores.length, 1) : 0;
+      const numAvg = item.numScores.length > 0 ? roundAccuratePercent(item.numScores.reduce((a, b) => a + b, 0) / item.numScores.length, 1) : 0;
+      const combAvg =
+        item.litScores.length > 0 && item.numScores.length > 0
+          ? roundAccuratePercent((litAvg + numAvg) / 2, 1)
+          : item.litScores.length > 0
+          ? litAvg
+          : numAvg;
 
       return {
         kelas: item.class,
         Literasi: litAvg,
         Numerasi: numAvg,
+        Gabungan: combAvg,
       };
     });
   }, [cleanLitNumRecords, state?.assessments, state?.classes, state?.students]);
@@ -914,8 +923,8 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
               </div>
               <div>
-                <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {parsedRaporDoc?.skorLiterasi ?? estimation2026.baselineLitScore} <span className="text-sm font-bold text-slate-400">/ 100</span>
+                <p className="text-3xl font-black text-slate-900 font-mono tracking-tight tabular-nums">
+                  {roundAccuratePercent(parsedRaporDoc?.skorLiterasi ?? estimation2026.baselineLitScore, 1)}%
                 </p>
                 <p className="text-xs font-extrabold text-emerald-700 mt-1 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -945,8 +954,8 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
               </div>
               <div>
-                <p className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-                  {parsedRaporDoc?.skorNumerasi ?? estimation2026.baselineNumScore} <span className="text-sm font-bold text-slate-400">/ 100</span>
+                <p className="text-3xl font-black text-slate-900 font-mono tracking-tight tabular-nums">
+                  {roundAccuratePercent(parsedRaporDoc?.skorNumerasi ?? estimation2026.baselineNumScore, 1)}%
                 </p>
                 <p className="text-xs font-extrabold text-sky-700 mt-1 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-sky-600" />
@@ -1036,9 +1045,9 @@ export const LitNumManagementView: React.FC = () => {
                 <div className="space-y-4 text-xs">
                   {/* Literasi Progress Bar */}
                   <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="font-extrabold text-indigo-950 text-xs">Literasi Membaca (A.1):</span>
-                      <span className="font-black text-indigo-700 text-sm font-mono">{parsedRaporDoc.skorLiterasi} / 100</span>
+                      <span className="font-black text-indigo-700 text-sm font-mono tabular-nums">{roundAccuratePercent(parsedRaporDoc.skorLiterasi, 1)}%</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3 overflow-hidden flex shadow-inner">
                       <div style={{ width: `${parsedRaporDoc.literasiMahirPercent}%` }} className="bg-emerald-500 h-full" title={`Mahir: ${parsedRaporDoc.literasiMahirPercent}%`} />
@@ -1046,19 +1055,19 @@ export const LitNumManagementView: React.FC = () => {
                       <div style={{ width: `${parsedRaporDoc.literasiDasarPercent}%` }} className="bg-amber-400 h-full" title={`Dasar: ${parsedRaporDoc.literasiDasarPercent}%`} />
                       <div style={{ width: `${parsedRaporDoc.literasiPerluIntervensiPercent}%` }} className="bg-rose-500 h-full" title={`PIK: ${parsedRaporDoc.literasiPerluIntervensiPercent}%`} />
                     </div>
-                    <div className="flex justify-between text-[10px] font-bold text-slate-600 pt-1 font-mono">
-                      <span className="text-emerald-700">Mahir: {parsedRaporDoc.literasiMahirPercent}%</span>
-                      <span className="text-sky-700">Cakap: {parsedRaporDoc.literasiCakapPercent}%</span>
-                      <span className="text-amber-800">Dasar: {parsedRaporDoc.literasiDasarPercent}%</span>
-                      <span className="text-rose-700">PIK: {parsedRaporDoc.literasiPerluIntervensiPercent}%</span>
+                    <div className="grid grid-cols-2 sm:flex sm:justify-between gap-1 text-[10px] font-bold text-slate-600 pt-1 font-mono tabular-nums">
+                      <span className="text-emerald-700">Mahir: {roundAccuratePercent(parsedRaporDoc.literasiMahirPercent, 1)}%</span>
+                      <span className="text-sky-700">Cakap: {roundAccuratePercent(parsedRaporDoc.literasiCakapPercent, 1)}%</span>
+                      <span className="text-amber-800">Dasar: {roundAccuratePercent(parsedRaporDoc.literasiDasarPercent, 1)}%</span>
+                      <span className="text-rose-700">PIK: {roundAccuratePercent(parsedRaporDoc.literasiPerluIntervensiPercent, 1)}%</span>
                     </div>
                   </div>
 
                   {/* Numerasi Progress Bar */}
                   <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="font-extrabold text-amber-950 text-xs">Numerasi Sains &amp; Matematika (A.2):</span>
-                      <span className="font-black text-amber-800 text-sm font-mono">{parsedRaporDoc.skorNumerasi} / 100</span>
+                      <span className="font-black text-amber-800 text-sm font-mono tabular-nums">{roundAccuratePercent(parsedRaporDoc.skorNumerasi, 1)}%</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3 overflow-hidden flex shadow-inner">
                       <div style={{ width: `${parsedRaporDoc.numerasiMahirPercent}%` }} className="bg-emerald-500 h-full" title={`Mahir: ${parsedRaporDoc.numerasiMahirPercent}%`} />
@@ -1066,11 +1075,11 @@ export const LitNumManagementView: React.FC = () => {
                       <div style={{ width: `${parsedRaporDoc.numerasiDasarPercent}%` }} className="bg-amber-400 h-full" title={`Dasar: ${parsedRaporDoc.numerasiDasarPercent}%`} />
                       <div style={{ width: `${parsedRaporDoc.numerasiPerluIntervensiPercent}%` }} className="bg-rose-500 h-full" title={`PIK: ${parsedRaporDoc.numerasiPerluIntervensiPercent}%`} />
                     </div>
-                    <div className="flex justify-between text-[10px] font-bold text-slate-600 pt-1 font-mono">
-                      <span className="text-emerald-700">Mahir: {parsedRaporDoc.numerasiMahirPercent}%</span>
-                      <span className="text-sky-700">Cakap: {parsedRaporDoc.numerasiCakapPercent}%</span>
-                      <span className="text-amber-800">Dasar: {parsedRaporDoc.numerasiDasarPercent}%</span>
-                      <span className="text-rose-700">PIK: {parsedRaporDoc.numerasiPerluIntervensiPercent}%</span>
+                    <div className="grid grid-cols-2 sm:flex sm:justify-between gap-1 text-[10px] font-bold text-slate-600 pt-1 font-mono tabular-nums">
+                      <span className="text-emerald-700">Mahir: {roundAccuratePercent(parsedRaporDoc.numerasiMahirPercent, 1)}%</span>
+                      <span className="text-sky-700">Cakap: {roundAccuratePercent(parsedRaporDoc.numerasiCakapPercent, 1)}%</span>
+                      <span className="text-amber-800">Dasar: {roundAccuratePercent(parsedRaporDoc.numerasiDasarPercent, 1)}%</span>
+                      <span className="text-rose-700">PIK: {roundAccuratePercent(parsedRaporDoc.numerasiPerluIntervensiPercent, 1)}%</span>
                     </div>
                   </div>
                 </div>
@@ -1106,24 +1115,74 @@ export const LitNumManagementView: React.FC = () => {
               {(() => {
                 const litRecs = reconciledLitNum.uniqueLiterasiStudents;
                 const numRecs = reconciledLitNum.uniqueNumerasiStudents;
-                const avgLit = litRecs.length > 0 ? Math.round((litRecs.reduce((a, b) => a + b.score, 0) / litRecs.length) * 10) / 10 : 0;
-                const avgNum = numRecs.length > 0 ? Math.round((numRecs.reduce((a, b) => a + b.score, 0) / numRecs.length) * 10) / 10 : 0;
+                const avgLit = litRecs.length > 0 ? roundAccuratePercent(litRecs.reduce((a, b) => a + b.score, 0) / litRecs.length, 1) : 0;
+                const avgNum = numRecs.length > 0 ? roundAccuratePercent(numRecs.reduce((a, b) => a + b.score, 0) / numRecs.length, 1) : 0;
+                const combinedByStudent = new Map<string, { lit?: number; num?: number }>();
+                litRecs.forEach((r) => {
+                  const prev = combinedByStudent.get(r.studentId) || {};
+                  combinedByStudent.set(r.studentId, { ...prev, lit: r.score });
+                });
+                numRecs.forEach((r) => {
+                  const prev = combinedByStudent.get(r.studentId) || {};
+                  combinedByStudent.set(r.studentId, { ...prev, num: r.score });
+                });
+                const combinedList = Array.from(combinedByStudent.values()).map((v) =>
+                  v.lit !== undefined && v.num !== undefined ? (v.lit + v.num) / 2 : (v.lit ?? v.num ?? 0)
+                );
+                const avgCombined = combinedList.length > 0 ? roundAccuratePercent(combinedList.reduce((a, b) => a + b, 0) / combinedList.length, 1) : 0;
+                const mCount = combinedList.filter((s) => s >= 85).length;
+                const cCount = combinedList.filter((s) => s >= 70 && s < 85).length;
+                const dCount = combinedList.filter((s) => s >= 40 && s < 70).length;
+                const iCount = combinedList.filter((s) => s < 40).length;
+                const [pctM, pctC, pctD, pctI] = allocateAccuratePercentages([mCount, cCount, dCount, iCount], 1);
                 const zeroCount = cleanLitNumRecords.filter((r) => r.score === 0).length;
 
                 return (
                   <div className="space-y-4 text-xs">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-1 text-center">
                         <span className="text-[10px] font-bold text-indigo-700 uppercase">Rata-rata Literasi</span>
-                        <p className="text-2xl font-black text-indigo-900 font-mono">{avgLit || '-'}</p>
+                        <p className="text-2xl font-black text-indigo-900 font-mono tabular-nums">{litRecs.length > 0 ? `${avgLit}%` : '-'}</p>
                         <span className="text-[10px] text-slate-500 font-medium block">{litRecs.length} / {state?.students?.length || 0} Siswa Master</span>
                       </div>
                       <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1 text-center">
                         <span className="text-[10px] font-bold text-amber-800 uppercase">Rata-rata Numerasi</span>
-                        <p className="text-2xl font-black text-amber-950 font-mono">{avgNum || '-'}</p>
+                        <p className="text-2xl font-black text-amber-950 font-mono tabular-nums">{numRecs.length > 0 ? `${avgNum}%` : '-'}</p>
                         <span className="text-[10px] text-slate-500 font-medium block">{numRecs.length} / {state?.students?.length || 0} Siswa Master</span>
                       </div>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1 text-center">
+                        <span className="text-[10px] font-bold text-emerald-800 uppercase">Rata-rata Gabungan</span>
+                        <p className="text-2xl font-black text-emerald-950 font-mono tabular-nums">{combinedList.length > 0 ? `${avgCombined}%` : '-'}</p>
+                        <span className="text-[10px] text-slate-500 font-medium block">{combinedList.length} Siswa Teruji</span>
+                      </div>
                     </div>
+
+                    {combinedList.length > 0 && (
+                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                          <span>Distribusi Tingkatan Siswa (Gabungan):</span>
+                          <span className="font-mono text-indigo-700">Total 100%</span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[10.5px] font-mono tabular-nums">
+                          <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                            <span className="block text-[9.5px] font-sans font-bold text-emerald-700 uppercase">Mahir</span>
+                            <span className="font-black text-emerald-900">{pctM}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-sky-50 border border-sky-200">
+                            <span className="block text-[9.5px] font-sans font-bold text-sky-700 uppercase">Cakap</span>
+                            <span className="font-black text-sky-900">{pctC}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
+                            <span className="block text-[9.5px] font-sans font-bold text-amber-700 uppercase">Dasar</span>
+                            <span className="font-black text-amber-900">{pctD}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
+                            <span className="block text-[9.5px] font-sans font-bold text-rose-700 uppercase">Intervensi</span>
+                            <span className="font-black text-rose-900">{pctI}%</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {unmatchedLitNumRecords.length > 0 && (
                       <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-center justify-between text-xs gap-2">
@@ -1955,13 +2014,13 @@ export const LitNumManagementView: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200">
                     <span className="text-[10px] font-bold text-indigo-700 uppercase block">2. CBT &amp; Excel</span>
-                    <span className="text-sm font-black text-indigo-900 font-mono">{estimation2026.litPassingRatePercent}%</span>
-                    <span className="text-[10px] text-indigo-600 block font-medium">Rata2: {estimation2026.avgStudentLitScore}</span>
+                    <span className="text-sm font-black text-indigo-900 font-mono tabular-nums">{estimation2026.litPassingRatePercent}%</span>
+                    <span className="text-[10px] text-indigo-600 block font-medium">Rata2: {estimation2026.avgStudentLitScore}%</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
                     <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Periode Berikut</span>
-                    <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.literasiProjectedCompetencePercent}%</span>
-                    <span className="text-[10px] text-emerald-700 block font-medium">Skor: {estimation2026.literasiProjectedScore}</span>
+                    <span className="text-sm font-black text-emerald-900 font-mono tabular-nums">{estimation2026.literasiProjectedCompetencePercent}%</span>
+                    <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.literasiProjectedScore}%</span>
                   </div>
                 </div>
 
@@ -1980,22 +2039,22 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
 
                 {/* 4 Detail Grid Box Persentase */}
-                <div className="grid grid-cols-4 gap-2 text-center text-[10.5px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[10.5px]">
                   <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-emerald-900">
                     <span className="text-[9.5px] uppercase block text-emerald-700">Mahir</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.literasiMahirPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.literasiMahirPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-sky-50 border border-sky-200 font-bold text-sky-900">
                     <span className="text-[9.5px] uppercase block text-sky-700">Cakap</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.literasiCakapPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.literasiCakapPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 font-bold text-amber-900">
                     <span className="text-[9.5px] uppercase block text-amber-700">Dasar</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.literasiDasarPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.literasiDasarPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 font-bold text-rose-900">
                     <span className="text-[9.5px] uppercase block text-rose-700">Intervensi</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.literasiIntervensiPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.literasiIntervensiPercent}%</span>
                   </div>
                 </div>
               </div>
@@ -2004,9 +2063,9 @@ export const LitNumManagementView: React.FC = () => {
               {/* Card Estimasi Numerasi */}
               {estimatorDomainFocus !== 'literasi' && (
               <div className="p-5 sm:p-6 bg-white rounded-3xl border-2 border-teal-200 shadow-xs space-y-5">
-                <div className="flex items-start justify-between border-b border-teal-100 pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-teal-100 pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="p-3 rounded-2xl bg-teal-600 text-white shadow-md shadow-teal-600/20">
+                    <div className="p-3 rounded-2xl bg-teal-600 text-white shadow-md shadow-teal-600/20 shrink-0">
                       <Calculator className="w-6 h-6" />
                     </div>
                     <div>
@@ -2016,7 +2075,7 @@ export const LitNumManagementView: React.FC = () => {
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-3xl font-black text-teal-700 font-mono">
+                    <div className="text-3xl font-black text-teal-700 font-mono tabular-nums">
                       {estimation2026.numerasiProjectedCompetencePercent}%
                     </div>
                     <span className="text-[10.5px] font-bold text-slate-500 block">Mencapai Kompetensi Min.</span>
@@ -2028,23 +2087,23 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
 
                 {/* Comparison Metrics */}
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs">
                   <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-500 uppercase block">
                       {estimation2026.uploadedRaporYear ? `1. Rapor ${estimation2026.uploadedRaporYear}` : '1. Data Awal'}
                     </span>
-                    <span className="text-sm font-black text-slate-900 font-mono">{estimation2026.baselineNumCompetencePercent}%</span>
-                    <span className="text-[10px] text-slate-500 block font-medium">Skor: {estimation2026.baselineNumScore}</span>
+                    <span className="text-sm font-black text-slate-900 font-mono tabular-nums">{estimation2026.baselineNumCompetencePercent}%</span>
+                    <span className="text-[10px] text-slate-500 block font-medium">Indeks: {estimation2026.baselineNumScore}%</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-teal-50 border border-teal-200">
                     <span className="text-[10px] font-bold text-teal-700 uppercase block">2. CBT &amp; Excel</span>
-                    <span className="text-sm font-black text-teal-900 font-mono">{estimation2026.numPassingRatePercent}%</span>
-                    <span className="text-[10px] text-teal-600 block font-medium">Rata2: {estimation2026.avgStudentNumScore}</span>
+                    <span className="text-sm font-black text-teal-900 font-mono tabular-nums">{estimation2026.numPassingRatePercent}%</span>
+                    <span className="text-[10px] text-teal-600 block font-medium">Rata2: {estimation2026.avgStudentNumScore}%</span>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300">
                     <span className="text-[10px] font-bold text-emerald-800 uppercase block">3. Periode Berikut</span>
-                    <span className="text-sm font-black text-emerald-900 font-mono">{estimation2026.numerasiProjectedCompetencePercent}%</span>
-                    <span className="text-[10px] text-emerald-700 block font-medium">Skor: {estimation2026.numerasiProjectedScore}</span>
+                    <span className="text-sm font-black text-emerald-900 font-mono tabular-nums">{estimation2026.numerasiProjectedCompetencePercent}%</span>
+                    <span className="text-[10px] text-emerald-700 block font-medium">Indeks: {estimation2026.numerasiProjectedScore}%</span>
                   </div>
                 </div>
 
@@ -2063,22 +2122,22 @@ export const LitNumManagementView: React.FC = () => {
                 </div>
 
                 {/* 4 Detail Grid Box Persentase */}
-                <div className="grid grid-cols-4 gap-2 text-center text-[10.5px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[10.5px]">
                   <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-emerald-900">
                     <span className="text-[9.5px] uppercase block text-emerald-700">Mahir</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.numerasiMahirPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.numerasiMahirPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-sky-50 border border-sky-200 font-bold text-sky-900">
                     <span className="text-[9.5px] uppercase block text-sky-700">Cakap</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.numerasiCakapPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.numerasiCakapPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 font-bold text-amber-900">
                     <span className="text-[9.5px] uppercase block text-amber-700">Dasar</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.numerasiDasarPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.numerasiDasarPercent}%</span>
                   </div>
                   <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 font-bold text-rose-900">
                     <span className="text-[9.5px] uppercase block text-rose-700">Intervensi</span>
-                    <span className="text-xs font-black font-mono">{estimation2026.numerasiIntervensiPercent}%</span>
+                    <span className="text-xs font-black font-mono tabular-nums">{estimation2026.numerasiIntervensiPercent}%</span>
                   </div>
                 </div>
               </div>
@@ -2165,7 +2224,7 @@ export const LitNumManagementView: React.FC = () => {
                           </div>
                           <div className="text-right font-mono font-black">
                             <span className="text-indigo-900">{coh.litCompetenceRate}%</span>
-                            <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgLitScore}</span>
+                            <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgLitScore}%</span>
                           </div>
                         </div>
                         )}
@@ -2178,7 +2237,7 @@ export const LitNumManagementView: React.FC = () => {
                           </div>
                           <div className="text-right font-mono font-black">
                             <span className="text-teal-900">{coh.numCompetenceRate}%</span>
-                            <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgNumScore}</span>
+                            <span className="text-[10px] text-slate-400 block font-normal">Rata2: {coh.avgNumScore}%</span>
                           </div>
                         </div>
                         )}
@@ -2306,12 +2365,13 @@ export const LitNumManagementView: React.FC = () => {
 
             <div className="h-80 w-full pt-4">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="kelas" tick={{ fontSize: 11, fontWeight: 700 }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                  <YAxis domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
                   <Tooltip
                     contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '12px', color: '#fff' }}
+                    formatter={(val: any, name: any) => [`${val}%`, name]}
                   />
                   <Legend wrapperStyle={{ paddingTop: '10px', fontSize: '12px', fontWeight: 700 }} />
                   {estimatorDomainFocus !== 'numerasi' && (
@@ -2319,6 +2379,9 @@ export const LitNumManagementView: React.FC = () => {
                   )}
                   {estimatorDomainFocus !== 'literasi' && (
                     <Bar dataKey="Numerasi" fill="#0d9488" radius={[6, 6, 0, 0]} />
+                  )}
+                  {estimatorDomainFocus === 'all' && (
+                    <Bar dataKey="Gabungan" fill="#f59e0b" radius={[6, 6, 0, 0]} />
                   )}
                 </BarChart>
               </ResponsiveContainer>
@@ -2395,7 +2458,7 @@ export const LitNumManagementView: React.FC = () => {
 
                 {readingPassages.map((passage, idx) => (
                   <div key={passage.id} className="p-4 bg-white rounded-xl border border-indigo-200 space-y-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
                         value={passage.judul || ''}
@@ -2405,30 +2468,32 @@ export const LitNumManagementView: React.FC = () => {
                           setReadingPassages(updated);
                         }}
                         placeholder="Judul Wacana Paragraf..."
-                        className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 flex-1"
+                        className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 flex-1 min-w-[160px]"
                       />
-                      <span className="text-xs text-slate-500 font-bold">Untuk Soal No:</span>
-                      <input
-                        type="number"
-                        value={passage.nomorAwal}
-                        onChange={(e) => {
-                          const updated = [...readingPassages];
-                          updated[idx].nomorAwal = parseInt(e.target.value, 10) || 1;
-                          setReadingPassages(updated);
-                        }}
-                        className="w-14 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-center"
-                      />
-                      <span className="text-xs text-slate-500 font-bold">s/d</span>
-                      <input
-                        type="number"
-                        value={passage.nomorAkhir}
-                        onChange={(e) => {
-                          const updated = [...readingPassages];
-                          updated[idx].nomorAkhir = parseInt(e.target.value, 10) || 5;
-                          setReadingPassages(updated);
-                        }}
-                        className="w-14 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-center"
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs text-slate-500 font-bold">Untuk Soal No:</span>
+                        <input
+                          type="number"
+                          value={passage.nomorAwal}
+                          onChange={(e) => {
+                            const updated = [...readingPassages];
+                            updated[idx].nomorAwal = parseInt(e.target.value, 10) || 1;
+                            setReadingPassages(updated);
+                          }}
+                          className="w-14 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-center"
+                        />
+                        <span className="text-xs text-slate-500 font-bold">s/d</span>
+                        <input
+                          type="number"
+                          value={passage.nomorAkhir}
+                          onChange={(e) => {
+                            const updated = [...readingPassages];
+                            updated[idx].nomorAkhir = parseInt(e.target.value, 10) || 5;
+                            setReadingPassages(updated);
+                          }}
+                          className="w-14 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-center"
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
@@ -2975,7 +3040,7 @@ export const LitNumManagementView: React.FC = () => {
                           ))}
                         </div>
 
-                        <div className="relative min-w-[220px]">
+                        <div className="relative w-full md:w-auto sm:min-w-[220px] min-w-0">
                           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                           <input
                             type="text"
@@ -3737,8 +3802,8 @@ export const LitNumManagementView: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <div className="relative min-w-[200px]">
+                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                      <div className="relative w-full sm:w-auto sm:min-w-[200px] min-w-0 flex-1 sm:flex-initial">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                         <input
                           type="text"
@@ -3753,7 +3818,7 @@ export const LitNumManagementView: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleSaveAccumulatedFormRecords}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer transition-all shrink-0 active:scale-95"
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all w-full sm:w-auto shrink-0 active:scale-95"
                       >
                         <Save className="w-4 h-4" />
                         <span>Simpan Data ({totalCleanAllFiles} Siswa Bersih)</span>
@@ -4102,7 +4167,7 @@ export const LitNumManagementView: React.FC = () => {
               </div>
             )}
 
-            {/* Domain Quick Summary Stats */}
+            {/* Domain Quick Summary Stats (Accurate %) */}
             {(() => {
               const masterClasses = state?.classes || [];
               const litList = reconciledLitNum.uniqueLiterasiStudents.filter(
@@ -4111,35 +4176,81 @@ export const LitNumManagementView: React.FC = () => {
               const numList = reconciledLitNum.uniqueNumerasiStudents.filter(
                 (r) => rekapFilterClass === 'SEMUA' || (resolveCanonicalClassName(r.kelas, masterClasses, false) || r.kelas) === rekapFilterClass
               );
-              const litAvg = litList.length > 0 ? Math.round((litList.reduce((a, b) => a + b.score, 0) / litList.length) * 10) / 10 : 0;
-              const numAvg = numList.length > 0 ? Math.round((numList.reduce((a, b) => a + b.score, 0) / numList.length) * 10) / 10 : 0;
+              const litAvg = litList.length > 0 ? roundAccuratePercent(litList.reduce((a, b) => a + b.score, 0) / litList.length, 1) : 0;
+              const numAvg = numList.length > 0 ? roundAccuratePercent(numList.reduce((a, b) => a + b.score, 0) / numList.length, 1) : 0;
+              const combByStudent = new Map<string, { lit?: number; num?: number }>();
+              litList.forEach((r) => combByStudent.set(r.studentId, { ...(combByStudent.get(r.studentId) || {}), lit: r.score }));
+              numList.forEach((r) => combByStudent.set(r.studentId, { ...(combByStudent.get(r.studentId) || {}), num: r.score }));
+              const combScores = Array.from(combByStudent.values()).map((v) =>
+                v.lit !== undefined && v.num !== undefined ? (v.lit + v.num) / 2 : (v.lit ?? v.num ?? 0)
+              );
+              const combAvg = combScores.length > 0 ? roundAccuratePercent(combScores.reduce((a, b) => a + b, 0) / combScores.length, 1) : 0;
+              const activeTierScores =
+                rekapFilterType === 'literasi'
+                  ? litList.map((r) => r.score)
+                  : rekapFilterType === 'numerasi'
+                  ? numList.map((r) => r.score)
+                  : combScores;
+              const [tMahir, tCakap, tDasar, tInterv] = allocateAccuratePercentages([
+                activeTierScores.filter((s) => s >= 85).length,
+                activeTierScores.filter((s) => s >= 70 && s < 85).length,
+                activeTierScores.filter((s) => s >= 40 && s < 70).length,
+                activeTierScores.filter((s) => s < 40).length,
+              ], 1);
+
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="px-4 py-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between">
-                    <span className="font-extrabold text-indigo-900 flex items-center gap-1.5">
-                      <BookOpen className="w-4 h-4 text-indigo-600" /> Ringkasan Literasi:
-                    </span>
-                    <span className="font-mono font-black text-indigo-800">
-                      {litList.length} siswa unik • Rata-rata {litAvg}
-                    </span>
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="px-4 py-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-indigo-900 flex items-center gap-1.5">
+                        <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" /> Literasi:
+                      </span>
+                      <span className="font-mono font-black text-indigo-800 tabular-nums">
+                        {litList.length} org • {litAvg}%
+                      </span>
+                    </div>
+                    <div className="px-4 py-2.5 rounded-2xl bg-teal-50/70 border border-teal-200 flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-teal-900 flex items-center gap-1.5">
+                        <Calculator className="w-4 h-4 text-teal-600 shrink-0" /> Numerasi:
+                      </span>
+                      <span className="font-mono font-black text-teal-800 tabular-nums">
+                        {numList.length} org • {numAvg}%
+                      </span>
+                    </div>
+                    <div className="px-4 py-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" /> Gabungan:
+                      </span>
+                      <span className="font-mono font-black text-emerald-800 tabular-nums">
+                        {combScores.length} org • {combAvg}%
+                      </span>
+                    </div>
                   </div>
-                  <div className="px-4 py-2.5 rounded-2xl bg-teal-50/70 border border-teal-200 flex items-center justify-between">
-                    <span className="font-extrabold text-teal-900 flex items-center gap-1.5">
-                      <Calculator className="w-4 h-4 text-teal-600" /> Ringkasan Numerasi:
-                    </span>
-                    <span className="font-mono font-black text-teal-800">
-                      {numList.length} siswa unik • Rata-rata {numAvg}
-                    </span>
-                  </div>
+                  {activeTierScores.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[11px] font-mono tabular-nums">
+                      <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                        Mahir: <strong>{tMahir}%</strong>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 font-bold">
+                        Cakap: <strong>{tCakap}%</strong>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                        Dasar: <strong>{tDasar}%</strong>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-bold">
+                        Intervensi: <strong>{tInterv}%</strong>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
 
             {/* Toolbar Filters & Separated PDF / Excel Export Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 {/* Search Box */}
-                <div className="relative min-w-[180px]">
+                <div className="relative w-full sm:w-auto sm:min-w-[180px] min-w-0 flex-1 sm:flex-initial">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="text"
@@ -4154,7 +4265,7 @@ export const LitNumManagementView: React.FC = () => {
                 <select
                   value={rekapFilterClass}
                   onChange={(e) => setRekapFilterClass(e.target.value)}
-                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full sm:w-auto px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="SEMUA">Semua Kelas</option>
                   {(state?.classes || []).map((c) => (

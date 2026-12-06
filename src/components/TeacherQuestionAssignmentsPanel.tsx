@@ -324,7 +324,7 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
         </div>
 
         {/* Search Box */}
-        <div className="relative min-w-[200px]">
+        <div className="relative w-full sm:w-auto sm:min-w-[200px] min-w-0">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"

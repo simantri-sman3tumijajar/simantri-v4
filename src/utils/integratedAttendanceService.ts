@@ -218,6 +218,8 @@ export function computeSubjectSemesterRecap(params: {
   semester: 'Ganjil' | 'Genap';
   kelasName: string;
   mapelName: string;
+  ownerGuruId?: string;
+  ownerGuruName?: string;
 }): {
   rows: StudentSemesterRecapRow[];
   totalPertemuan: number;
@@ -226,13 +228,24 @@ export function computeSubjectSemesterRecap(params: {
   const targetClass = cleanCanonicalClass(params.kelasName);
   const targetMapel = cleanKeyPart(params.mapelName);
 
-  const matchingJournals = (params.journals || []).filter(
-    (j) =>
+  const matchingJournals = (params.journals || []).filter((j) => {
+    const baseMatch =
       j.tahunAjaran === params.tahunAjaran &&
       j.semester === params.semester &&
       cleanCanonicalClass(j.kelasName) === targetClass &&
-      cleanKeyPart(j.mapelName) === targetMapel
-  );
+      cleanKeyPart(j.mapelName) === targetMapel;
+    if (!baseMatch) return false;
+    if (!params.ownerGuruId && !params.ownerGuruName) return true;
+    if (params.ownerGuruId && j.guruId === params.ownerGuruId) return true;
+    if (
+      (!j.guruId || j.guruId === 'guru') &&
+      params.ownerGuruName &&
+      cleanKeyPart(j.guruName) === cleanKeyPart(params.ownerGuruName)
+    ) {
+      return true;
+    }
+    return false;
+  });
 
   const journalIds = new Set(matchingJournals.map((j) => j.id));
   const totalPertemuan = matchingJournals.length;
@@ -347,4 +360,389 @@ export function filterSchedulesForTeacherAndDay(
       };
     })
     .sort((a, b) => a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true }));
+}
+
+// ============================================================================
+// DETAILED DAILY & SUBJECT ATTENDANCE REPORTS ("HARI INI & JAM INI")
+// ============================================================================
+
+export interface DailyAbsentStudentEntry {
+  studentId: string;
+  nama: string;
+  nisn: string;
+  kelas: string;
+  status: AttendanceStatusCode;
+  statusLabel: string;
+  alasan: string;
+}
+
+export interface DailyDetailedClassReport {
+  kelasId: string;
+  kelasNama: string;
+  waliKelas: string;
+  hasRecorded: boolean;
+  recordedBy: string;
+  peranPenginput: string;
+  updatedAt: string;
+  totalSiswa: number;
+  hadirCount: number;
+  terlambatCount: number;
+  sakitCount: number;
+  izinCount: number;
+  alphaCount: number;
+  tidakHadirCount: number;
+  absentStudents: DailyAbsentStudentEntry[];
+}
+
+export interface DailyDetailedReportSummary {
+  classReports: DailyDetailedClassReport[];
+  flatAbsentStudents: Array<DailyAbsentStudentEntry & { recordedBy: string }>;
+  totalSiswa: number;
+  totalHadir: number;
+  totalSakit: number;
+  totalIzin: number;
+  totalAlpha: number;
+  totalTerlambat: number;
+  totalTidakHadir: number;
+  recordedClassesCount: number;
+  totalClassesCount: number;
+}
+
+const ABSENCE_SORT_ORDER: Record<string, number> = {
+  A: 1,
+  S: 2,
+  I: 3,
+  D: 4,
+  T: 5,
+  H: 6,
+};
+
+export function buildDailyDetailedAbsenceReports(params: {
+  dailyAttendances: DailyClassAttendance[] | undefined;
+  classes: ClassItem[];
+  students: Student[];
+  tanggal: string;
+}): DailyDetailedReportSummary {
+  const { dailyAttendances, classes, students, tanggal } = params;
+  const sortedClasses = [...(classes || [])].sort((a, b) =>
+    a.nama.localeCompare(b.nama, 'id', { numeric: true })
+  );
+
+  let totalSiswa = 0;
+  let totalHadir = 0;
+  let totalSakit = 0;
+  let totalIzin = 0;
+  let totalAlpha = 0;
+  let totalTerlambat = 0;
+  let totalTidakHadir = 0;
+  let recordedClassesCount = 0;
+
+  const flatAbsentStudents: Array<DailyAbsentStudentEntry & { recordedBy: string }> = [];
+
+  const classReports: DailyDetailedClassReport[] = sortedClasses.map((cls) => {
+    const classStudents = (students || []).filter((s) => isClassMatch(s.kelas, cls.nama));
+    const doc = findDailyAttendanceDoc(dailyAttendances, tanggal, cls.nama, sortedClasses);
+
+    let h = 0;
+    let s = 0;
+    let i = 0;
+    let a = 0;
+    let t = 0;
+    const absentStudents: DailyAbsentStudentEntry[] = [];
+
+    if (doc && Array.isArray(doc.records)) {
+      recordedClassesCount += 1;
+      doc.records.forEach((rec) => {
+        if (rec.status === 'H') {
+          h += 1;
+        } else {
+          if (rec.status === 'S') s += 1;
+          else if (rec.status === 'I') i += 1;
+          else if (rec.status === 'A') a += 1;
+          else if (rec.status === 'T') t += 1;
+
+          const matchedSt = classStudents.find((st) => st.id === rec.studentId);
+          const statusLabel = STATUS_LABELS[rec.status] || rec.status;
+          const entry: DailyAbsentStudentEntry = {
+            studentId: rec.studentId,
+            nama: matchedSt?.nama || rec.nama || 'Siswa',
+            nisn: matchedSt?.nisn || rec.nisn || '-',
+            kelas: cls.nama,
+            status: rec.status,
+            statusLabel,
+            alasan: rec.keterangan?.trim() || `${statusLabel} (${rec.status === 'A' ? 'Tanpa keterangan tertulis' : 'Tercatat harian'})`,
+          };
+          absentStudents.push(entry);
+          flatAbsentStudents.push({
+            ...entry,
+            recordedBy: doc.updatedBy || doc.recordedBy || 'Petugas',
+          });
+        }
+      });
+    }
+
+    absentStudents.sort(
+      (x, y) =>
+        (ABSENCE_SORT_ORDER[x.status] || 9) - (ABSENCE_SORT_ORDER[y.status] || 9) ||
+        x.nama.localeCompare(y.nama, 'id')
+    );
+
+    const tidakHadir = s + i + a;
+    const classTotal = classStudents.length || (doc?.records?.length ?? 0);
+
+    totalSiswa += classTotal;
+    totalHadir += h;
+    totalSakit += s;
+    totalIzin += i;
+    totalAlpha += a;
+    totalTerlambat += t;
+    totalTidakHadir += tidakHadir;
+
+    return {
+      kelasId: cls.id,
+      kelasNama: cls.nama,
+      waliKelas: cls.waliKelas || '-',
+      hasRecorded: Boolean(doc),
+      recordedBy: doc?.updatedBy || doc?.recordedBy || '-',
+      peranPenginput: doc?.peranPenginput || '-',
+      updatedAt: doc?.updatedAt || '',
+      totalSiswa: classTotal,
+      hadirCount: h,
+      terlambatCount: t,
+      sakitCount: s,
+      izinCount: i,
+      alphaCount: a,
+      tidakHadirCount: tidakHadir,
+      absentStudents,
+    };
+  });
+
+  flatAbsentStudents.sort(
+    (x, y) =>
+      x.kelas.localeCompare(y.kelas, 'id', { numeric: true }) ||
+      (ABSENCE_SORT_ORDER[x.status] || 9) - (ABSENCE_SORT_ORDER[y.status] || 9) ||
+      x.nama.localeCompare(y.nama, 'id')
+  );
+
+  return {
+    classReports,
+    flatAbsentStudents,
+    totalSiswa,
+    totalHadir,
+    totalSakit,
+    totalIzin,
+    totalAlpha,
+    totalTerlambat,
+    totalTidakHadir,
+    recordedClassesCount,
+    totalClassesCount: sortedClasses.length,
+  };
+}
+
+export interface SubjectAbsentStudentEntry {
+  studentId: string;
+  nama: string;
+  nisn: string;
+  status: AttendanceStatusCode;
+  statusLabel: string;
+  alasanSubject?: string;
+  dailyCrossCheckStatus?: AttendanceStatusCode;
+  dailyCrossCheckReason?: string;
+  resolvedReason: string;
+}
+
+export interface SubjectSessionDetailedReport {
+  jurnalId: string;
+  tanggal: string;
+  hari: string;
+  jamKe: string;
+  pertemuanKe: number;
+  kelasName: string;
+  mapelName: string;
+  guruId: string;
+  guruName: string;
+  materiPokok: string;
+  catatanKhusus?: string;
+  statusValidasiGuru: string;
+  totalSiswa: number;
+  hadirCount: number;
+  tidakHadirCount: number;
+  absentStudents: SubjectAbsentStudentEntry[];
+  updatedAt: string;
+}
+
+function parseJamNumbers(jamKe: string): number[] {
+  const matches = (jamKe || '').match(/\d+/g);
+  if (!matches) return [];
+  const nums = matches.map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
+  if (nums.length === 2 && nums[1] >= nums[0] && nums[1] - nums[0] <= 10) {
+    const expanded: number[] = [];
+    for (let k = nums[0]; k <= nums[1]; k++) expanded.push(k);
+    return expanded;
+  }
+  return nums;
+}
+
+export function doesJamKeMatch(sessionJamKe: string, filterJamKe: string): boolean {
+  if (!filterJamKe || filterJamKe === 'ALL') return true;
+  if (cleanKeyPart(sessionJamKe) === cleanKeyPart(filterJamKe)) return true;
+  const sessionNums = parseJamNumbers(sessionJamKe);
+  const filterNums = parseJamNumbers(filterJamKe);
+  if (sessionNums.length === 0 || filterNums.length === 0) return false;
+  return filterNums.some((fn) => sessionNums.includes(fn));
+}
+
+export function detectCurrentSchoolHourSlot(now: Date = new Date()): number | null {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  // Standar jam pelajaran SMA Indonesia (07:00 - 15:45)
+  if (mins >= 420 && mins < 465) return 1;
+  if (mins >= 465 && mins < 510) return 2;
+  if (mins >= 510 && mins < 555) return 3;
+  if (mins >= 555 && mins < 615) return 4;
+  if (mins >= 615 && mins < 660) return 5;
+  if (mins >= 660 && mins < 705) return 6;
+  if (mins >= 705 && mins < 765) return 7;
+  if (mins >= 765 && mins < 810) return 8;
+  if (mins >= 810 && mins < 855) return 9;
+  if (mins >= 855 && mins <= 945) return 10;
+  return null;
+}
+
+export function buildSubjectJournalDetailedReports(params: {
+  journals: JurnalMengajarRecord[] | undefined;
+  details: AbsensiMapelDetailRecord[] | undefined;
+  dailyAttendances: DailyClassAttendance[] | undefined;
+  students: Student[];
+  classes: ClassItem[];
+  tanggal: string;
+  jamKeFilter?: string;
+  kelasFilter?: string;
+  mapelFilter?: string;
+  ownerGuruId?: string;
+  ownerGuruName?: string;
+  includeAllTeachers?: boolean;
+  allowedClassNamesSet?: Set<string>;
+}): SubjectSessionDetailedReport[] {
+  const {
+    journals,
+    details,
+    dailyAttendances,
+    students,
+    classes,
+    tanggal,
+    jamKeFilter = 'ALL',
+    kelasFilter = 'ALL',
+    mapelFilter = 'ALL',
+    ownerGuruId,
+    ownerGuruName,
+    includeAllTeachers = false,
+    allowedClassNamesSet,
+  } = params;
+
+  const filtered = (journals || []).filter((j) => {
+    if (j.tanggal !== tanggal) return false;
+    if (!includeAllTeachers) {
+      const idMatch = ownerGuruId && j.guruId === ownerGuruId;
+      const nameMatch =
+        (!j.guruId || j.guruId === 'guru') &&
+        ownerGuruName &&
+        cleanKeyPart(j.guruName) === cleanKeyPart(ownerGuruName);
+      if (!idMatch && !nameMatch) return false;
+    }
+    if (allowedClassNamesSet && !allowedClassNamesSet.has(cleanCanonicalClass(j.kelasName))) {
+      return false;
+    }
+    if (kelasFilter !== 'ALL' && !isClassMatch(j.kelasName, kelasFilter)) {
+      return false;
+    }
+    if (mapelFilter !== 'ALL' && j.mapelName.toLowerCase() !== mapelFilter.toLowerCase()) {
+      return false;
+    }
+    if (jamKeFilter !== 'ALL' && !doesJamKeMatch(j.jamKe, jamKeFilter)) {
+      return false;
+    }
+    return true;
+  });
+
+  return filtered
+    .map((j) => {
+      const sessionDetails = (details || []).filter((d) => d.jurnalId === j.id);
+      const dailyDoc = findDailyAttendanceDoc(dailyAttendances, tanggal, j.kelasName, classes);
+      const classRoster = (students || []).filter((st) => isClassMatch(st.kelas, j.kelasName));
+
+      let hadirCount = 0;
+      let tidakHadirCount = 0;
+      const absentStudents: SubjectAbsentStudentEntry[] = [];
+
+      if (sessionDetails.length > 0) {
+        sessionDetails.forEach((d) => {
+          if (d.status === 'H' || d.status === 'T') {
+            hadirCount += 1;
+          } else {
+            tidakHadirCount += 1;
+            const st = classRoster.find((s) => s.id === d.siswaId);
+            const crossCheck = getDailyCrossCheckForStudent(dailyDoc, d.siswaId);
+            const effectiveStatus: AttendanceStatusCode =
+              d.status === 'A' && crossCheck && (crossCheck.status === 'S' || crossCheck.status === 'I')
+                ? crossCheck.status
+                : d.status;
+            const effectiveLabel = STATUS_LABELS[effectiveStatus] || effectiveStatus;
+            const alasanSubject = d.keterangan?.trim() || undefined;
+            const dailyReasonText = crossCheck && crossCheck.status !== 'H'
+              ? `Harian: ${crossCheck.label}${crossCheck.keterangan ? ` (${crossCheck.keterangan})` : ''}`
+              : undefined;
+
+            const resolvedReason =
+              alasanSubject ||
+              dailyReasonText ||
+              'Tidak ada di kelas / Tanpa Keterangan';
+
+            absentStudents.push({
+              studentId: d.siswaId,
+              nama: st?.nama || d.siswaNama || 'Siswa',
+              nisn: st?.nisn || d.nisn || '-',
+              status: effectiveStatus,
+              statusLabel: effectiveLabel,
+              alasanSubject,
+              dailyCrossCheckStatus: crossCheck?.status,
+              dailyCrossCheckReason: crossCheck?.keterangan,
+              resolvedReason,
+            });
+          }
+        });
+      } else {
+        hadirCount = (j.jumlahHadir ?? 0) + (j.jumlahTerlambat ?? 0);
+        tidakHadirCount = (j.jumlahAlpha ?? 0) + (j.jumlahSakit ?? 0) + (j.jumlahIzin ?? 0);
+      }
+
+      absentStudents.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+      return {
+        jurnalId: j.id,
+        tanggal: j.tanggal,
+        hari: j.hari,
+        jamKe: j.jamKe,
+        pertemuanKe: j.pertemuanKe,
+        kelasName: j.kelasName,
+        mapelName: j.mapelName,
+        guruId: j.guruId,
+        guruName: j.guruName,
+        materiPokok: j.materiPokok,
+        catatanKhusus: j.catatanKhusus,
+        statusValidasiGuru: j.statusValidasiGuru,
+        totalSiswa: j.totalSiswa || classRoster.length || hadirCount + tidakHadirCount,
+        hadirCount,
+        tidakHadirCount,
+        absentStudents,
+        updatedAt: j.updatedAt,
+      };
+    })
+    .sort((a, b) => {
+      const aNums = parseJamNumbers(a.jamKe);
+      const bNums = parseJamNumbers(b.jamKe);
+      const aStart = aNums[0] ?? 999;
+      const bStart = bNums[0] ?? 999;
+      if (aStart !== bStart) return aStart - bStart;
+      return a.kelasName.localeCompare(b.kelasName, 'id', { numeric: true });
+    });
 }

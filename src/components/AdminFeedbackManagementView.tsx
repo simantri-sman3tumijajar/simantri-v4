@@ -485,12 +485,12 @@ export const AdminFeedbackManagementView: React.FC = () => {
         </div>
 
         {/* Search & Category Filter */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           {categories.length > 0 && (
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+              className="w-full sm:w-auto p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
             >
               <option value="ALL">Semua Kategori</option>
               {categories.map((c) => (
@@ -501,7 +501,7 @@ export const AdminFeedbackManagementView: React.FC = () => {
             </select>
           )}
 
-          <div className="relative min-w-[220px]">
+          <div className="relative w-full sm:w-auto sm:min-w-[220px] min-w-0 flex-1 md:flex-initial">
             <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-400" />
             <input
               type="text"

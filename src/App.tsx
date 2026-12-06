@@ -804,8 +804,8 @@ const MainAppLayout: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col antialiased text-slate-800">
-      <div className="flex flex-1">
+    <div className="min-h-screen bg-slate-50 flex flex-col antialiased text-slate-800 overflow-x-clip w-full max-w-full">
+      <div className="flex flex-1 min-w-0 w-full">
         {/* Responsive Animated Sidebar */}
         <Sidebar
           mobileOpen={mobileSidebarOpen}
@@ -821,7 +821,7 @@ const MainAppLayout: React.FC = () => {
         />
 
         {/* Main Content Area */}
-        <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${sidebarHidden ? '' : 'lg:ml-72'}`}>
+        <div className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-300 ${sidebarHidden ? '' : 'lg:ml-72'}`}>
           {/* Header */}
           <Header
             onOpenMobileMenu={() => setMobileSidebarOpen(true)}
@@ -835,7 +835,7 @@ const MainAppLayout: React.FC = () => {
           />
 
           {/* View Container with Smooth Professional Transition */}
-          <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 min-w-0">
+          <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 lg:p-6 xl:p-8 min-w-0">
             <AnimatePresence mode="wait">
               <motion.div
                 key={currentView}
@@ -843,6 +843,7 @@ const MainAppLayout: React.FC = () => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.22, ease: 'easeOut' }}
+                className="min-w-0 w-full"
               >
                 <ViewErrorBoundary
                   key={currentView}
@@ -923,12 +924,16 @@ const MainAppLayout: React.FC = () => {
                       initialTab={
                         currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar'
                           ? 'mapel-input'
+                          : currentView === 'absensi-mapel-laporan'
+                          ? 'mapel-laporan'
                           : currentView === 'absensi-mapel-riwayat'
                           ? 'mapel-riwayat'
                           : currentView === 'absensi-mapel-rekap'
                           ? 'mapel-rekap'
                           : currentView === 'presensi-siswa' || currentView === 'kesiswaan-input'
                           ? 'input'
+                          : currentView === 'kesiswaan-laporan'
+                          ? 'laporan'
                           : currentView === 'kesiswaan-rekap'
                           ? 'rekap'
                           : currentView === 'kesiswaan-rawan'

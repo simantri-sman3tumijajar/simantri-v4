@@ -81,6 +81,7 @@ export interface RaporPendidikanEstimation {
   totalNumTests: number;
   avgStudentLitScore: number;
   avgStudentNumScore: number;
+  avgStudentCombinedScore: number;
   litPassingRatePercent: number; // % siswa mencapai kompetensi minimum (Mahir + Cakap, skor >= 70)
   numPassingRatePercent: number; // % siswa mencapai kompetensi minimum (Mahir + Cakap, skor >= 70)
   liveLitMahirPercent: number;
@@ -288,7 +289,7 @@ export function calculateNextYearRaporPendidikanEstimation(
       return;
     }
 
-    const score = typeof rec.score === 'number' && !isNaN(rec.score) ? Math.max(0, Math.min(100, Math.round(rec.score))) : 0;
+    const score = typeof rec.score === 'number' && !isNaN(rec.score) ? Math.max(0, Math.min(100, Math.round(rec.score * 10) / 10)) : 0;
     const isExcel = rec.source === 'google_form_excel' || rec.source === 'manual_entry';
     const isFinal = rec.status === 'final' || (!rec.status && rec.source !== 'live_test');
     if (!isExcel) {
@@ -344,7 +345,7 @@ export function calculateNextYearRaporPendidikanEstimation(
       }
 
       const rawScore = typeof sub.nilaiAkhir === 'number' ? sub.nilaiAkhir : (sub as any).nilai;
-      const score = typeof rawScore === 'number' && !isNaN(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
+      const score = typeof rawScore === 'number' && !isNaN(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10)) : 0;
       const rawTimestamp = sub.finalizedAt || sub.waktuKoreksi || (sub as any).submittedAt;
       const dateStr = normalizeDateStr(rawTimestamp || asm.hariTanggal);
       const ts = parseTimestampMs(dateStr, rawTimestamp);
@@ -427,6 +428,18 @@ export function calculateNextYearRaporPendidikanEstimation(
   const avgNumStudentScore = latestNumList.length > 0
     ? Math.round((latestNumList.reduce((acc, r) => acc + r.score, 0) / latestNumList.length) * 10) / 10
     : baseNumScore;
+
+  const combinedStudentScores: number[] = [];
+  uniqueEvaluatedStudents.forEach((studentKey) => {
+    const l = latestLitByStudent.get(studentKey)?.score ?? null;
+    const n = latestNumByStudent.get(studentKey)?.score ?? null;
+    if (l !== null && n !== null) combinedStudentScores.push(Math.round(((l + n) / 2) * 10) / 10);
+    else if (l !== null) combinedStudentScores.push(l);
+    else if (n !== null) combinedStudentScores.push(n);
+  });
+  const avgStudentCombinedScore = combinedStudentScores.length > 0
+    ? Math.round((combinedStudentScores.reduce((acc, s) => acc + s, 0) / combinedStudentScores.length) * 10) / 10
+    : Math.round(((avgLitStudentScore + avgNumStudentScore) / 2) * 10) / 10;
 
   const litPassingCount = latestLitList.filter((r) => r.score >= KEMENDIKDASMEN_COMPETENCE_MIN_SCORE).length;
   const litPassingRate = latestLitList.length > 0
@@ -690,6 +703,7 @@ export function calculateNextYearRaporPendidikanEstimation(
     totalNumTests: latestNumList.length,
     avgStudentLitScore: avgLitStudentScore,
     avgStudentNumScore: avgNumStudentScore,
+    avgStudentCombinedScore,
     litPassingRatePercent: litPassingRate,
     numPassingRatePercent: numPassingRate,
     liveLitMahirPercent: litDist.liveM,

@@ -416,6 +416,49 @@ export function allocateExactPercentages(counts: number[]): number[] {
   return floored;
 }
 
+/**
+ * Rounds a number/percentage accurately to `decimals` decimal places (default 1)
+ * clamped within [0, 100].
+ */
+export function roundAccuratePercent(value: number, decimals: number = 1): number {
+  if (!Number.isFinite(value)) return 0;
+  const factor = Math.pow(10, Math.max(0, decimals));
+  const clamped = Math.max(0, Math.min(100, value));
+  return Math.round(clamped * factor) / factor;
+}
+
+/**
+ * Hamilton largest-remainder percentage allocator with decimal precision (default 1 decimal).
+ * Guarantees that percentages across bands sum strictly to 100.0% when total > 0.
+ */
+export function allocateAccuratePercentages(counts: number[], decimals: number = 1): number[] {
+  const total = counts.reduce((sum, c) => sum + Math.max(0, c), 0);
+  if (total <= 0) return counts.map(() => 0);
+
+  const factor = Math.pow(10, Math.max(0, decimals));
+  const targetUnits = 100 * factor;
+  const exactUnits = counts.map((c) => (Math.max(0, c) / total) * targetUnits);
+  const flooredUnits = exactUnits.map((val) => Math.floor(val));
+  let remainder = targetUnits - flooredUnits.reduce((sum, val) => sum + val, 0);
+
+  const rankedIndices = exactUnits
+    .map((val, idx) => ({ idx, frac: val - flooredUnits[idx], count: counts[idx] }))
+    .sort((a, b) => {
+      if (Math.abs(b.frac - a.frac) > 1e-9) return b.frac - a.frac;
+      return b.count - a.count;
+    });
+
+  let ptr = 0;
+  while (remainder > 0 && rankedIndices.length > 0) {
+    const targetIdx = rankedIndices[ptr % rankedIndices.length].idx;
+    flooredUnits[targetIdx] += 1;
+    remainder -= 1;
+    ptr += 1;
+  }
+
+  return flooredUnits.map((u) => u / factor);
+}
+
 export interface ReconciledLitNumResult {
   matchedRecords: LitNumRecord[];
   unmatchedRecords: LitNumRecord[];

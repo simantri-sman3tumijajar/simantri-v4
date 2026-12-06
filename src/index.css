@@ -4,12 +4,20 @@
   .font-tnr {
     font-family: 'Times New Roman', Times, 'Tinos', serif;
   }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
 }
 
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
   width: 100%;
+  max-width: 100%;
 }
 
 body {
@@ -18,6 +26,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   margin: 0;
   padding: 0;
@@ -25,9 +34,31 @@ body {
 
 #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
+}
+
+/* Smooth momentum touch-scrolling and container bounds for data tables & tab strips */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+select,
+input,
+textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (pointer: coarse) {
+  button:not(:disabled),
+  select:not(:disabled) {
+    min-height: 36px;
+  }
 }
 
 /* ==============================================================================
