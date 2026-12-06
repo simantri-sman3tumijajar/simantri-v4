@@ -629,6 +629,7 @@ export function getPathnameFromModule(
     return '/rekap-nilai';
   }
   if (module === 'masukan-saran') {
+    if (currentView === 'feedback-center') return '/pusat-umpan-balik';
     if (currentView === 'feedback-riwayat') return '/umpan-balik/riwayat';
     return '/umpan-balik';
   }

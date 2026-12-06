@@ -23,8 +23,11 @@ import {
   ShieldCheck,
   CheckCheck,
   BookOpen,
+  Trash2,
+  RotateCcw,
+  X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { SubjectGradeRecapSheet, StudentGradeRecord } from '../types';
 import { TablePagination } from './TablePagination';
 import { calculateGradeRecapSheetMetrics } from '../utils/gradeRecapCalculator';
@@ -49,14 +52,97 @@ const isRecordERaporValid = (record: StudentGradeRecord, nar: number | null): bo
 };
 
 export const RekapNilaiDashboardView: React.FC = () => {
-  const { state, currentUser, setCurrentView } = useApp();
+  const {
+    state,
+    currentUser,
+    setCurrentView,
+    deleteGradeRecapSheet,
+    unlockGradeRecapSheetAdmin,
+    lockGradeRecapSheetFinal,
+    saveGradeRecapSheet,
+    showToast,
+  } = useApp();
   const school = state?.schoolInfo || {};
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'operator' || currentUser?.roles?.includes('admin');
+  const isAdmin = Boolean(
+    currentUser?.role === 'admin' ||
+      currentUser?.role === 'operator' ||
+      currentUser?.isAdmin ||
+      currentUser?.roles?.includes('admin') ||
+      currentUser?.roles?.includes('operator')
+  );
 
   // Filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClassFilter, setSelectedClassFilter] = useState('ALL');
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('ALL');
+  const [adminSheetConfirm, setAdminSheetConfirm] = useState<{
+    type: 'delete' | 'reset' | 'unlock';
+    sheet: SubjectGradeRecapSheet;
+  } | null>(null);
+  const [isProcessingAdminAction, setIsProcessingAdminAction] = useState(false);
+
+  const handleOpenTargetSheet = (
+    sheet: SubjectGradeRecapSheet,
+    targetView: 'rekap-nilai-leger' | 'rekap-nilai-erapor' | 'rekap-nilai-olahranking'
+  ) => {
+    try {
+      sessionStorage.setItem(
+        'simantri_rekap_target',
+        JSON.stringify({
+          tahunAjaran: sheet.tahunAjaran,
+          semester: sheet.semester,
+          kelas: sheet.kelas,
+          mataPelajaran: sheet.mataPelajaran,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setCurrentView(targetView);
+  };
+
+  const handleConfirmAdminSheetAction = async () => {
+    if (!adminSheetConfirm) return;
+    const { type, sheet } = adminSheetConfirm;
+    setIsProcessingAdminAction(true);
+    try {
+      if (type === 'delete') {
+        await deleteGradeRecapSheet(sheet.id);
+      } else if (type === 'unlock') {
+        await unlockGradeRecapSheetAdmin(sheet.id);
+      } else if (type === 'reset') {
+        const emptyTP = Object.fromEntries(
+          Array.from({ length: Math.max(6, sheet.activeTPCount || 6) }, (_, i) => [`TP-${i + 1}`, null])
+        );
+        const clearedSheet: SubjectGradeRecapSheet = {
+          ...sheet,
+          isFinalLocked: false,
+          statusLock: 'DRAFT',
+          studentRecords: (sheet.studentRecords || []).map((rec) => ({
+            ...rec,
+            tpScores: { ...emptyTP },
+            tpAchievements: { ...emptyTP },
+            ptsScore: null,
+            pasScore: null,
+            nilaiDeal: null,
+            manualCompetencyText: undefined,
+            syncSources: undefined,
+            manualFlags: undefined,
+          })),
+          updatedAt: new Date().toISOString(),
+        };
+        await saveGradeRecapSheet(clearedSheet);
+        showToast(
+          'Nilai Lembar Direset',
+          `Seluruh nilai siswa pada ${sheet.mataPelajaran} kelas ${sheet.kelas} telah dikosongkan dan dibuka kembali untuk diedit.`,
+          'info'
+        );
+      }
+      setAdminSheetConfirm(null);
+    } finally {
+      setIsProcessingAdminAction(false);
+    }
+  };
 
   // Available classes & subjects
   const availableClasses = useMemo(() => {
@@ -732,28 +818,79 @@ export const RekapNilaiDashboardView: React.FC = () => {
                     </div>
 
                     {/* Actions Buttons inside Card */}
-                    <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView('rekap-nilai-leger')}
-                        className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
-                      >
-                        Input TP
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView('rekap-nilai-erapor')}
-                        className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-blue-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
-                      >
-                        e-Rapor
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView('rekap-nilai-olahranking')}
-                        className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-indigo-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
-                      >
-                        Leger
-                      </button>
+                    <div className="pt-3 border-t border-slate-200 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-leger')}
+                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                        >
+                          {isAdmin ? 'Edit Nilai' : 'Input TP'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-erapor')}
+                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-blue-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                        >
+                          e-Rapor
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-olahranking')}
+                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-indigo-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                        >
+                          Leger
+                        </button>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-black text-indigo-700 uppercase tracking-tight">
+                            Kontrol Admin:
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {sheet.isFinalLocked ? (
+                              <button
+                                type="button"
+                                onClick={() => setAdminSheetConfirm({ type: 'unlock', sheet })}
+                                className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="Buka kunci FINAL agar nilai bisa diedit kembali"
+                              >
+                                <LockOpen className="w-3 h-3" />
+                                <span>Buka Kunci</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => lockGradeRecapSheetFinal(sheet.id, 'Dikunci Final oleh Administrator')}
+                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="Kunci final lembar nilai"
+                              >
+                                <Lock className="w-3 h-3" />
+                                <span>Finalisasi</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setAdminSheetConfirm({ type: 'reset', sheet })}
+                              className="px-2 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              title="Kosongkan semua nilai siswa pada lembar ini"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Reset</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAdminSheetConfirm({ type: 'delete', sheet })}
+                              className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              title="Hapus permanen lembar rekap nilai ini"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -820,6 +957,110 @@ export const RekapNilaiDashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Modal Konfirmasi Manajemen Nilai Admin */}
+      <AnimatePresence>
+        {adminSheetConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                      adminSheetConfirm.type === 'delete'
+                        ? 'bg-rose-100 text-rose-600'
+                        : adminSheetConfirm.type === 'reset'
+                        ? 'bg-orange-100 text-orange-600'
+                        : 'bg-amber-100 text-amber-600'
+                    }`}
+                  >
+                    {adminSheetConfirm.type === 'delete' ? (
+                      <Trash2 className="w-5 h-5" />
+                    ) : adminSheetConfirm.type === 'reset' ? (
+                      <RotateCcw className="w-5 h-5" />
+                    ) : (
+                      <LockOpen className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      {adminSheetConfirm.type === 'delete'
+                        ? 'Hapus Lembar Nilai Permanen?'
+                        : adminSheetConfirm.type === 'reset'
+                        ? 'Reset Seluruh Nilai Siswa?'
+                        : 'Buka Kunci Lembar Nilai FINAL?'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {adminSheetConfirm.sheet.mataPelajaran} · Kelas {adminSheetConfirm.sheet.kelas} ({adminSheetConfirm.sheet.semester} {adminSheetConfirm.sheet.tahunAjaran})
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdminSheetConfirm(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                {adminSheetConfirm.type === 'delete' && (
+                  <span>
+                    Seluruh data nilai TP, PTS, PAS, Nilai Deal, dan Capaian Kompetensi pada lembar ini akan dihapus dari sistem serta Leger Kelas.
+                  </span>
+                )}
+                {adminSheetConfirm.type === 'reset' && (
+                  <span>
+                    Seluruh nilai siswa pada lembar ini akan dikosongkan ke blanko awal dan status kunci dibuka menjadi <strong>DRAFT</strong> agar dapat diisi atau diedit kembali.
+                  </span>
+                )}
+                {adminSheetConfirm.type === 'unlock' && (
+                  <span>
+                    Status lembar nilai akan diubah dari <strong>FINAL</strong> kembali menjadi <strong>DRAFT</strong> sehingga Administrator maupun Guru Pengampu dapat mengedit nilainya kembali.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={isProcessingAdminAction}
+                  onClick={() => setAdminSheetConfirm(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingAdminAction}
+                  onClick={handleConfirmAdminSheetAction}
+                  className={`px-4 py-2 rounded-xl text-white text-xs font-black cursor-pointer shadow-md disabled:opacity-50 ${
+                    adminSheetConfirm.type === 'delete'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : adminSheetConfirm.type === 'reset'
+                      ? 'bg-orange-600 hover:bg-orange-700'
+                      : 'bg-amber-600 hover:bg-amber-700'
+                  }`}
+                >
+                  {isProcessingAdminAction
+                    ? 'Memproses...'
+                    : adminSheetConfirm.type === 'delete'
+                    ? 'Ya, Hapus Lembar'
+                    : adminSheetConfirm.type === 'reset'
+                    ? 'Ya, Reset Semua Nilai'
+                    : 'Ya, Buka Kunci'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

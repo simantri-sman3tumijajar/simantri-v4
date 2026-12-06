@@ -44,6 +44,7 @@ import {
   ClipboardList,
   FileText,
   BookOpen,
+  Eye,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
@@ -64,6 +65,16 @@ import {
   detectCurrentSchoolHourSlot,
 } from '../utils/integratedAttendanceService';
 import { SubjectJournalAttendanceTab } from './SubjectJournalAttendanceTab';
+import { PDFPreviewModal } from './PDFPreviewModal';
+import {
+  drawOfficialKop,
+  F4_PAPER_WIDTH_MM,
+  F4_PAPER_HEIGHT_MM,
+  MARGIN_LEFT_MM,
+  MARGIN_RIGHT_MM,
+} from '../utils/pdfExport';
+import { formatAcademicTitles } from '../utils/kktpHelper';
+import { formatIndonesianDate } from '../utils/dateUtils';
 
 // Helper to convert image URL to base64 for jsPDF
 async function getBase64Image(imageUrl: string): Promise<string | null> {
@@ -282,6 +293,20 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
   const [isClearingAll, setIsClearingAll] = useState(false);
+  const [isDailyReportPDFPreviewOpen, setIsDailyReportPDFPreviewOpen] = useState(false);
+  const [dailyReportPDFPreview, setDailyReportPDFPreview] = useState<{
+    title: string;
+    subtitle: string;
+    blobUrl: string | null;
+    fileName: string;
+    doc: jsPDF | null;
+  }>({
+    title: '',
+    subtitle: '',
+    blobUrl: null,
+    fileName: 'Laporan_Absensi_Harian.pdf',
+    doc: null,
+  });
 
   // Input Sheet States
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -981,88 +1006,391 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
     showToast('Ekspor Berhasil', `Laporan harian ${fileName} berhasil diunduh.`, 'success');
   };
 
-  // Export Laporan Absensi Harian ke PDF Resmi
+  // Build Official F4 PDF Document for Laporan Absensi Harian (Full Kop Surat + Signature)
+  const buildDailyReportOfficialPDF = async (): Promise<{ doc: jsPDF; blobUrl: string; fileName: string }> => {
+    const schoolInfo = state.schoolInfo || {};
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: [F4_PAPER_WIDTH_MM, F4_PAPER_HEIGHT_MM], // Standar F4 Resmi: 215.9 x 330.2 mm
+    });
+
+    const pageWidth = F4_PAPER_WIDTH_MM;
+    const pageHeight = F4_PAPER_HEIGHT_MM;
+    const marginLeft = MARGIN_LEFT_MM;
+    const marginRight = MARGIN_RIGHT_MM;
+    const centerX = pageWidth / 2;
+
+    const kopBottomY = await drawOfficialKop(doc, schoolInfo, 10, {
+      pageWidth,
+      marginLeft,
+      marginRight,
+      fontFamily: 'times',
+    });
+
+    const formattedTanggal = formatIndonesianDate(dailyReportDate);
+    const cakupanLabel =
+      dailyReportClassFilter === 'ALL'
+        ? accessibleDailyReportClasses.length === (state.classes || []).length
+          ? `Seluruh Kelas (${accessibleDailyReportClasses.length} Rombel)`
+          : `Kelas Akses (${accessibleDailyReportClasses.map((c) => c.nama).join(', ')})`
+        : `Kelas ${dailyReportClassFilter}`;
+
+    // Judul Resmi Dokumen
+    let curY = kopBottomY + 6;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    doc.text('LAPORAN ABSENSI HARIAN & KETIDAKHADIRAN PESERTA DIDIK', centerX, curY, { align: 'center' });
+
+    curY += 4.5;
+    doc.setFontSize(9.5);
+    doc.text(
+      `TAHUN PELAJARAN ${schoolInfo.tahunAjaranAktif || '2026/2027'} • SEMESTER ${(schoolInfo.semesterAktif || 'Ganjil').toUpperCase()}`,
+      centerX,
+      curY,
+      { align: 'center' }
+    );
+
+    // Blok Identitas & Metadata Laporan (2 Kolom Formal)
+    curY += 6;
+    doc.setFont('times', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    const rightMetaX = marginLeft + 96;
+
+    doc.text(`Hari / Tanggal Laporan : ${formattedTanggal} (${dailyReportDate})`, marginLeft, curY);
+    doc.text(`Cakupan Rombel   : ${cakupanLabel}`, rightMetaX, curY);
+    curY += 4.5;
+    doc.text(
+      `Status Kelas Terinput  : ${dailyDetailedReport.recordedClassesCount} dari ${dailyDetailedReport.totalClassesCount} Rombel`,
+      marginLeft,
+      curY
+    );
+    doc.text(
+      `Peran Pengakses  : ${capabilities.activeRoleBadges.join(', ') || 'Pendidik'}`,
+      rightMetaX,
+      curY
+    );
+
+    // Ringkasan Statistik Kehadiran (Tabel Rekap Ringkas)
+    curY += 4.5;
+    const totalSiswaAktif = dailyDetailedReport.totalSiswa;
+    const pctHadir =
+      totalSiswaAktif > 0
+        ? Math.round(((dailyDetailedReport.totalHadir + dailyDetailedReport.totalTerlambat) / totalSiswaAktif) * 100)
+        : 0;
+
+    autoTable(doc, {
+      startY: curY,
+      margin: { left: marginLeft, right: marginRight },
+      head: [
+        [
+          { content: 'Total Siswa', styles: { halign: 'center' } },
+          { content: 'Hadir (H)', styles: { halign: 'center' } },
+          { content: 'Tidak Hadir (S/I/A)', styles: { halign: 'center' } },
+          { content: 'Sakit (S)', styles: { halign: 'center' } },
+          { content: 'Izin (I)', styles: { halign: 'center' } },
+          { content: 'Alpha (A)', styles: { halign: 'center' } },
+          { content: 'Terlambat (T)', styles: { halign: 'center' } },
+          { content: '% Kehadiran', styles: { halign: 'center' } },
+        ],
+      ],
+      body: [
+        [
+          totalSiswaAktif,
+          dailyDetailedReport.totalHadir,
+          dailyDetailedReport.totalTidakHadir,
+          dailyDetailedReport.totalSakit,
+          dailyDetailedReport.totalIzin,
+          dailyDetailedReport.totalAlpha,
+          dailyDetailedReport.totalTerlambat,
+          `${pctHadir}%`,
+        ],
+      ],
+      theme: 'grid',
+      styles: {
+        font: 'times',
+        fontSize: 9,
+        cellPadding: 2,
+        halign: 'center',
+        fontStyle: 'bold',
+        textColor: [15, 23, 42],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.2,
+      },
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontSize: 8.5,
+      },
+    });
+
+    // Bagian A: Daftar Nama Siswa Tidak Hadir & Terlambat Beserta Alasannya
+    let nextY = ((doc as any).lastAutoTable?.finalY || curY + 14) + 6;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `A. DAFTAR NAMA SISWA TIDAK HADIR & TERLAMBAT HARIAN (${filteredDailyAbsentList.length} SISWA)`,
+      marginLeft,
+      nextY
+    );
+
+    autoTable(doc, {
+      startY: nextY + 2.5,
+      margin: { left: marginLeft, right: marginRight, bottom: 20 },
+      head: [['No', 'Nama Lengkap Siswa', 'NISN', 'Kelas', 'Status', 'Alasan / Keterangan', 'Penginput']],
+      body:
+        filteredDailyAbsentList.length > 0
+          ? filteredDailyAbsentList.map((item, idx) => [
+              idx + 1,
+              item.nama,
+              item.nisn || '-',
+              item.kelas,
+              `${item.statusLabel} (${item.status})`,
+              item.alasan || '-',
+              item.recordedBy || '-',
+            ])
+          : [['-', 'Nihil — Seluruh siswa pada cakupan filter ini tercatat hadir.', '-', '-', '-', '-', '-']],
+      theme: 'grid',
+      styles: {
+        font: 'times',
+        fontSize: 8.5,
+        cellPadding: 2,
+        textColor: [30, 41, 59],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.2,
+      },
+      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 9 },
+        1: { cellWidth: 42, fontStyle: 'bold' },
+        2: { halign: 'center', cellWidth: 22 },
+        3: { halign: 'center', cellWidth: 16 },
+        4: { halign: 'center', cellWidth: 24 },
+        5: { cellWidth: 42 },
+        6: { cellWidth: 27 },
+      },
+    });
+
+    // Bagian B: Rekapitulasi Kehadiran Per Rombel
+    nextY = ((doc as any).lastAutoTable?.finalY || nextY + 20) + 7;
+    if (nextY > pageHeight - 45) {
+      doc.addPage();
+      const subKopY = await drawOfficialKop(doc, schoolInfo, 10, {
+        pageWidth,
+        marginLeft,
+        marginRight,
+        fontFamily: 'times',
+      });
+      nextY = subKopY + 6;
+    }
+
+    doc.setFont('times', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `B. REKAPITULASI KEHADIRAN HARIAN PER ROMBEL (${filteredDailyClassReports.length} KELAS)`,
+      marginLeft,
+      nextY
+    );
+
+    autoTable(doc, {
+      startY: nextY + 2.5,
+      margin: { left: marginLeft, right: marginRight, bottom: 20 },
+      head: [['No', 'Kelas', 'Status Input', 'Siswa', 'H', 'S', 'I', 'A', 'T', 'Nama Siswa Tidak Hadir & Alasan']],
+      body:
+        filteredDailyClassReports.length > 0
+          ? filteredDailyClassReports.map((cr, idx) => [
+              idx + 1,
+              cr.kelasNama,
+              cr.hasRecorded ? 'Tersimpan' : 'Belum Input',
+              cr.totalSiswa,
+              cr.hadirCount,
+              cr.sakitCount,
+              cr.izinCount,
+              cr.alphaCount,
+              cr.terlambatCount,
+              !cr.hasRecorded
+                ? 'Menunggu input absensi harian'
+                : cr.absentStudents.length === 0
+                ? 'Nihil (Semua hadir)'
+                : cr.absentStudents.map((s) => `${s.nama} [${s.status}]: ${s.alasan}`).join('; '),
+            ])
+          : [['-', '-', '-', '-', '-', '-', '-', '-', '-', 'Belum ada data rombel']],
+      theme: 'grid',
+      styles: {
+        font: 'times',
+        fontSize: 8,
+        cellPadding: 1.8,
+        textColor: [30, 41, 59],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.2,
+      },
+      headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
+        2: { halign: 'center', cellWidth: 20 },
+        3: { halign: 'center', cellWidth: 12 },
+        4: { halign: 'center', cellWidth: 9 },
+        5: { halign: 'center', cellWidth: 9 },
+        6: { halign: 'center', cellWidth: 9 },
+        7: { halign: 'center', cellWidth: 9 },
+        8: { halign: 'center', cellWidth: 9 },
+        9: { cellWidth: 81 },
+      },
+    });
+
+    // Bagian C: Pantauan Jurnal & Ketidakhadiran Mapel (jika tersedia pada tanggal ini)
+    if (crossClassSubjectReports.length > 0) {
+      nextY = ((doc as any).lastAutoTable?.finalY || nextY + 20) + 7;
+      if (nextY > pageHeight - 45) {
+        doc.addPage();
+        const subKopY = await drawOfficialKop(doc, schoolInfo, 10, {
+          pageWidth,
+          marginLeft,
+          marginRight,
+          fontFamily: 'times',
+        });
+        nextY = subKopY + 6;
+      }
+      doc.setFont('times', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(15, 23, 42);
+      doc.text(
+        `C. PANTAUAN JURNAL MENGAJAR & KEHADIRAN MATA PELAJARAN (${crossClassSubjectReports.length} SESI)`,
+        marginLeft,
+        nextY
+      );
+      autoTable(doc, {
+        startY: nextY + 2.5,
+        margin: { left: marginLeft, right: marginRight, bottom: 20 },
+        head: [['Jam', 'Kelas', 'Mata Pelajaran & Guru', 'Materi Pokok', 'Hadir/Absen', 'Siswa Absen & Alasan']],
+        body: crossClassSubjectReports.map((sess) => [
+          sess.jamKe,
+          sess.kelasName,
+          `${sess.mapelName}\n(${formatAcademicTitles(sess.guruName)})`,
+          sess.materiPokok,
+          `${sess.hadirCount} / ${sess.tidakHadirCount}`,
+          sess.absentStudents.length > 0
+            ? sess.absentStudents.map((a) => `${a.nama} [${a.statusLabel}]: ${a.resolvedReason}`).join('; ')
+            : 'Nihil (Semua Hadir)',
+        ]),
+        theme: 'grid',
+        styles: {
+          font: 'times',
+          fontSize: 8,
+          cellPadding: 1.8,
+          textColor: [30, 41, 59],
+          lineColor: [148, 163, 184],
+          lineWidth: 0.2,
+        },
+        headStyles: { fillColor: [49, 46, 129], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+      });
+    }
+
+    // Blok Tanda Tangan Resmi (Kepala Sekolah + Petugas / Wali Kelas / BK)
+    let signY = ((doc as any).lastAutoTable?.finalY || 140) + 10;
+    if (signY + 38 > pageHeight - 15) {
+      doc.addPage();
+      const subKopY = await drawOfficialKop(doc, schoolInfo, 10, {
+        pageWidth,
+        marginLeft,
+        marginRight,
+        fontFamily: 'times',
+      });
+      signY = subKopY + 12;
+    }
+
+    doc.setFont('times', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+
+    const leftSignX = marginLeft + 8;
+    const rightSignX = pageWidth - marginRight - 72;
+
+    doc.text('Mengetahui,', leftSignX, signY);
+    doc.text(`Kepala ${schoolInfo.namaSekolah || 'SMAN 3 Tumijajar'}`, leftSignX, signY + 4.5);
+    doc.setFont('times', 'bold');
+    doc.text(
+      formatAcademicTitles(schoolInfo.kepalaSekolah || 'Erlita Yuani Putri, M.Pd.'),
+      leftSignX,
+      signY + 24
+    );
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8.5);
+    doc.text(`NIP. ${schoolInfo.nipKepalaSekolah || '19850202 200804 2 003'}`, leftSignX, signY + 28.5);
+
+    doc.setFontSize(9.5);
+    doc.text(`Tumijajar, ${formattedTanggal}`, rightSignX, signY);
+    const signerRoleLabel = capabilities.isGuruBK && !capabilities.canViewAllClassesDaily
+      ? 'Guru Bimbingan & Konseling (BK)'
+      : capabilities.isWaliKelas && !capabilities.canViewAllClassesDaily
+      ? `Wali Kelas ${capabilities.waliKelasResolved?.nama || ''}`
+      : 'Koordinator Kesiswaan / Guru Piket';
+    doc.text(signerRoleLabel, rightSignX, signY + 4.5);
+    doc.setFont('times', 'bold');
+    doc.text(formatAcademicTitles(currentUser?.nama || 'Petugas Piket / Kesiswaan'), rightSignX, signY + 24);
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8.5);
+    doc.text(`NIP. ${currentUser?.nip || '-'}`, rightSignX, signY + 28.5);
+
+    // Nomor Halaman Resmi di Bawah
+    const totalPages = (doc as any).getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFont('times', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `SiMantri • Laporan Absensi Harian Resmi ${schoolInfo.namaSekolah || 'SMAN 3 Tumijajar'} (Halaman ${p} dari ${totalPages})`,
+        pageWidth - marginRight,
+        pageHeight - 8,
+        { align: 'right' }
+      );
+    }
+
+    const safeClass = (dailyReportClassFilter || 'ALL').replace(/[\s/\\]+/g, '_');
+    const fileName = `Laporan_Absensi_Harian_${dailyReportDate}_${safeClass}.pdf`;
+    const blob = doc.output('blob');
+    const blobUrl = URL.createObjectURL(blob);
+    return { doc, blobUrl, fileName };
+  };
+
+  // Buka Pratinjau PDF Resmi Laporan Absensi Harian (dengan Kop Surat & susunan resmi)
+  const handleOpenDailyReportPDFPreview = async () => {
+    setIsGeneratingPDF(true);
+    try {
+      if (dailyReportPDFPreview.blobUrl) {
+        URL.revokeObjectURL(dailyReportPDFPreview.blobUrl);
+      }
+      const { doc, blobUrl, fileName } = await buildDailyReportOfficialPDF();
+      setDailyReportPDFPreview({
+        title: `Pratinjau PDF Laporan Absensi Harian (${formatIndonesianDate(dailyReportDate)})`,
+        subtitle: `Kelas: ${dailyReportClassFilter === 'ALL' ? `${accessibleDailyReportClasses.length} Rombel` : dailyReportClassFilter} · Hadir ${dailyDetailedReport.totalHadir} · Tidak Hadir ${dailyDetailedReport.totalTidakHadir}`,
+        blobUrl,
+        fileName,
+        doc,
+      });
+      setIsDailyReportPDFPreviewOpen(true);
+    } catch (err) {
+      console.error('Daily Report PDF Preview error:', err);
+      showToast('Gagal Membuat Pratinjau PDF', 'Terjadi kesalahan saat menyusun pratinjau PDF laporan harian.', 'error');
+    } finally {
+      setIsGeneratingPDF(false);
+    }
+  };
+
+  // Unduh Langsung PDF Resmi Laporan Absensi Harian
   const handleExportDailyReportPDF = async () => {
     setIsGeneratingPDF(true);
     try {
-      const schoolInfo = state.schoolInfo;
-      const schoolName = schoolInfo?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR';
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const margin = 14;
-      const centerX = pageWidth / 2;
-
-      doc.setFont('times', 'bold');
-      doc.setFontSize(11);
-      doc.text((schoolInfo?.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG').toUpperCase(), centerX, 12, { align: 'center' });
-      doc.setFontSize(13);
-      doc.text(schoolName.toUpperCase(), centerX, 18, { align: 'center' });
-      doc.setLineWidth(0.5);
-      doc.line(margin, 21, pageWidth - margin, 21);
-
-      doc.setFontSize(11);
-      doc.text('LAPORAN ABSENSI HARIAN & PANTAUAN KETIDAKHADIRAN SISWA', centerX, 28, { align: 'center' });
-      doc.setFont('times', 'normal');
-      doc.setFontSize(9);
-      doc.text(
-        `Tanggal: ${dailyReportDate} | Cakupan Kelas: ${
-          dailyReportClassFilter === 'ALL'
-            ? `${accessibleDailyReportClasses.length} Rombel`
-            : dailyReportClassFilter
-        } | Hadir: ${dailyDetailedReport.totalHadir} | S: ${dailyDetailedReport.totalSakit} · I: ${dailyDetailedReport.totalIzin} · A: ${dailyDetailedReport.totalAlpha}`,
-        centerX,
-        33,
-        { align: 'center' }
-      );
-
-      autoTable(doc, {
-        startY: 38,
-        margin: { left: margin, right: margin },
-        head: [['No', 'Nama Siswa', 'Kelas', 'Status', 'Alasan / Keterangan', 'Penginput']],
-        body:
-          filteredDailyAbsentList.length > 0
-            ? filteredDailyAbsentList.map((item, idx) => [
-                idx + 1,
-                item.nama,
-                item.kelas,
-                `${item.statusLabel} (${item.status})`,
-                item.alasan,
-                item.recordedBy,
-              ])
-            : [['-', 'Nihil — Seluruh siswa pada filter ini tercatat hadir penuh', '-', '-', '-', '-']],
-        theme: 'grid',
-        styles: { font: 'times', fontSize: 8.5, cellPadding: 2 },
-        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255] },
-      });
-
-      if (crossClassSubjectReports.length > 0) {
-        const afterDailyY = (doc as any).lastAutoTable.finalY + 8;
-        doc.setFont('times', 'bold');
-        doc.setFontSize(10);
-        doc.text('LAPORAN JURNAL & KEHADIRAN MATA PELAJARAN HARI INI', margin, afterDailyY);
-        autoTable(doc, {
-          startY: afterDailyY + 3,
-          margin: { left: margin, right: margin },
-          head: [['Jam', 'Kelas', 'Mapel & Guru', 'Materi Pokok', 'Hadir/Absen', 'Siswa Absen & Alasan']],
-          body: crossClassSubjectReports.map((sess) => [
-            sess.jamKe,
-            sess.kelasName,
-            `${sess.mapelName}\n(${sess.guruName})`,
-            sess.materiPokok,
-            `${sess.hadirCount} / ${sess.tidakHadirCount}`,
-            sess.absentStudents.length > 0
-              ? sess.absentStudents.map((a) => `${a.nama} (${a.resolvedReason})`).join('; ')
-              : 'Nihil',
-          ]),
-          theme: 'grid',
-          styles: { font: 'times', fontSize: 8, cellPadding: 1.8 },
-          headStyles: { fillColor: [49, 46, 129], textColor: [255, 255, 255] },
-        });
-      }
-
-      const fileName = `Laporan_Absensi_Harian_${dailyReportDate}_${dailyReportClassFilter}.pdf`;
+      const { doc, blobUrl, fileName } = await buildDailyReportOfficialPDF();
       doc.save(fileName);
-      showToast('PDF Berhasil Diunduh', `Dokumen ${fileName} berhasil dibuat.`, 'success');
+      URL.revokeObjectURL(blobUrl);
+      showToast('PDF Berhasil Diunduh', `Dokumen resmi ${fileName} berhasil diunduh.`, 'success');
     } catch {
       showToast('Gagal Ekspor PDF', 'Terjadi kesalahan saat menyusun PDF laporan harian.', 'error');
     } finally {
@@ -2371,27 +2699,28 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                 <button
                   type="button"
                   onClick={handleExportDailyReportExcel}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
                 >
                   <FileSpreadsheet className="w-4 h-4 shrink-0" />
                   <span>Ekspor Excel (.xlsx)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handleExportDailyReportPDF}
+                  onClick={handleOpenDailyReportPDFPreview}
                   disabled={isGeneratingPDF}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial"
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
                 >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>{isGeneratingPDF ? 'Menyusun...' : 'Unduh PDF (.pdf)'}</span>
+                  <Eye className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span>{isGeneratingPDF ? 'Menyusun Preview...' : 'Pratinjau & Cetak PDF'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handlePrintPDF}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial"
+                  onClick={handleExportDailyReportPDF}
+                  disabled={isGeneratingPDF}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
                 >
-                  <Printer className="w-4 h-4 shrink-0" />
-                  <span>Cetak</span>
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Unduh PDF Resmi</span>
                 </button>
               </div>
             </div>
@@ -3329,6 +3658,21 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
           </div>
         )}
       </AnimatePresence>
+
+      <PDFPreviewModal
+        isOpen={isDailyReportPDFPreviewOpen}
+        onClose={() => {
+          setIsDailyReportPDFPreviewOpen(false);
+          if (dailyReportPDFPreview.blobUrl) {
+            URL.revokeObjectURL(dailyReportPDFPreview.blobUrl);
+          }
+        }}
+        title={dailyReportPDFPreview.title}
+        subtitle={dailyReportPDFPreview.subtitle}
+        blobUrl={dailyReportPDFPreview.blobUrl}
+        fileName={dailyReportPDFPreview.fileName}
+        doc={dailyReportPDFPreview.doc}
+      />
     </div>
   );
 };

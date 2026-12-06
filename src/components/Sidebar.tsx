@@ -1128,7 +1128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'masukan-saran':
         return {
           title: 'Portal Masukan & Saran',
-          subtitle: 'Aspirasi Pendidik ke Administrator',
+          subtitle: isAdmin ? 'Pusat Aspirasi & Tindak Lanjut Admin' : 'Aspirasi Pendidik ke Administrator',
           badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
           categories: [
             {
@@ -1136,6 +1136,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title: 'Portal Masukan & Saran',
               icon: MessageSquarePlus,
               items: [
+                ...(isAdmin
+                  ? [
+                      {
+                        id: 'feedback-center',
+                        label: 'Kelola Masuk Aspirasi (Admin)',
+                        desc: 'Tinjau, tanggapi, & kelola semua saran pendidik',
+                        icon: ShieldCheck,
+                        badge: 'Admin',
+                      },
+                    ]
+                  : []),
                 {
                   id: 'feedback',
                   label: 'Formulir Masukan & Saran',
@@ -1184,35 +1195,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         };
       }
     })();
-
-    if (!isAdmin && selectedModule !== 'masukan-saran') {
-      return {
-        ...baseConfig,
-        categories: [
-          ...baseConfig.categories,
-          {
-            key: 'cat-feedback',
-            title: 'Layanan Aspirasi Pendidik',
-            icon: MessageSquarePlus,
-            items: [
-              {
-                id: 'feedback',
-                moduleOverride: 'masukan-saran' as AppModuleType,
-                label: 'Portal Masukan & Saran',
-                desc: 'Kirim saran & kendala langsung ke Administrator',
-                icon: MessageSquarePlus,
-                badge:
-                  myFeedbackStats.responded > 0
-                    ? `${myFeedbackStats.responded} Respon`
-                    : myFeedbackStats.total > 0
-                    ? `${myFeedbackStats.total}`
-                    : 'Kirim',
-              },
-            ],
-          },
-        ],
-      };
-    }
 
     return baseConfig;
   };

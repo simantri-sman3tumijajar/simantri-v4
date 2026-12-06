@@ -56,6 +56,7 @@ import {
   ScanEye,
   Zap,
   Radio,
+  BarChart3,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { FormattedQuestionText, renderInlineFormattedText } from './FormattedQuestionText';
@@ -82,9 +83,14 @@ import { getKKTPKategori, formatAcademicTitles } from '../utils/kktpHelper';
 import { exportSupervisionReportPDF } from '../utils/pdfExport';
 import { calculateNextYearRaporPendidikanEstimation } from '../utils/raportPendidikanEstimator';
 import { buildSmartRaporRecommendations } from '../utils/raporRecommendationEngine';
-import { cleanCanonicalClass } from '../utils/classHelper';
+import { cleanCanonicalClass, isClassMatch } from '../utils/classHelper';
 import { resolveCanonicalClassName } from '../utils/masterDataMatcher';
 import { isTeacherTrulyOnline } from '../utils/teacherActivityHelper';
+import { calculateGradeRecapSheetMetrics } from '../utils/gradeRecapCalculator';
+import {
+  buildSubjectJournalDetailedReports,
+  SubjectSessionDetailedReport,
+} from '../utils/integratedAttendanceService';
 
 export type SupervisiTabType =
   | 'ringkasan-eksekutif'
@@ -213,6 +219,9 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
   const [pembinaanGuru, setPembinaanGuru] = useState('');
   const [isSavingCatatan, setIsSavingCatatan] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [deleteCatatanConfirmId, setDeleteCatatanConfirmId] = useState<string | null>(null);
+  const [expandedSubjectJournalIds, setExpandedSubjectJournalIds] = useState<Record<string, boolean>>({});
+  const [nilaiSubTab, setNilaiSubTab] = useState<'raport-leger' | 'asesmen-cbt'>('raport-leger');
 
   // Tab 7 (Rapor Pendidikan & Estimasi Periode Selanjutnya) States
   const [selectedRaporDocId, setSelectedRaporDocId] = useState<string>('LATEST');
@@ -238,6 +247,14 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
   const bkHabitLogs = state?.bkHabitLogs || [];
   const examAssignments: TeacherExamAssignment[] = state?.examManagement?.teacherAssignments || [];
   const calendarEvents = state?.calendarEvents || [];
+  const gradeRecapSheets = state?.gradeRecapSheets || [];
+  const historicalLegers = state?.historicalLegers || [];
+  const jurnalMengajar = state?.jurnalMengajar || [];
+  const absensiMapelDetails = state?.absensiMapelDetails || [];
+  const jadwalMengajar = state?.jadwalMengajar || [];
+  const feedbacks = state?.feedbacks || [];
+  const announcements = state?.announcements || [];
+  const archives = state?.archives || [];
 
   // Aggregated BK Emotion Distribution
   const emotionDistribution = useMemo(() => {
@@ -442,6 +459,281 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
   const passedSubmissions = totalTuntas;
   const passRate = totalSubmissions > 0 ? Math.round((totalTuntas / totalSubmissions) * 100) : 100;
   const averageSchoolScore = totalSubmissions > 0 ? Math.round(totalScoreAll / totalSubmissions) : 78;
+
+  // Subject Teaching Journals & Subject Attendance Detailed Reports for selectedMonitorDate
+  const subjectJournalsToday: SubjectSessionDetailedReport[] = useMemo(() => {
+    return buildSubjectJournalDetailedReports({
+      journals: jurnalMengajar,
+      details: absensiMapelDetails,
+      dailyAttendances: state?.dailyAttendances || [],
+      students,
+      classes,
+      tanggal: selectedMonitorDate,
+      includeAllTeachers: true,
+    });
+  }, [jurnalMengajar, absensiMapelDetails, state?.dailyAttendances, students, classes, selectedMonitorDate]);
+
+  // Comprehensive End-to-End School Progress Aggregation across ALL Modules
+  const systemProgress = useMemo(() => {
+    const dailyList = state?.dailyAttendances || [];
+    const uniqueDailyDates = new Set(dailyList.map((d) => d.tanggal).filter(Boolean)).size;
+    const dailyCoveragePct =
+      presenceMonitoringData.totalKelasCount > 0
+        ? Math.round((presenceMonitoringData.kelasTercatatCount / presenceMonitoringData.totalKelasCount) * 100)
+        : 0;
+
+    // 2. Jurnal Mengajar & Absensi Mapel
+    const activeTeachersLoggedJournal = new Set(jurnalMengajar.map((j) => j.guruId || j.guruName).filter(Boolean)).size;
+    const journalTodayHadir = subjectJournalsToday.reduce((acc, s) => acc + s.hadirCount, 0);
+    const journalTodayTidakHadir = subjectJournalsToday.reduce((acc, s) => acc + s.tidakHadirCount, 0);
+    const journalTodayTotal = journalTodayHadir + journalTodayTidakHadir;
+    const journalTodayPct = journalTodayTotal > 0 ? Math.round((journalTodayHadir / journalTodayTotal) * 100) : 0;
+
+    // 3. Tugas Harian Formatif (localStorage)
+    let tugasList: Array<{ totalSubmissions?: number; totalSiswa?: number; avgScore?: number }> = [];
+    try {
+      const savedTugas = localStorage.getItem('smantri_tugas_harian_list');
+      if (savedTugas) {
+        const parsed = JSON.parse(savedTugas);
+        if (Array.isArray(parsed)) tugasList = parsed;
+      }
+    } catch {
+      tugasList = [];
+    }
+    const tugasSubSum = tugasList.reduce((acc, item) => acc + (Number(item.totalSubmissions) || 0), 0);
+    const tugasExpectedSum = tugasList.reduce((acc, item) => acc + (Number(item.totalSiswa) || 0), 0);
+    const tugasCompletionPct = tugasExpectedSum > 0 ? Math.min(100, Math.round((tugasSubSum / tugasExpectedSum) * 100)) : 0;
+    const tugasWithScore = tugasList.filter((t) => typeof t.avgScore === 'number');
+    const tugasAvgScore =
+      tugasWithScore.length > 0
+        ? Math.round(tugasWithScore.reduce((acc, t) => acc + (Number(t.avgScore) || 0), 0) / tugasWithScore.length)
+        : 0;
+
+    // 4. Penilaian Sumatif, CBT & Berita Acara
+    const cbtReadyPct =
+      examAssignmentMetrics.total > 0
+        ? Math.round((examAssignmentMetrics.siap / examAssignmentMetrics.total) * 100)
+        : assessments.length > 0
+        ? 100
+        : 0;
+
+    // 5. Rekap Nilai Rapor & Leger Kelas (Akun Guru)
+    const sheetSummaries = gradeRecapSheets.map((sh) => {
+      const calc = calculateGradeRecapSheetMetrics(sh);
+      const classStudents = students.filter((st) => isClassMatch(st.kelas, sh.kelas));
+      const targetCount = Math.max(classStudents.length, sh.studentRecords?.length || 0);
+      let filledCount = 0;
+      let tuntasSheetCount = 0;
+      let scoreSum = 0;
+      let scoredCount = 0;
+
+      calc.byStudentId.forEach((row) => {
+        if (row.hasAnyInput) filledCount++;
+        if (typeof row.nilaiFinal === 'number') {
+          scoredCount++;
+          scoreSum += row.nilaiFinal;
+          if (row.nilaiFinal >= (sh.kktp || 78)) {
+            tuntasSheetCount++;
+          }
+        }
+      });
+
+      const fillPct = targetCount > 0 ? Math.min(100, Math.round((filledCount / targetCount) * 100)) : 0;
+      const avgFinal = scoredCount > 0 ? Math.round((scoreSum / scoredCount) * 10) / 10 : 0;
+      const tuntasPct = scoredCount > 0 ? Math.round((tuntasSheetCount / scoredCount) * 100) : 0;
+      const isFinal = Boolean(sh.isFinalLocked || sh.statusLock === 'FINAL');
+
+      return {
+        sheet: sh,
+        targetCount,
+        filledCount,
+        scoredCount,
+        fillPct,
+        avgFinal,
+        tuntasSheetCount,
+        tuntasPct,
+        isFinal,
+      };
+    });
+
+    const totalRecapSheets = sheetSummaries.length;
+    const finalRecapSheets = sheetSummaries.filter((x) => x.isFinal).length;
+    const draftRecapSheets = totalRecapSheets - finalRecapSheets;
+    const totalExpectedRecapSlots = sheetSummaries.reduce((acc, x) => acc + x.targetCount, 0);
+    const totalFilledRecapSlots = sheetSummaries.reduce((acc, x) => acc + x.filledCount, 0);
+    const recapFillPct =
+      totalExpectedRecapSlots > 0 ? Math.min(100, Math.round((totalFilledRecapSlots / totalExpectedRecapSlots) * 100)) : 0;
+    const totalScoredRecapRows = sheetSummaries.reduce((acc, x) => acc + x.scoredCount, 0);
+    const totalTuntasRecapRows = sheetSummaries.reduce((acc, x) => acc + x.tuntasSheetCount, 0);
+    const recapTuntasPct =
+      totalScoredRecapRows > 0 ? Math.round((totalTuntasRecapRows / totalScoredRecapRows) * 100) : 0;
+    const sheetsWithScore = sheetSummaries.filter((x) => x.scoredCount > 0);
+    const recapAvgFinal =
+      sheetsWithScore.length > 0
+        ? Math.round((sheetsWithScore.reduce((acc, x) => acc + x.avgFinal, 0) / sheetsWithScore.length) * 10) / 10
+        : 0;
+
+    // 6. BK Hebat
+    const bkResolvedReferrals = bkReferrals.filter((r) => r.status === 'selesai').length;
+    const bkCompletionPct =
+      bkReferrals.length > 0
+        ? Math.round((bkResolvedReferrals / bkReferrals.length) * 100)
+        : bkProfiles.length > 0
+        ? 100
+        : 0;
+
+    // 7. LitNum & Rapor Pendidikan
+    const litnumAvgPct =
+      litnumRecords.length > 0
+        ? Math.round(
+            litnumRecords.reduce((acc, r) => acc + (Number(r.score) || 0), 0) /
+              litnumRecords.length
+          )
+        : Math.round((estimation2026.literasiProjectedScore + estimation2026.numerasiProjectedScore) / 2);
+
+    // 8. Operasional, Kalender & Aspirasi Guru
+    const completedCalendarCount = calendarEvents.filter((ev) => ev.isCompleted).length;
+    const resolvedFeedbackCount = feedbacks.filter((fb) => fb.status === 'Ditindaklanjuti').length;
+    const feedbackFollowupPct =
+      feedbacks.length > 0 ? Math.round((resolvedFeedbackCount / feedbacks.length) * 100) : 100;
+    const activeAnnouncementsCount = announcements.filter((a) => a.isActive).length;
+
+    return {
+      daily: {
+        coveragePct: dailyCoveragePct,
+        recordedToday: presenceMonitoringData.kelasTercatatCount,
+        totalClasses: presenceMonitoringData.totalKelasCount,
+        uniqueDates: uniqueDailyDates,
+        totalDocs: dailyList.length,
+        persenHadirToday: presenceMonitoringData.persenKehadiran,
+      },
+      journal: {
+        todaySessions: subjectJournalsToday.length,
+        totalSessions: jurnalMengajar.length,
+        activeTeachers: activeTeachersLoggedJournal,
+        jadwalTotal: jadwalMengajar.length,
+        todayPresencePct: journalTodayPct,
+      },
+      tugas: {
+        totalPaket: tugasList.length,
+        completionPct: tugasCompletionPct,
+        totalSubmissions: tugasSubSum,
+        expectedSubmissions: tugasExpectedSum,
+        avgScore: tugasAvgScore,
+      },
+      exam: {
+        totalAssessments: assessments.length,
+        totalSubmissions,
+        passRate,
+        cbtReady: examAssignmentMetrics.siap,
+        cbtTotal: examAssignmentMetrics.total,
+        cbtReadyPct,
+        verifiedBA,
+        totalBA: totalBeritaAcara,
+      },
+      gradeRecap: {
+        sheetSummaries,
+        totalSheets: totalRecapSheets,
+        finalSheets: finalRecapSheets,
+        draftSheets: draftRecapSheets,
+        fillPct: recapFillPct,
+        filledSlots: totalFilledRecapSlots,
+        expectedSlots: totalExpectedRecapSlots,
+        tuntasPct: recapTuntasPct,
+        avgFinal: recapAvgFinal,
+        historicalLegerCount: historicalLegers.length,
+      },
+      bk: {
+        profiles: bkProfiles.length,
+        emotions: bkEmotionLogs.length,
+        counselings: bkCounselingLogs.length,
+        referrals: bkReferrals.length,
+        resolvedReferrals: bkResolvedReferrals,
+        habits: bkHabitLogs.length,
+        completionPct: bkCompletionPct,
+      },
+      litnum: {
+        recordsCount: litnumRecords.length,
+        avgPct: litnumAvgPct,
+        raporDocsCount: raportDocs.length,
+        projectedLit: estimation2026.literasiProjectedScore,
+        projectedNum: estimation2026.numerasiProjectedScore,
+      },
+      ops: {
+        calendarTotal: calendarEvents.length,
+        calendarCompleted: completedCalendarCount,
+        activeAnnouncements: activeAnnouncementsCount,
+        feedbackTotal: feedbacks.length,
+        feedbackResolved: resolvedFeedbackCount,
+        feedbackFollowupPct,
+        archivesCount: archives.length,
+      },
+    };
+  }, [
+    state?.dailyAttendances,
+    presenceMonitoringData,
+    jurnalMengajar,
+    subjectJournalsToday,
+    jadwalMengajar,
+    examAssignmentMetrics,
+    assessments,
+    totalSubmissions,
+    passRate,
+    verifiedBA,
+    totalBeritaAcara,
+    gradeRecapSheets,
+    students,
+    historicalLegers,
+    bkProfiles,
+    bkEmotionLogs,
+    bkCounselingLogs,
+    bkReferrals,
+    bkHabitLogs,
+    litnumRecords,
+    raportDocs,
+    estimation2026,
+    calendarEvents,
+    announcements,
+    feedbacks,
+    archives,
+  ]);
+
+  // Unified Per-Class Consolidated Progress Matrix (Attendance + Journal + Grade Sheets + Leger)
+  const classProgressMatrix = useMemo(() => {
+    const sortedClasses = [...classes].sort((a, b) => a.nama.localeCompare(b.nama, 'id', { numeric: true }));
+    return sortedClasses.map((cls) => {
+      const classStudents = students.filter((st) => isClassMatch(st.kelas, cls.nama));
+      const dailyRow = presenceMonitoringData.classBreakdown.find((b) => b.cls.id === cls.id);
+      const journalsTodayClass = subjectJournalsToday.filter((j) => isClassMatch(j.kelasName, cls.nama)).length;
+      const journalsTotalClass = jurnalMengajar.filter((j) => isClassMatch(j.kelasName, cls.nama)).length;
+      const classSheets = systemProgress.gradeRecap.sheetSummaries.filter((s) =>
+        isClassMatch(s.sheet.kelas, cls.nama)
+      );
+      const finalCount = classSheets.filter((s) => s.isFinal).length;
+      const scoredSheets = classSheets.filter((s) => s.scoredCount > 0);
+      const avgNilai =
+        scoredSheets.length > 0
+          ? Math.round((scoredSheets.reduce((acc, s) => acc + s.avgFinal, 0) / scoredSheets.length) * 10) / 10
+          : null;
+      const avgTuntas =
+        scoredSheets.length > 0
+          ? Math.round(scoredSheets.reduce((acc, s) => acc + s.tuntasPct, 0) / scoredSheets.length)
+          : null;
+
+      return {
+        cls,
+        studentCount: classStudents.length,
+        dailyRecorded: dailyRow?.hasRecorded || false,
+        dailyPct: dailyRow?.pct ?? 0,
+        journalsToday: journalsTodayClass,
+        journalsTotal: journalsTotalClass,
+        sheetCount: classSheets.length,
+        finalCount,
+        avgNilai,
+        avgTuntas,
+      };
+    });
+  }, [classes, students, presenceMonitoringData, subjectJournalsToday, jurnalMengajar, systemProgress.gradeRecap.sheetSummaries]);
 
   // Teacher Matrix Data Preparation
   const teacherMatrix = useMemo(() => {
@@ -955,6 +1247,320 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </div>
                 <span className="text-base font-black text-white block">{estimation2026.literasiProjectedScore} · {estimation2026.numerasiProjectedScore}</span>
                 <span className="text-[10px] text-amber-300 font-semibold block">{estimation2026.spmStatusLiterasi}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 1B. PAPAN MONITORING PROGRES SELURUH AKTIVITAS & DATA SISTEM (REAL-TIME END-TO-END) */}
+          <div className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-indigo-600 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 uppercase tracking-tight">
+                    Monitoring Progres Seluruh Aktivitas &amp; Data Sistem (Real-Time)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Pemantauan menyeluruh Kepala Sekolah mulai dari presensi harian, jurnal mengajar mapel, tugas formatif, ujian CBT, rekap nilai rapor &amp; leger, BK Hebat, LitNum, hingga operasional sekolah.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold tabular-nums">
+                  {classes.length} Rombel · {students.length} Siswa
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {/* Domain 1: Presensi Harian */}
+              <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-rose-800">1. Absensi Harian</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.daily.coveragePct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-rose-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-rose-600 rounded-full transition-all" style={{ width: `${systemProgress.daily.coveragePct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Hari ini: <strong className="text-slate-900">{systemProgress.daily.recordedToday}/{systemProgress.daily.totalClasses} Rombel</strong> ({systemProgress.daily.persenHadirToday}% hadir)</p>
+                    <p className="text-[11px] text-slate-500">Total arsip harian: <strong>{systemProgress.daily.totalDocs}</strong> dok ({systemProgress.daily.uniqueDates} hari aktif)</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('presensi-monitoring')}
+                  className="text-[11px] font-extrabold text-rose-700 hover:text-rose-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Pantau Presensi</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 2: Jurnal Mapel & Absensi Jam Pelajaran */}
+              <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-sky-800">2. Jurnal &amp; Absen Mapel</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.journal.totalSessions} Sesi
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-sky-600 rounded-full transition-all"
+                      style={{ width: `${teachers.length > 0 ? Math.min(100, Math.round((systemProgress.journal.activeTeachers / teachers.length) * 100)) : 0}%` }}
+                    />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Sesi tanggal pilih: <strong className="text-slate-900">{systemProgress.journal.todaySessions} Jurnal</strong></p>
+                    <p className="text-[11px] text-slate-500">Guru aktif mengisi: <strong>{systemProgress.journal.activeTeachers}/{teachers.length}</strong> guru · Jadwal: {systemProgress.journal.jadwalTotal}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('presensi-monitoring')}
+                  className="text-[11px] font-extrabold text-sky-700 hover:text-sky-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Lihat Jurnal Mapel</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 3: Tugas Harian Formatif */}
+              <div className="p-4 rounded-2xl bg-violet-50/50 border border-violet-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-violet-800">3. Tugas Harian Formatif</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.tugas.completionPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-violet-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-violet-600 rounded-full transition-all" style={{ width: `${systemProgress.tugas.completionPct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Paket tugas: <strong className="text-slate-900">{systemProgress.tugas.totalPaket} Tugas</strong> (Rerata: {systemProgress.tugas.avgScore || '-'})</p>
+                    <p className="text-[11px] text-slate-500">Ketercapaian kumpul: <strong>{systemProgress.tugas.totalSubmissions}/{systemProgress.tugas.expectedSubmissions}</strong> entri</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('guru-matrix')}
+                  className="text-[11px] font-extrabold text-violet-700 hover:text-violet-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Cek Matriks Guru</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 4: Penilaian Sumatif, CBT & Berita Acara */}
+              <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-indigo-800">4. CBT &amp; Berita Acara</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.exam.cbtReadyPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-indigo-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${systemProgress.exam.cbtReadyPct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Paket ujian: <strong className="text-slate-900">{systemProgress.exam.totalAssessments} Paket</strong> · {systemProgress.exam.totalSubmissions} koreksi</p>
+                    <p className="text-[11px] text-slate-500">BA Sah: <strong>{systemProgress.exam.verifiedBA}/{systemProgress.exam.totalBA}</strong> · Ploting CBT: {systemProgress.exam.cbtReady}/{systemProgress.exam.cbtTotal}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('asesmen-guru')}
+                  className="text-[11px] font-extrabold text-indigo-700 hover:text-indigo-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Audit Soal &amp; CBT</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 5: Rekap Nilai Rapor & Leger Kelas */}
+              <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-emerald-800">5. Rekap Nilai &amp; Leger</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.gradeRecap.fillPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-emerald-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-600 rounded-full transition-all" style={{ width: `${systemProgress.gradeRecap.fillPct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Lembar Mapel: <strong className="text-slate-900">{systemProgress.gradeRecap.totalSheets}</strong> ({systemProgress.gradeRecap.finalSheets} Final · {systemProgress.gradeRecap.draftSheets} Draft)</p>
+                    <p className="text-[11px] text-slate-500">Rerata Nilai Akhir: <strong>{systemProgress.gradeRecap.avgFinal || '-'}</strong> · Tuntas: <strong>{systemProgress.gradeRecap.tuntasPct}%</strong></p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('rekap-nilai')}
+                  className="text-[11px] font-extrabold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Pantau Rekap &amp; Leger</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 6: BK Hebat & Pembinaan Karakter */}
+              <div className="p-4 rounded-2xl bg-purple-50/50 border border-purple-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-purple-800">6. BK Hebat &amp; Karakter</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-purple-100 text-purple-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.bk.completionPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-purple-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-purple-600 rounded-full transition-all" style={{ width: `${systemProgress.bk.completionPct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Profil Binaan: <strong className="text-slate-900">{systemProgress.bk.profiles}</strong> · Konseling: {systemProgress.bk.counselings}</p>
+                    <p className="text-[11px] text-slate-500">Rujukan: <strong>{systemProgress.bk.resolvedReferrals}/{systemProgress.bk.referrals}</strong> selesai · Emosi: {systemProgress.bk.emotions}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('bk-monitoring')}
+                  className="text-[11px] font-extrabold text-purple-700 hover:text-purple-900 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Buka Monitoring BK</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 7: LitNum & Rapor Pendidikan */}
+              <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-amber-800">7. LitNum &amp; Mutu Rapor</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.litnum.avgPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-amber-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-amber-500 rounded-full transition-all" style={{ width: `${Math.min(100, systemProgress.litnum.avgPct)}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Rekam LitNum: <strong className="text-slate-900">{systemProgress.litnum.recordsCount} Siswa</strong> · Dok Rapor: {systemProgress.litnum.raporDocsCount}</p>
+                    <p className="text-[11px] text-slate-500">Proyeksi Lit/Num: <strong>{systemProgress.litnum.projectedLit}% / {systemProgress.litnum.projectedNum}%</strong></p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('rapor-pendidikan')}
+                  className="text-[11px] font-extrabold text-amber-800 hover:text-amber-950 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Analisis Rapor Mutu</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Domain 8: Operasional, Kalender & Aspirasi Guru */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-slate-800">8. Operasional &amp; Aspirasi</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-900 text-[11px] font-black tabular-nums">
+                      {systemProgress.ops.feedbackFollowupPct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-slate-700 rounded-full transition-all" style={{ width: `${systemProgress.ops.feedbackFollowupPct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-700 space-y-0.5 tabular-nums">
+                    <p>Agenda Kalender: <strong className="text-slate-900">{systemProgress.ops.calendarCompleted}/{systemProgress.ops.calendarTotal}</strong> · Siaran: {systemProgress.ops.activeAnnouncements}</p>
+                    <p className="text-[11px] text-slate-500">Masukan Guru: <strong>{systemProgress.ops.feedbackResolved}/{systemProgress.ops.feedbackTotal}</strong> ditindaklanjuti · Arsip: {systemProgress.ops.archivesCount}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModule('portal');
+                    setCurrentView('feedback-center');
+                  }}
+                  className="text-[11px] font-extrabold text-slate-700 hover:text-slate-950 flex items-center gap-1 cursor-pointer self-start"
+                >
+                  <span>Tinjau Aspirasi</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Matriks Progres Gabungan Per Rombel Kelas */}
+            <div className="pt-2 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <BarChart3 className="w-4 h-4 text-indigo-600" />
+                  <span>Matriks Progres Terpadu Per Rombel (Absensi, Jurnal Mapel &amp; Rekap Nilai Rapor)</span>
+                </h4>
+                <span className="text-[11px] text-slate-500 font-semibold">Tanggal Pantau: {selectedMonitorDate}</span>
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                <table className="w-full text-left text-xs min-w-[680px]">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 font-extrabold uppercase text-[10px] border-b border-slate-200">
+                      <th className="py-2.5 px-3">Kelas</th>
+                      <th className="py-2.5 px-3 text-center">Siswa</th>
+                      <th className="py-2.5 px-3 text-center">Absen Harian</th>
+                      <th className="py-2.5 px-3 text-center">Jurnal Mapel (Hari / Total)</th>
+                      <th className="py-2.5 px-3 text-center">Lembar Nilai Guru</th>
+                      <th className="py-2.5 px-3 text-center">Rerata Nilai Final</th>
+                      <th className="py-2.5 px-3 text-center">% Tuntas KKTP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                    {classProgressMatrix.map((row) => (
+                      <tr key={row.cls.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3 font-black text-slate-900">
+                          {row.cls.nama}
+                          <span className="block text-[10px] font-medium text-slate-400 truncate max-w-[160px]">
+                            Wali: {row.cls.waliKelas || '-'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-bold text-slate-700">{row.studentCount}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          {row.dailyRecorded ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-extrabold">
+                              {row.dailyPct}% Hadir
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-bold">
+                              Belum Input
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-bold text-slate-700">
+                          <span className="text-sky-700">{row.journalsToday}</span> / <span className="text-slate-500">{row.journalsTotal}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="font-bold text-slate-900">{row.sheetCount} Mapel</span>
+                          {row.sheetCount > 0 && (
+                            <span className="block text-[10px] text-emerald-700 font-semibold">
+                              {row.finalCount} Final
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-black text-indigo-700">
+                          {row.avgNilai !== null ? row.avgNilai : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-black text-emerald-700">
+                          {row.avgTuntas !== null ? `${row.avgTuntas}%` : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1630,6 +2236,110 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Pantauan Jurnal Mengajar & Absensi Mapel Per Jam Pelajaran (Tanggal Terpilih) */}
+          <div className="rounded-3xl bg-white border border-sky-200 p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-sky-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 flex flex-wrap items-center gap-2">
+                    <span>Pantauan Jurnal Mengajar &amp; Absensi Mapel Guru ({selectedMonitorDate})</span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-sky-600 text-white tabular-nums">
+                      {subjectJournalsToday.length} Sesi Tercatat
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Rekap real-time materi pokok, guru pengampu, jumlah siswa hadir, dan rincian siswa tidak hadir per jam pelajaran.
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-sky-800 bg-sky-50 px-3 py-1.5 rounded-xl border border-sky-200 tabular-nums shrink-0">
+                Total Semester: {jurnalMengajar.length} Jurnal
+              </span>
+            </div>
+
+            {subjectJournalsToday.length === 0 ? (
+              <div className="text-center py-8 text-slate-500 border border-dashed border-slate-200 rounded-2xl">
+                <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                <p className="text-xs font-bold text-slate-700">Belum ada jurnal absensi mapel yang terekam pada tanggal {selectedMonitorDate}.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Pilih tanggal pembelajaran aktif untuk meninjau daftar jurnal mapel guru.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {subjectJournalsToday.map((session) => {
+                  const isExpanded = Boolean(expandedSubjectJournalIds[session.jurnalId]);
+                  return (
+                    <div
+                      key={session.jurnalId}
+                      className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200 hover:border-sky-300 transition-all space-y-2.5"
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-black tabular-nums">
+                              Jam {session.jamKe}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 text-[10px] font-extrabold">
+                              Kelas {session.kelasName}
+                            </span>
+                            <span className="text-xs font-black text-slate-900">{session.mapelName}</span>
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            Guru: <strong className="text-slate-900">{formatAcademicTitles(session.guruName)}</strong> • Materi: <span className="font-medium text-slate-800">{session.materiPokok || '-'}</span>
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
+                          <span className="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                            Hadir: {session.hadirCount}/{session.totalSiswa}
+                          </span>
+                          <span className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold ${
+                            session.tidakHadirCount > 0 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            Absen: {session.tidakHadirCount}
+                          </span>
+                          {session.absentStudents.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSubjectJournalIds((prev) => ({
+                                  ...prev,
+                                  [session.jurnalId]: !prev[session.jurnalId],
+                                }))
+                              }
+                              className="px-2.5 py-1 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>{isExpanded ? 'Tutup Rincian' : 'Daftar Absen'}</span>
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isExpanded && session.absentStudents.length > 0 && (
+                        <div className="pt-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {session.absentStudents.map((abs) => (
+                            <div key={abs.studentId} className="p-2.5 rounded-xl bg-white border border-rose-200 text-xs flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 truncate">{abs.nama}</p>
+                                <p className="text-[10.5px] text-slate-500 mt-0.5">{abs.resolvedReason}</p>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black shrink-0">
+                                {abs.statusLabel}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2093,17 +2803,38 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 4: REKAPITULASI NILAI & KETUNTASAN SISWA                              */}
+      {/* TAB 4: REKAPITULASI NILAI RAPOR, LEGER & KETUNTASAN SISWA                 */}
       {/* ========================================================================= */}
       {activeTab === 'rekap-nilai' && (
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
             <div>
-              <h3 className="font-black text-slate-900 text-lg">Rekapitulasi Nilai & Capaian Ketuntasan Siswa</h3>
-              <p className="text-xs text-slate-500">Pemantauan distribusi nilai siswa per kelas dan mata pelajaran untuk audit kelulusan</p>
+              <h3 className="font-black text-slate-900 text-lg">Rekapitulasi Nilai Rapor, Leger &amp; Ketuntasan Siswa</h3>
+              <p className="text-xs text-slate-500">Pemantauan menyeluruh progres input nilai rapor guru (TP, PTS, PAS, Nilai Deal), Leger, dan hasil ujian CBT per kelas dan mapel.</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setNilaiSubTab('raport-leger')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                    nilaiSubTab === 'raport-leger' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Rekap Nilai Rapor &amp; Leger ({systemProgress.gradeRecap.totalSheets})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNilaiSubTab('asesmen-cbt')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                    nilaiSubTab === 'asesmen-cbt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Hasil Ujian CBT ({totalSubmissions})
+                </button>
+              </div>
+
               <select
                 value={selectedGradeClass}
                 onChange={(e) => setSelectedGradeClass(e.target.value)}
@@ -2128,8 +2859,111 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             </div>
           </div>
 
-          {/* Submissions Roster Table */}
-          {(() => {
+          {nilaiSubTab === 'raport-leger' && (() => {
+            const filteredSheets = systemProgress.gradeRecap.sheetSummaries.filter((item) => {
+              if (selectedGradeClass !== 'ALL' && !isClassMatch(item.sheet.kelas, selectedGradeClass)) return false;
+              if (selectedGradeMapel !== 'ALL' && item.sheet.mataPelajaran.toLowerCase() !== selectedGradeMapel.toLowerCase()) return false;
+              return true;
+            });
+
+            const filteredFinalCount = filteredSheets.filter((x) => x.isFinal).length;
+            const filteredScored = filteredSheets.filter((x) => x.scoredCount > 0);
+            const filteredAvg =
+              filteredScored.length > 0
+                ? Math.round((filteredScored.reduce((acc, x) => acc + x.avgFinal, 0) / filteredScored.length) * 10) / 10
+                : 0;
+            const filteredSlots = filteredSheets.reduce((acc, x) => acc + x.targetCount, 0);
+            const filteredFilled = filteredSheets.reduce((acc, x) => acc + x.filledCount, 0);
+            const filteredFillPct = filteredSlots > 0 ? Math.min(100, Math.round((filteredFilled / filteredSlots) * 100)) : 0;
+
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs tabular-nums">
+                  <div>
+                    <span className="text-slate-500 font-bold block text-[10px] uppercase">Lembar Nilai Rapor</span>
+                    <span className="text-lg font-black text-slate-900">{filteredSheets.length} Lembar</span>
+                    <span className="block text-[11px] text-emerald-700 font-semibold">{filteredFinalCount} Final · {filteredSheets.length - filteredFinalCount} Draft</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-bold block text-[10px] uppercase">Kelengkapan Input Siswa</span>
+                    <span className="text-lg font-black text-indigo-700">{filteredFillPct}%</span>
+                    <span className="block text-[11px] text-slate-500 font-semibold">{filteredFilled}/{filteredSlots} siswa terisi</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-bold block text-[10px] uppercase">Rerata Nilai Final</span>
+                    <span className="text-lg font-black text-emerald-700">{filteredAvg || '-'}</span>
+                    <span className="block text-[11px] text-slate-500 font-semibold">Nilai Deal / Konversi NAR</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-bold block text-[10px] uppercase">Arsip Leger Historis</span>
+                    <span className="text-lg font-black text-amber-700">{systemProgress.gradeRecap.historicalLegerCount} Paket</span>
+                    <span className="block text-[11px] text-slate-500 font-semibold">Penyanding Leger Lintas Semester</span>
+                  </div>
+                </div>
+
+                {filteredSheets.length === 0 ? (
+                  <div className="p-10 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-2xl">
+                    Belum ada lembar Rekap Nilai Rapor guru yang tersimpan untuk filter kelas/mapel ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-[520px] rounded-2xl border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+                      <thead className="sticky top-0 bg-slate-100 z-10 border-b border-slate-200">
+                        <tr className="text-slate-700 font-extrabold uppercase text-[10.5px]">
+                          <th className="p-3 text-center w-12">No</th>
+                          <th className="p-3">Mata Pelajaran &amp; Guru</th>
+                          <th className="p-3">Kelas</th>
+                          <th className="p-3 text-center">Progres Terisi</th>
+                          <th className="p-3 text-center">Rerata Nilai</th>
+                          <th className="p-3 text-center">% Tuntas KKTP</th>
+                          <th className="p-3 text-center">Status Kunci</th>
+                          <th className="p-3 text-right">Pembaruan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 tabular-nums">
+                        {filteredSheets.map((item, idx) => (
+                          <tr key={item.sheet.id} className="hover:bg-slate-50">
+                            <td className="p-3 text-center text-slate-400 font-bold">{idx + 1}</td>
+                            <td className="p-3">
+                              <span className="font-black text-slate-900 block">{item.sheet.mataPelajaran}</span>
+                              <span className="text-[11px] text-slate-500">{formatAcademicTitles(item.sheet.guruName || 'Guru Mapel')}</span>
+                            </td>
+                            <td className="p-3 font-bold text-slate-700">
+                              Kelas {item.sheet.kelas}
+                              <span className="block text-[10px] text-slate-400 font-medium">{item.sheet.semester} {item.sheet.tahunAjaran}</span>
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className="font-bold text-slate-900">{item.filledCount}/{item.targetCount}</span>
+                              <span className="block text-[10px] text-indigo-600 font-extrabold">{item.fillPct}%</span>
+                            </td>
+                            <td className="p-3 text-center font-black text-sm text-indigo-700">
+                              {item.scoredCount > 0 ? item.avgFinal : '-'}
+                            </td>
+                            <td className="p-3 text-center font-black text-emerald-700">
+                              {item.scoredCount > 0 ? `${item.tuntasPct}% (${item.tuntasSheetCount})` : '-'}
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                                item.isFinal ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              }`}>
+                                {item.isFinal ? 'FINAL' : 'DRAFT'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right text-[11px] text-slate-500">
+                              {item.sheet.updatedAt ? new Date(item.sheet.updatedAt).toLocaleDateString('id-ID') : '-'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Submissions Roster Table (Hasil Ujian CBT) */}
+          {nilaiSubTab === 'asesmen-cbt' && (() => {
             const allSubs: Array<{ sub: Submission; asm: Assessment }> = [];
             assessments.forEach((a) => {
               if (selectedGradeMapel !== 'ALL' && a.mataPelajaran !== selectedGradeMapel) return;
@@ -2142,7 +2976,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             if (allSubs.length === 0) {
               return (
                 <div className="p-12 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-2xl">
-                  Belum ada nilai siswa yang tersimpan untuk filter kelas/mapel ini.
+                  Belum ada nilai ujian CBT siswa yang tersimpan untuk filter kelas/mapel ini.
                 </div>
               );
             }
@@ -2153,7 +2987,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
 
             return (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs tabular-nums">
                   <div>
                     <span className="text-slate-400 font-bold block">TOTAL SISWA DINILAI</span>
                     <span className="text-lg font-black text-slate-900">{allSubs.length} Siswa</span>
@@ -2182,9 +3016,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                         <th className="p-2.5 text-center">Bukti Otentik</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-200 tabular-nums">
                       {allSubs.slice(0, 100).map((item, idx) => {
-                        const kktpInfo = getKKTPKategori(item.sub.nilaiAkhir);
                         const std = students.find((s) => s.id === item.sub.studentId || s.nama === item.sub.studentName);
                         return (
                           <tr key={idx} className="hover:bg-slate-50">
@@ -2495,11 +3328,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                           {sc.status}
                         </span>
                         <button
-                          onClick={() => {
-                            if (confirm('Hapus catatan supervisi ini?')) {
-                              deleteSupervisiCatatan(sc.id);
-                            }
-                          }}
+                          type="button"
+                          onClick={() => setDeleteCatatanConfirmId(sc.id)}
                           className="p-1 text-slate-400 hover:text-rose-600 rounded-md transition-colors cursor-pointer"
                           title="Hapus Catatan Ini"
                         >
@@ -4296,6 +5126,52 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                 >
                   Tutup
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ========================================================================= */}
+      {/* MODAL 8: KONFIRMASI HAPUS CATATAN SUPERVISI (IN-APP MODAL)                */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {deleteCatatanConfirmId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-black text-slate-900 text-sm">Hapus Catatan Supervisi?</h4>
+                  <p className="text-xs text-slate-500">Tindakan ini akan menghapus catatan pembinaan resmi ini secara permanen.</p>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteCatatanConfirmId(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const idToDelete = deleteCatatanConfirmId;
+                    setDeleteCatatanConfirmId(null);
+                    await deleteSupervisiCatatan(idToDelete);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer shadow-sm"
+                >
+                  Ya, Hapus Catatan
                 </button>
               </div>
             </motion.div>

@@ -234,6 +234,8 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     currentUser,
     showToast,
     saveGradeRecapSheet,
+    deleteGradeRecapSheet,
+    deleteMultipleGradeRecapSheets,
     lockGradeRecapSheetFinal,
     unlockGradeRecapSheetAdmin,
     saveHistoricalLegerRecord,
@@ -243,11 +245,13 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     setSelectedModule,
   } = useApp();
   const school: SchoolInfo = state.schoolInfo || {};
-  const isAdmin =
+  const isAdmin = Boolean(
     currentUser?.role === 'admin' ||
-    currentUser?.role === 'operator' ||
-    currentUser?.roles?.includes('admin') ||
-    currentUser?.roles?.includes('operator');
+      currentUser?.role === 'operator' ||
+      currentUser?.isAdmin ||
+      currentUser?.roles?.includes('admin') ||
+      currentUser?.roles?.includes('operator')
+  );
 
   // Available classes & subjects
   const availableClasses = useMemo(() => {
@@ -337,6 +341,41 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   useEffect(() => {
     if (initialSubject) setSelectedSubject(initialSubject);
   }, [initialSubject]);
+
+  // Admin: consume cross-class navigation target if opened from Dashboard or Admin Manager
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('simantri_rekap_target');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.tahunAjaran) setTahunAjaran(parsed.tahunAjaran);
+        if (parsed.semester) setSemester(parsed.semester);
+        if (parsed.kelas) setSelectedClass(parsed.kelas);
+        if (parsed.mataPelajaran) setSelectedSubject(parsed.mataPelajaran);
+        sessionStorage.removeItem('simantri_rekap_target');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Admin Full Grade Management States
+  const [adminOverrideEdit, setAdminOverrideEdit] = useState(false);
+  const [isAdminDataManagerOpen, setIsAdminDataManagerOpen] = useState(false);
+  const [adminMgrClass, setAdminMgrClass] = useState<string>('ALL');
+  const [adminMgrSubject, setAdminMgrSubject] = useState<string>('ALL');
+  const [adminMgrStatus, setAdminMgrStatus] = useState<'ALL' | 'DRAFT' | 'FINAL'>('ALL');
+  const [adminMgrSearch, setAdminMgrSearch] = useState<string>('');
+  const [adminMgrSelectedIds, setAdminMgrSelectedIds] = useState<string[]>([]);
+  const [isAdminConfirmBusy, setIsAdminConfirmBusy] = useState(false);
+  const [adminConfirmModal, setAdminConfirmModal] = useState<{
+    title: string;
+    subtitle?: string;
+    message: string;
+    confirmLabel: string;
+    variant: 'danger' | 'warning';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   // e-Rapor Modal & Export Options State
   const [isERaporModalOpen, setIsERaporModalOpen] = useState(false);
@@ -579,9 +618,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     if (!isValidCol(pasteTargetCol)) setPasteTargetCol('TP-1');
   }, [activeTPKeys, syncTargetColumn, batchTargetCol, pasteTargetCol]);
 
-  // Lock status helpers
+  // Lock status helpers (Admin Override allows direct editing even on FINAL sheets)
   const isSheetFinalLocked = Boolean(sheet.isFinalLocked);
-  const isLockedOrFinal = isLocked || isSheetFinalLocked;
+  const isLockedOrFinal = isLocked || (isSheetFinalLocked && !(isAdmin && adminOverrideEdit));
 
   // Real-time Portal Absensi Sync Computation (Single Source of Truth)
   const portalAttendanceSync = useMemo(() => {
@@ -803,19 +842,19 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     return { totalStudents, filledCount, avgScore, highestScore, lowestScore };
   }, [sheet.studentRecords, calculateStudentAverages]);
 
-  // Debounced Autosave for Draft Status
+  // Debounced Autosave for Draft Status (or Admin Override Edit)
   const triggerDebouncedAutosave = useCallback(
     (updatedSheet: SubjectGradeRecapSheet) => {
-      if (updatedSheet.isFinalLocked) return;
+      if (updatedSheet.isFinalLocked && !(isAdmin && adminOverrideEdit)) return;
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
       setIsAutosaving(true);
       autosaveTimerRef.current = setTimeout(async () => {
         try {
-          const draftSheet = {
+          const draftSheet: SubjectGradeRecapSheet = {
             ...updatedSheet,
-            statusLock: 'DRAFT' as const,
+            statusLock: updatedSheet.isFinalLocked ? 'FINAL' : 'DRAFT',
             isDraftSaved: true,
             lastAutosavedAt: new Date().toISOString(),
           };
@@ -826,18 +865,18 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         }
       }, 1500);
     },
-    [saveGradeRecapSheet]
+    [saveGradeRecapSheet, isAdmin, adminOverrideEdit]
   );
 
-  // Manual Draft Save Button Handler
+  // Manual Draft Save Button Handler (or Admin Override Save)
   const handleSaveDraftManual = async () => {
-    if (isSheetFinalLocked) {
+    if (isSheetFinalLocked && !(isAdmin && adminOverrideEdit)) {
       showToast('Sudah Final', 'Lembar nilai telah berstatus final dan terkunci permanen.', 'info');
       return;
     }
-    const draftSheet = {
+    const draftSheet: SubjectGradeRecapSheet = {
       ...sheet,
-      statusLock: 'DRAFT' as const,
+      statusLock: sheet.isFinalLocked ? 'FINAL' : 'DRAFT',
       isDraftSaved: true,
       lastAutosavedAt: new Date().toISOString(),
     };
@@ -862,25 +901,166 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     return success;
   };
 
-  // Unlock Admin Override Handler
-  const handleUnlockAdmin = async () => {
+  // Unlock Admin Override Handler (In-App Modal, no window.confirm)
+  const handleUnlockAdmin = () => {
     if (!isAdmin) {
       showToast('Akses Ditolak', 'Hanya administrator yang dapat membuka kunci permanen.', 'error');
       return;
     }
-    const confirmed = window.confirm(
-      'PERHATIAN ADMINISTRATOR:\nApakah Anda yakin ingin membuka kembali kunci permanen lembar nilai ini?\nStatus akan kembali menjadi DRAFT dan dapat diedit oleh guru.'
-    );
-    if (!confirmed) return;
-    const success = await unlockGradeRecapSheetAdmin(sheet.id);
-    if (success) {
-      setSheet((prev) => ({
-        ...prev,
-        isFinalLocked: false,
-        statusLock: 'DRAFT',
-      }));
-    }
+    setAdminConfirmModal({
+      title: 'Buka Kunci Permanen (FINAL -> DRAFT)?',
+      subtitle: `${sheet.mataPelajaran} · Kelas ${sheet.kelas} (${sheet.semester} ${sheet.tahunAjaran})`,
+      message:
+        'Status lembar nilai akan dikembalikan menjadi DRAFT sehingga dapat diedit kembali oleh Guru Pengampu maupun Administrator.',
+      confirmLabel: 'Ya, Buka Kunci ke DRAFT',
+      variant: 'warning',
+      onConfirm: async () => {
+        const success = await unlockGradeRecapSheetAdmin(sheet.id);
+        if (success) {
+          setSheet((prev) => ({
+            ...prev,
+            isFinalLocked: false,
+            statusLock: 'DRAFT',
+          }));
+          setAdminOverrideEdit(false);
+        }
+      },
+    });
   };
+
+  // Helper: Clear / Reset a single student's grade record on a sheet
+  const buildClearedStudentGradeRecord = (r: StudentGradeRecord, tpCount: number): StudentGradeRecord => {
+    const emptyTP: Record<string, number | null> = {};
+    const emptyAch: Record<string, 'T' | 'R' | null> = {};
+    for (let i = 1; i <= Math.max(6, tpCount); i++) {
+      emptyTP[`TP-${i}`] = null;
+      emptyAch[`TP-${i}`] = null;
+    }
+    return {
+      ...r,
+      tpScores: emptyTP,
+      tpAchievements: emptyAch,
+      ptsScore: null,
+      pasScore: null,
+      absenCount: 0,
+      nilaiDeal: null,
+      manualCompetencyDesc: undefined,
+      syncSources: undefined,
+      manualFlags: undefined,
+    };
+  };
+
+  // Admin: Reset/Delete single student grade row on current sheet
+  const handleAdminResetStudentRow = (studentId: string, studentName: string) => {
+    if (!isAdmin) return;
+    setAdminConfirmModal({
+      title: 'Hapus / Kosongkan Nilai Siswa Ini?',
+      subtitle: `${studentName} · ${sheet.mataPelajaran} (${sheet.kelas})`,
+      message:
+        'Seluruh nilai TP, PTS, PAS, Nilai Deal, Kehadiran manual, serta deskripsi capaian untuk siswa ini pada mata pelajaran aktif akan dikosongkan dan langsung disimpan.',
+      confirmLabel: 'Ya, Hapus Nilai Siswa',
+      variant: 'danger',
+      onConfirm: async () => {
+        const updatedRecords = sheet.studentRecords.map((rec) =>
+          rec.studentId === studentId ? buildClearedStudentGradeRecord(rec, activeTPCount) : rec
+        );
+        const updatedSheet: SubjectGradeRecapSheet = {
+          ...sheet,
+          studentRecords: updatedRecords,
+          updatedAt: new Date().toISOString(),
+        };
+        setSheet(updatedSheet);
+        await saveGradeRecapSheet(updatedSheet);
+        showToast('Nilai Siswa Dihapus', `Nilai ${studentName} pada ${sheet.mataPelajaran} telah dikosongkan.`, 'info');
+      },
+    });
+  };
+
+  // Admin: Clear all subject scores for a student across ALL saved sheets of selectedClass
+  const handleAdminDeleteStudentInClassLeger = (studentId: string, studentName: string) => {
+    if (!isAdmin) return;
+    const classSheets = (state.gradeRecapSheets || []).filter(
+      (s) =>
+        isClassMatch(s.kelas, selectedClass) &&
+        s.tahunAjaran === tahunAjaran &&
+        s.semester === semester &&
+        s.studentRecords.some((r) => r.studentId === studentId)
+    );
+    if (classSheets.length === 0) {
+      showToast('Tidak Ada Data Tersimpan', `Belum ada nilai tersimpan untuk ${studentName} di kelas ${selectedClass}.`, 'info');
+      return;
+    }
+    setAdminConfirmModal({
+      title: 'Hapus Semua Nilai Leger Siswa Ini?',
+      subtitle: `${studentName} · Kelas ${selectedClass} (${classSheets.length} Mapel)`,
+      message: `Seluruh nilai pada ${classSheets.length} mata pelajaran tersimpan di kelas ${selectedClass} (${semester} ${tahunAjaran}) untuk siswa ${studentName} akan dikosongkan.`,
+      confirmLabel: 'Ya, Hapus Nilai di Leger',
+      variant: 'danger',
+      onConfirm: async () => {
+        for (const cs of classSheets) {
+          const updated: SubjectGradeRecapSheet = {
+            ...cs,
+            studentRecords: cs.studentRecords.map((rec) =>
+              rec.studentId === studentId ? buildClearedStudentGradeRecord(rec, cs.activeTPCount || 6) : rec
+            ),
+            updatedAt: new Date().toISOString(),
+          };
+          await saveGradeRecapSheet(updated, true);
+        }
+        showToast(
+          'Nilai Leger Siswa Dihapus',
+          `Nilai ${studentName} di ${classSheets.length} mapel kelas ${selectedClass} berhasil dikosongkan.`,
+          'info'
+        );
+      },
+    });
+  };
+
+  // Admin Manager: filtered sheets across ALL classes & subjects
+  const allGradeSheetsSorted = useMemo(() => {
+    return [...(state.gradeRecapSheets || [])].sort((a, b) => {
+      const clsCmp = (a.kelas || '').localeCompare(b.kelas || '');
+      if (clsCmp !== 0) return clsCmp;
+      return (a.mataPelajaran || '').localeCompare(b.mataPelajaran || '');
+    });
+  }, [state.gradeRecapSheets]);
+
+  const adminFilteredSheets = useMemo(() => {
+    const q = adminMgrSearch.toLowerCase().trim();
+    return allGradeSheetsSorted.filter((s) => {
+      if (adminMgrClass !== 'ALL' && !isClassMatch(s.kelas, adminMgrClass)) return false;
+      if (adminMgrSubject !== 'ALL' && s.mataPelajaran !== adminMgrSubject) return false;
+      if (adminMgrStatus === 'FINAL' && !s.isFinalLocked) return false;
+      if (adminMgrStatus === 'DRAFT' && s.isFinalLocked) return false;
+      if (q) {
+        const hay = `${s.kelas} ${s.mataPelajaran} ${s.guruName || ''} ${s.tahunAjaran} ${s.semester}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allGradeSheetsSorted, adminMgrClass, adminMgrSubject, adminMgrStatus, adminMgrSearch]);
+
+  const adminManagerStats = useMemo(() => {
+    let finalCount = 0;
+    let draftCount = 0;
+    let totalFilledEntries = 0;
+    allGradeSheetsSorted.forEach((s) => {
+      if (s.isFinalLocked) finalCount++;
+      else draftCount++;
+      const calc = calculateGradeRecapSheetMetrics(s);
+      s.studentRecords.forEach((r) => {
+        if (calc.byStudentId.get(r.studentId)?.nilaiFinal !== null) {
+          totalFilledEntries++;
+        }
+      });
+    });
+    return {
+      totalSheets: allGradeSheetsSorted.length,
+      finalCount,
+      draftCount,
+      totalFilledEntries,
+    };
+  }, [allGradeSheetsSorted]);
 
   // Download Leger Excel Template Handler
   const handleDownloadLegerTemplate = () => {
@@ -1433,10 +1613,12 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
   // 3. INLINE GRADE ENTRY HANDLER (MANUAL INPUT: TP1..N, PTS, PAS, ABSEN, DEAL)
   const handleScoreChange = (studentId: string, field: string, value: string) => {
-    if (isSheetFinalLocked || isLocked) {
+    if (isLockedOrFinal) {
       showToast(
         'Akses Terkunci',
-        isSheetFinalLocked ? 'Lembar nilai ini telah berstatus FINAL dan dikunci permanen.' : 'Pengisian nilai sedang dikunci oleh Administrator.',
+        isSheetFinalLocked
+          ? 'Lembar nilai ini berstatus FINAL. Admin dapat mengaktifkan Edit Langsung (Override) atau Buka Kunci.'
+          : 'Pengisian nilai sedang dikunci oleh Administrator.',
         'warning'
       );
       return;
@@ -2757,9 +2939,18 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               </span>
             </div>
 
-            {/* Admin Quick Lock/Unlock Controls */}
+            {/* Admin Quick Lock/Unlock & Full Grade Data Manager Controls */}
             {isAdmin ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAdminDataManagerOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs border border-amber-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                  title="Kelola, edit, reset, atau hapus semua data nilai siswa dari seluruh kelas & mata pelajaran"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Kelola Semua Nilai ({allGradeSheetsSorted.length})</span>
+                </button>
                 <span className={`px-3 py-1 rounded-full text-xs font-black border flex items-center gap-1.5 shadow-xs ${
                   school.rekapNilaiLocked
                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
@@ -3180,18 +3371,33 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {isSheetFinalLocked ? (
                 isAdmin && (
-                  <button
-                    type="button"
-                    onClick={handleUnlockAdmin}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95"
-                    title="Buka kunci dokumen nilai (Wewenang Khusus Administrator)"
-                  >
-                    <LockOpen className="w-4 h-4" />
-                    <span>Buka Kunci (Admin Override)</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAdminOverrideEdit((v) => !v)}
+                      className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer border ${
+                        adminOverrideEdit
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-md'
+                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+                      }`}
+                      title="Izinkan Administrator mengubah angka nilai langsung pada lembar FINAL tanpa membuka kunci guru"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>{adminOverrideEdit ? 'Mode Edit Admin Aktif' : 'Edit Langsung (Admin)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleUnlockAdmin}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95"
+                      title="Buka kunci dokumen nilai ke DRAFT (Wewenang Khusus Administrator)"
+                    >
+                      <LockOpen className="w-4 h-4" />
+                      <span>Buka Kunci ke DRAFT</span>
+                    </button>
+                  </>
                 )
               ) : (
                 <>
@@ -3834,6 +4040,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       </th>
                     </>
                   )}
+                  {isAdmin && (
+                    <th rowSpan={2} className="p-2 border border-slate-700 bg-rose-900 text-rose-100 w-16 text-center" title="Hapus atau kosongkan nilai siswa ini (Khusus Administrator)">
+                      Aksi
+                    </th>
+                  )}
                 </tr>
                 <tr className="bg-slate-700 text-white font-bold text-center text-[11px]">
                   {activeTPKeys.map((k, i) => (
@@ -3848,7 +4059,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
                 {paginatedRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={(activeGuideLeger ? 13 : 11) + activeTPCount} className="p-8 text-center text-slate-500 italic">
+                    <td colSpan={(activeGuideLeger ? 13 : 11) + activeTPCount + (isAdmin ? 1 : 0)} className="p-8 text-center text-slate-500 italic">
                       Tidak ada data siswa ditemukan untuk kelas {selectedClass}.
                     </td>
                   </tr>
@@ -4241,6 +4452,18 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                               )}
                             </td>
                           </>
+                        )}
+                        {isAdmin && (
+                          <td className="p-1.5 text-center border border-slate-200 bg-rose-50/30">
+                            <button
+                              type="button"
+                              onClick={() => handleAdminResetStudentRow(r.studentId, r.studentName)}
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                              title={`Hapus / kosongkan nilai ${r.studentName} di ${sheet.mataPelajaran}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
                         )}
                       </tr>
                     );
@@ -5542,13 +5765,16 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           <th className="p-2 border border-slate-800 bg-teal-800 text-teal-100 w-16">Δ</th>
                         </>
                       )}
+                      {isAdmin && (
+                        <th className="p-2 border border-slate-800 bg-rose-900 text-rose-100 w-16 text-center">AKSI</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
                     {paginatedLegerStudents.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={(showPenyandingTab4 && activeGuideLeger ? 11 : 9) + legerData.classSubjects.length}
+                          colSpan={(showPenyandingTab4 && activeGuideLeger ? 11 : 9) + legerData.classSubjects.length + (isAdmin ? 1 : 0)}
                           className="p-8 text-center text-slate-500 italic"
                         >
                           Tidak ada data siswa ditemukan untuk kelas {selectedClass}.
@@ -5579,7 +5805,27 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                                 <td key={s} className={`p-2 text-center border border-slate-200 font-bold ${
                                   isUnder ? 'text-rose-600 bg-rose-50/50' : 'text-slate-800'
                                 }`}>
-                                  {score !== null ? score : '-'}
+                                  {isAdmin ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedSubject(s);
+                                        setAdminOverrideEdit(true);
+                                        handleSwitchTab('tab1');
+                                        showToast(
+                                          'Mode Edit Admin',
+                                          `Membuka lembar ${s} kelas ${selectedClass} untuk pengeditan nilai.`,
+                                          'info'
+                                        );
+                                      }}
+                                      className="w-full hover:underline hover:text-indigo-700 cursor-pointer"
+                                      title={`Klik untuk mengedit nilai ${s} (${item.student.nama})`}
+                                    >
+                                      {score !== null ? score : '-'}
+                                    </button>
+                                  ) : (
+                                    <span>{score !== null ? score : '-'}</span>
+                                  )}
                                 </td>
                               );
                             })}
@@ -5623,6 +5869,20 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                                 </td>
                               </>
                             )}
+                            {isAdmin && (
+                              <td className="p-1.5 text-center border border-slate-200 bg-rose-50/30">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleAdminDeleteStudentInClassLeger(item.student.id, item.student.nama)
+                                  }
+                                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                                  title={`Hapus seluruh nilai leger ${item.student.nama} di kelas ${selectedClass}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         );
                       })
@@ -5637,7 +5897,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.avg > 0 ? legerData.subjectStats[s].avg.toFixed(1) : '-'}
                         </td>
                       ))}
-                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-200 text-slate-600">-</td>
+                      <td colSpan={(showPenyandingTab4 && activeGuideLeger ? 9 : 7) + (isAdmin ? 1 : 0)} className="p-2 bg-slate-200 text-slate-600">-</td>
                     </tr>
                     <tr className="bg-slate-50 font-bold text-slate-700 text-center text-[11px]">
                       <td colSpan={2} className="p-2 text-left uppercase text-emerald-700">Nilai Tertinggi</td>
@@ -5646,7 +5906,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.max > 0 ? legerData.subjectStats[s].max : '-'}
                         </td>
                       ))}
-                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-100 text-slate-600">-</td>
+                      <td colSpan={(showPenyandingTab4 && activeGuideLeger ? 9 : 7) + (isAdmin ? 1 : 0)} className="p-2 bg-slate-100 text-slate-600">-</td>
                     </tr>
                     <tr className="bg-slate-50 font-bold text-slate-700 text-center text-[11px]">
                       <td colSpan={2} className="p-2 text-left uppercase text-rose-700">Nilai Terendah</td>
@@ -5655,7 +5915,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           {legerData.subjectStats[s]?.min > 0 ? legerData.subjectStats[s].min : '-'}
                         </td>
                       ))}
-                      <td colSpan={showPenyandingTab4 && activeGuideLeger ? 9 : 7} className="p-2 bg-slate-100 text-slate-600">-</td>
+                      <td colSpan={(showPenyandingTab4 && activeGuideLeger ? 9 : 7) + (isAdmin ? 1 : 0)} className="p-2 bg-slate-100 text-slate-600">-</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -5768,9 +6028,16 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                if (window.confirm(`Hapus riwayat leger "${currentHistRecord.title}"?`)) {
-                                  deleteHistoricalLegerRecord(currentHistRecord.id);
-                                }
+                                setAdminConfirmModal({
+                                  title: 'Hapus Riwayat Leger Historis?',
+                                  subtitle: currentHistRecord.title,
+                                  message: `Berkas riwayat leger "${currentHistRecord.title}" (${currentHistRecord.records.length} siswa) akan dihapus permanen dari sistem.`,
+                                  confirmLabel: 'Ya, Hapus Leger Historis',
+                                  variant: 'danger',
+                                  onConfirm: async () => {
+                                    await deleteHistoricalLegerRecord(currentHistRecord.id);
+                                  },
+                                });
                               }}
                               className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-bold cursor-pointer transition-colors"
                               title="Hapus riwayat leger ini"
@@ -7032,6 +7299,450 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           handleSwitchTab('tab4');
         }}
       />
+
+      {/* ========================================================================= */}
+      {/* MODAL PUSAT MANAJEMEN DATA NILAI & LEGER SEMUA KELAS (KHUSUS ADMIN)      */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {isAdmin && isAdminDataManagerOpen && (
+          <div className="fixed inset-0 z-50 flex justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              className="bg-white rounded-3xl max-w-6xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] flex flex-col text-slate-800"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
+                    <Sliders className="w-4 h-4 text-amber-400" />
+                    <span>Pusat Manajemen Data Nilai &amp; Leger Semua Kelas (Administrator)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    Ubah, buka kunci, kosongkan, atau hapus lembar nilai &amp; nilai siswa lintas seluruh kelas dan mata pelajaran secara terpusat.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAdminDataManagerOpen(false)}
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Stats & Filter Bar */}
+              <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3 shrink-0">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="p-3 rounded-2xl bg-white border border-slate-200">
+                    <span className="text-[10.5px] text-slate-500 font-bold block">Total Lembar Nilai</span>
+                    <span className="text-lg font-black text-slate-900 tabular-nums">{adminManagerStats.totalSheets}</span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <span className="text-[10.5px] text-emerald-700 font-bold block">Berstatus DRAFT (Terbuka)</span>
+                    <span className="text-lg font-black text-emerald-900 tabular-nums">{adminManagerStats.draftCount}</span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200">
+                    <span className="text-[10.5px] text-rose-700 font-bold block">Berstatus FINAL (Terkunci)</span>
+                    <span className="text-lg font-black text-rose-900 tabular-nums">{adminManagerStats.finalCount}</span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200">
+                    <span className="text-[10.5px] text-indigo-700 font-bold block">Total Baris Nilai Terisi</span>
+                    <span className="text-lg font-black text-indigo-900 tabular-nums">{adminManagerStats.totalFilledEntries}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={adminMgrSearch}
+                      onChange={(e) => setAdminMgrSearch(e.target.value)}
+                      placeholder="Cari mapel, kelas, guru, atau tahun ajaran..."
+                      className="w-full pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <select
+                    value={adminMgrClass}
+                    onChange={(e) => setAdminMgrClass(e.target.value)}
+                    className="p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold outline-none"
+                  >
+                    <option value="ALL">Semua Kelas</option>
+                    {availableClasses.map((c) => (
+                      <option key={c} value={c}>Kelas {c}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={adminMgrSubject}
+                    onChange={(e) => setAdminMgrSubject(e.target.value)}
+                    className="p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold outline-none max-w-[190px]"
+                  >
+                    <option value="ALL">Semua Mapel</option>
+                    {availableSubjects.map((sbj) => (
+                      <option key={sbj} value={sbj}>{sbj}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={adminMgrStatus}
+                    onChange={(e) => setAdminMgrStatus(e.target.value as 'ALL' | 'DRAFT' | 'FINAL')}
+                    className="p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold outline-none"
+                  >
+                    <option value="ALL">Semua Status</option>
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="FINAL">FINAL</option>
+                  </select>
+
+                  {adminMgrSelectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminConfirmModal({
+                          title: `Hapus ${adminMgrSelectedIds.length} Lembar Nilai Terpilih?`,
+                          subtitle: 'Penghapusan Massal Data Nilai Administrator',
+                          message: `Sebanyak ${adminMgrSelectedIds.length} lembar rekap nilai beserta seluruh data nilai siswa di dalamnya akan dihapus permanen dari sistem.`,
+                          confirmLabel: `Ya, Hapus ${adminMgrSelectedIds.length} Lembar`,
+                          variant: 'danger',
+                          onConfirm: async () => {
+                            await deleteMultipleGradeRecapSheets(adminMgrSelectedIds);
+                            setAdminMgrSelectedIds([]);
+                          },
+                        });
+                      }}
+                      className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus Terpilih ({adminMgrSelectedIds.length})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Sheets Table */}
+              <div className="flex-1 overflow-auto p-4">
+                {adminFilteredSheets.length === 0 ? (
+                  <div className="p-10 text-center text-slate-500 text-xs border-2 border-dashed border-slate-200 rounded-2xl">
+                    Tidak ada lembar rekap nilai tersimpan yang cocok dengan filter ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-800 text-white font-black uppercase text-[10.5px]">
+                          <th className="p-2.5 text-center w-10">
+                            <input
+                              type="checkbox"
+                              checked={
+                                adminFilteredSheets.length > 0 &&
+                                adminFilteredSheets.every((s) => adminMgrSelectedIds.includes(s.id))
+                              }
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setAdminMgrSelectedIds(adminFilteredSheets.map((s) => s.id));
+                                } else {
+                                  setAdminMgrSelectedIds([]);
+                                }
+                              }}
+                              className="rounded cursor-pointer"
+                            />
+                          </th>
+                          <th className="p-2.5">Kelas &amp; Periode</th>
+                          <th className="p-2.5">Mata Pelajaran &amp; Guru</th>
+                          <th className="p-2.5 text-center">Terisi</th>
+                          <th className="p-2.5 text-center">Rerata</th>
+                          <th className="p-2.5 text-center">Status</th>
+                          <th className="p-2.5 text-right">Aksi Pengelolaan Admin</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {adminFilteredSheets.map((itemSheet) => {
+                          const calc = calculateGradeRecapSheetMetrics(itemSheet);
+                          const totalSt = itemSheet.studentRecords?.length || 0;
+                          let filled = 0;
+                          let sum = 0;
+                          itemSheet.studentRecords?.forEach((r) => {
+                            const v = calc.byStudentId.get(r.studentId)?.nilaiFinal ?? null;
+                            if (typeof v === 'number' && !isNaN(v)) {
+                              filled++;
+                              sum += v;
+                            }
+                          });
+                          const avg = filled > 0 ? Math.round((sum / filled) * 10) / 10 : 0;
+                          const isChecked = adminMgrSelectedIds.includes(itemSheet.id);
+
+                          return (
+                            <tr key={itemSheet.id} className="hover:bg-slate-50">
+                              <td className="p-2.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    setAdminMgrSelectedIds((prev) =>
+                                      e.target.checked
+                                        ? [...prev, itemSheet.id]
+                                        : prev.filter((id) => id !== itemSheet.id)
+                                    );
+                                  }}
+                                  className="rounded cursor-pointer"
+                                />
+                              </td>
+                              <td className="p-2.5">
+                                <span className="font-black text-slate-900 block">Kelas {itemSheet.kelas}</span>
+                                <span className="text-[10.5px] text-slate-500">
+                                  {itemSheet.tahunAjaran} · {itemSheet.semester}
+                                </span>
+                              </td>
+                              <td className="p-2.5">
+                                <span className="font-bold text-slate-900 block">{itemSheet.mataPelajaran}</span>
+                                <span className="text-[10.5px] text-slate-500">{itemSheet.guruName || 'Guru Mapel'}</span>
+                              </td>
+                              <td className="p-2.5 text-center font-bold tabular-nums">
+                                {filled}/{totalSt}
+                              </td>
+                              <td className="p-2.5 text-center font-black text-indigo-700 tabular-nums">
+                                {avg || '-'}
+                              </td>
+                              <td className="p-2.5 text-center">
+                                {itemSheet.isFinalLocked ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
+                                    FINAL
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    DRAFT
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-2.5">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTahunAjaran(itemSheet.tahunAjaran);
+                                      setSemester(itemSheet.semester);
+                                      setSelectedClass(itemSheet.kelas);
+                                      setSelectedSubject(itemSheet.mataPelajaran);
+                                      setAdminOverrideEdit(Boolean(itemSheet.isFinalLocked));
+                                      setIsAdminDataManagerOpen(false);
+                                      handleSwitchTab('tab1');
+                                      showToast(
+                                        'Lembar Dimuat',
+                                        `Siap mengedit ${itemSheet.mataPelajaran} Kelas ${itemSheet.kelas}.`,
+                                        'info'
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 border border-indigo-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    <span>Edit Nilai</span>
+                                  </button>
+
+                                  {itemSheet.isFinalLocked ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAdminConfirmModal({
+                                          title: 'Buka Kunci Lembar Nilai?',
+                                          subtitle: `${itemSheet.mataPelajaran} · Kelas ${itemSheet.kelas}`,
+                                          message:
+                                            'Lembar nilai akan dikembalikan menjadi DRAFT agar guru maupun admin bisa mengedit.',
+                                          confirmLabel: 'Ya, Buka Kunci',
+                                          variant: 'warning',
+                                          onConfirm: async () => {
+                                            await unlockGradeRecapSheetAdmin(itemSheet.id);
+                                          },
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                      title="Buka kunci FINAL ke DRAFT"
+                                    >
+                                      <LockOpen className="w-3 h-3" />
+                                      <span>Buka</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        lockGradeRecapSheetFinal(itemSheet.id, 'Difinalisasi oleh Administrator')
+                                      }
+                                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                      title="Kunci final"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>Kunci</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAdminConfirmModal({
+                                        title: 'Reset Seluruh Nilai Lembar Ini?',
+                                        subtitle: `${itemSheet.mataPelajaran} · Kelas ${itemSheet.kelas}`,
+                                        message:
+                                          'Semua angka TP, PTS, PAS, Nilai Deal, dan deskripsi siswa pada lembar ini akan dikosongkan ke blanko awal.',
+                                        confirmLabel: 'Ya, Reset Semua Nilai',
+                                        variant: 'warning',
+                                        onConfirm: async () => {
+                                          const cleared: SubjectGradeRecapSheet = {
+                                            ...itemSheet,
+                                            isFinalLocked: false,
+                                            statusLock: 'DRAFT',
+                                            studentRecords: (itemSheet.studentRecords || []).map((rec) =>
+                                              buildClearedStudentGradeRecord(rec, itemSheet.activeTPCount || 6)
+                                            ),
+                                            updatedAt: new Date().toISOString(),
+                                          };
+                                          await saveGradeRecapSheet(cleared);
+                                          showToast(
+                                            'Lembar Direset',
+                                            `Nilai ${itemSheet.mataPelajaran} kelas ${itemSheet.kelas} telah dikosongkan.`,
+                                            'info'
+                                          );
+                                        },
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                    title="Kosongkan nilai semua siswa pada lembar ini"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Reset</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAdminConfirmModal({
+                                        title: 'Hapus Lembar Nilai Permanen?',
+                                        subtitle: `${itemSheet.mataPelajaran} · Kelas ${itemSheet.kelas}`,
+                                        message:
+                                          'Lembar rekap nilai ini akan dihapus permanen dari sistem beserta keterkaitannya di Leger Kelas.',
+                                        confirmLabel: 'Ya, Hapus Permanen',
+                                        variant: 'danger',
+                                        onConfirm: async () => {
+                                          await deleteGradeRecapSheet(itemSheet.id);
+                                          setAdminMgrSelectedIds((prev) => prev.filter((id) => id !== itemSheet.id));
+                                        },
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                    title="Hapus lembar nilai"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Hapus</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
+                <span className="text-slate-500">
+                  Menampilkan <strong>{adminFilteredSheets.length}</strong> dari <strong>{allGradeSheetsSorted.length}</strong> lembar nilai tersimpan.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsAdminDataManagerOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
+                >
+                  Tutup Pusat Manajemen
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ========================================================================= */}
+      {/* MODAL KONFIRMASI AKSI ADMINISTRATOR (PENGGANTI WINDOW.CONFIRM)            */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {adminConfirmModal && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-slate-800"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                      adminConfirmModal.variant === 'danger'
+                        ? 'bg-rose-100 text-rose-600'
+                        : 'bg-amber-100 text-amber-600'
+                    }`}
+                  >
+                    {adminConfirmModal.variant === 'danger' ? (
+                      <Trash2 className="w-5 h-5" />
+                    ) : (
+                      <LockOpen className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-black text-sm text-slate-900">{adminConfirmModal.title}</h4>
+                    {adminConfirmModal.subtitle && (
+                      <p className="text-[11px] text-slate-500 mt-0.5">{adminConfirmModal.subtitle}</p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isAdminConfirmBusy}
+                  onClick={() => setAdminConfirmModal(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                {adminConfirmModal.message}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={isAdminConfirmBusy}
+                  onClick={() => setAdminConfirmModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isAdminConfirmBusy}
+                  onClick={async () => {
+                    setIsAdminConfirmBusy(true);
+                    try {
+                      await adminConfirmModal.onConfirm();
+                      setAdminConfirmModal(null);
+                    } finally {
+                      setIsAdminConfirmBusy(false);
+                    }
+                  }}
+                  className={`px-4 py-2 rounded-xl text-white font-black text-xs shadow-md cursor-pointer disabled:opacity-50 ${
+                    adminConfirmModal.variant === 'danger'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-amber-600 hover:bg-amber-700'
+                  }`}
+                >
+                  {isAdminConfirmBusy ? 'Memproses...' : adminConfirmModal.confirmLabel}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

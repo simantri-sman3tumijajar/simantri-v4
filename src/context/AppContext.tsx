@@ -228,6 +228,7 @@ interface AppContextType {
     silent?: boolean;
   }) => Promise<boolean>;
   deleteGradeRecapSheet: (id: string) => Promise<boolean>;
+  deleteMultipleGradeRecapSheets: (ids: string[]) => Promise<boolean>;
   lockGradeRecapSheetFinal: (sheetId: string, note?: string) => Promise<boolean>;
   unlockGradeRecapSheetAdmin: (sheetId: string) => Promise<boolean>;
   saveHistoricalLegerRecord: (record: import('../types').HistoricalLegerImportRecord) => Promise<boolean>;
@@ -7212,6 +7213,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
+  const deleteMultipleGradeRecapSheets = async (ids: string[]): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!cur || !Array.isArray(ids) || ids.length === 0) return false;
+
+    const idSet = new Set(ids);
+    const existingSheets = (cur.gradeRecapSheets || []).filter((s) => !idSet.has(s.id));
+    const removedCount = (cur.gradeRecapSheets || []).length - existingSheets.length;
+    if (removedCount === 0) return false;
+
+    const newState: AppState = {
+      ...cur,
+      gradeRecapSheets: existingSheets,
+      version: (cur.version || 1) + 1,
+    };
+
+    stateRef.current = newState;
+    setState(newState);
+    persistLocalState(newState);
+    syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
+
+    showToast(
+      'Data Nilai Dihapus Massal',
+      `${removedCount} lembar rekapitulasi nilai telah dihapus oleh Administrator.`,
+      'info'
+    );
+    await syncStateToServer(newState);
+    return true;
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -7352,6 +7382,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveGradeRecapSheet,
         upsertUnifiedExamGradesBatch,
         deleteGradeRecapSheet,
+        deleteMultipleGradeRecapSheets,
         lockGradeRecapSheetFinal,
         unlockGradeRecapSheetAdmin,
         saveHistoricalLegerRecord,
