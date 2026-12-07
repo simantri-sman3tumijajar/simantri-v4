@@ -1,8 +1,16 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 @layer utilities {
   .font-tnr {
     font-family: 'Times New Roman', Times, 'Tinos', serif;
+  }
+  .aksara-lampung {
+    font-family: 'Aksara Lampung', 'Lampung', 'Kaganga', 'Noto Sans Rejang', 'Noto Sans', serif;
+    font-size: 1.18em;
+    line-height: 1.75;
+    letter-spacing: 0.02em;
+    display: inline-block;
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;

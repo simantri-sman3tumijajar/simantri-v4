@@ -178,9 +178,28 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
             <option value="URAIAN">7. Uraian / Essay Deskriptif</option>
           </select>
 
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200">
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 tabular-nums">
             Skor: {question.skor || 2}
           </span>
+
+          <select
+            value={question.levelKognitif || 'MOTS'}
+            onChange={(e) => updateQuestion({ levelKognitif: e.target.value as 'LOTS' | 'MOTS' | 'HOTS' })}
+            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 cursor-pointer"
+            title="Level Kognitif Soal (LOTS / MOTS / HOTS)"
+          >
+            <option value="LOTS">LOTS (C1-C2)</option>
+            <option value="MOTS">MOTS (C3)</option>
+            <option value="HOTS">HOTS (C4-C6)</option>
+          </select>
+
+          <input
+            type="text"
+            value={question.materiPokok || ''}
+            onChange={(e) => updateQuestion({ materiPokok: e.target.value })}
+            placeholder="Materi Pokok (opsional)..."
+            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] text-slate-700 w-36 sm:w-44 focus:outline-hidden focus:border-indigo-500"
+          />
         </div>
 
         {/* Delete Question Button */}

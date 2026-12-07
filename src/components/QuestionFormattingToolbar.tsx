@@ -20,8 +20,12 @@ import {
   Eraser,
   HelpCircle,
   Copy,
+  Table2,
+  Languages,
 } from 'lucide-react';
 import { FormattedQuestionText, normalizeFormattedString } from './FormattedQuestionText';
+import { LatexBuilderModal } from './BankSoal/MathRenderer';
+import { AksaraLampungPicker } from './BankSoal/AksaraLampungPicker';
 import {
   ARABIC_HIJAIYAH,
   ARABIC_HARAKAT,
@@ -225,6 +229,8 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
   const [showSymbolMenu, setShowSymbolMenu] = useState(false);
   const [activeSymbolTab, setActiveSymbolTab] = useState<'math' | 'physics' | 'chemistry' | 'arabic'>('math');
   const [showPreview, setShowPreview] = useState(false);
+  const [showLatexModal, setShowLatexModal] = useState(false);
+  const [showLampungModal, setShowLampungModal] = useState(false);
 
   // Active command states to highlight toolbar buttons when cursor is inside formatted text
   const [activeStyles, setActiveStyles] = useState({
@@ -799,6 +805,49 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
           >
             <Eraser className="w-3.5 h-3.5" />
           </button>
+
+          {/* KaTeX LaTeX Formula Builder */}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setShowLatexModal(true);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold transition-all cursor-pointer"
+            title="Editor Rumus Matematika LaTeX (Pecahan, Akar, Integral, Matriks)"
+          >
+            <Sigma className="w-3.5 h-3.5 text-indigo-600" />
+            <span className="hidden md:inline">LaTeX</span>
+          </button>
+
+          {/* Ketik Aksara Lampung Picker */}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setShowLampungModal(true);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold transition-all cursor-pointer"
+            title="Ketik Aksara Lampung (Kaganga)"
+          >
+            <Languages className="w-3.5 h-3.5 text-amber-700" />
+            <span className="hidden md:inline">Aksara Lampung</span>
+          </button>
+
+          {/* Quick Inline Table */}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              insertHtmlAtCursor(
+                '<table><tbody><tr><th>Kolom 1</th><th>Kolom 2</th><th>Kolom 3</th></tr><tr><td>Data 1</td><td>Data 2</td><td>Data 3</td></tr></tbody></table>'
+              );
+            }}
+            className="p-1.5 rounded-lg text-xs bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-all cursor-pointer flex items-center justify-center"
+            title="Sisipkan Tabel Data Soal"
+          >
+            <Table2 className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Right Toolbar Actions */}
@@ -867,13 +916,25 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
         <div className="p-3 bg-slate-50 border-t border-slate-200 rounded-b-2xl">
           <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">
             <span>Pratinjau Hasil Tampilan Soal Siswa &amp; Cetak:</span>
-            <span className="text-indigo-600 font-semibold lowercase">wysiwyg rendering</span>
+            <span className="text-indigo-600 font-semibold lowercase">wysiwyg + katex + aksara</span>
           </div>
           <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed shadow-2xs">
             <FormattedQuestionText text={value || 'Belum ada teks butir soal.'} />
           </div>
         </div>
       )}
+
+      <LatexBuilderModal
+        isOpen={showLatexModal}
+        onClose={() => setShowLatexModal(false)}
+        onInsert={(wrappedLatex) => insertHtmlAtCursor(` ${wrappedLatex} `)}
+      />
+
+      <AksaraLampungPicker
+        isOpen={showLampungModal}
+        onClose={() => setShowLampungModal(false)}
+        onInsert={(snippet) => insertHtmlAtCursor(` ${snippet} `)}
+      />
     </div>
   );
 };

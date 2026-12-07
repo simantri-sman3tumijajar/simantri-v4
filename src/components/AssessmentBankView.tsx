@@ -1,8 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Assessment } from '../types';
 import {
-  GraduationCap,
   FileQuestion,
   Plus,
   Edit2,
@@ -12,31 +11,23 @@ import {
   Printer,
   Download,
   ScanEye,
-  Sparkles,
   BookOpen,
-  Calendar,
-  CheckCircle2,
   Layers,
-  ChevronRight,
   ExternalLink,
   BarChart3,
   CloudUpload,
   Eye,
-  Settings,
-  Save,
-  ShieldCheck,
-  Check,
-  FolderCheck,
   FolderOpen,
   ClipboardCheck,
   Medal,
-  Award,
-  Radio,
+  Sparkles,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  Upload,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { exportASTSSoalPDF, exportASASSoalPDF, exportItemAnalysisPDF } from '../utils/pdfExport';
-import { exportASTSSoalWord, exportASASSoalWord } from '../utils/wordExport';
-import { exportRaportToExcel } from '../utils/excelExport';
+import { exportASTSSoalPDF, exportASASSoalPDF } from '../utils/pdfExport';
 import { useLanguage } from '../context/LanguageContext';
 import { CreateAssessmentModal } from './CreateAssessmentModal';
 import { formatAcademicTitles } from '../utils/kktpHelper';
@@ -49,15 +40,49 @@ import { OlimpiadeAssistantModal } from './OlimpiadeAssistantModal';
 import { UploadRaporSTSModal } from './UploadRaporSTSModal';
 import { TemplateGuideModal } from './TemplateGuideModal';
 import { TeacherQuestionAssignmentsPanel } from './TeacherQuestionAssignmentsPanel';
+import { SmartImportModal, SmartImportApplyPayload } from './BankSoal/SmartImportModal';
+import { AstsBankDashboard } from './BankSoal/ASTS/AstsBankDashboard';
+import { assessmentToAstsBank } from '../types/astsEssay';
+import {
+  generateAstsAnswerKeyDocx,
+  generateAstsQuestionSheetDocx,
+} from '../services/docxAstsGenerator';
+import {
+  DocxExportMode,
+  DocxPaperSize,
+  DocxTemplateProfile,
+  generateAssessmentDocx,
+  generateTemplateDocx,
+} from '../services/docxGeneratorService';
+
+type ExamFilterType =
+  | 'ALL'
+  | 'ASAS_GANJIL'
+  | 'ASAS_GENAP'
+  | 'ASAJ'
+  | 'ASTS'
+  | 'DSMART'
+  | 'Olimpiade';
 
 export const AssessmentBankView: React.FC = () => {
-  const { state, currentUser, deleteAssessment, updateSchoolInfo, setCurrentView, setSelectedAssessmentId, showToast } = useApp();
+  const {
+    state,
+    currentUser,
+    saveAssessment,
+    deleteAssessment,
+    setCurrentView,
+    setSelectedAssessmentId,
+    showToast,
+  } = useApp();
   const { t } = useLanguage();
 
-  const [bankTab, setBankTab] = useState<'PACKAGES' | 'ASSIGNMENTS'>('PACKAGES');
-  const [filterType, setFilterType] = useState<'ALL' | 'ASTS' | 'ASAS' | 'ASAJ' | 'DSMART' | 'Olimpiade'>('ALL');
-  const [filterClass, setFilterClass] = useState<string>('ALL');
-  const [filterPeriod, setFilterPeriod] = useState<'ACTIVE' | 'ALL'>('ACTIVE');
+  const [bankTab, setBankTab] = useState<'PACKAGES' | 'ASTS_ESSAY' | 'ASSIGNMENTS'>('PACKAGES');
+  const [filterType, setFilterType] = useState<ExamFilterType>('ALL');
+  const [filterYear, setFilterYear] = useState<string>('ACTIVE');
+  const [filterGradeOrClass, setFilterGradeOrClass] = useState<string>('ALL');
+  const [filterSubject, setFilterSubject] = useState<string>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'COMPLETE' | 'INCOMPLETE'>('ALL');
+
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isUploadSTSModalOpen, setIsUploadSTSModalOpen] = useState(false);
   const [editingAssessment, setEditingAssessment] = useState<Assessment | null>(null);
@@ -69,12 +94,22 @@ export const AssessmentBankView: React.FC = () => {
   const [isOlimpiadeModalOpen, setIsOlimpiadeModalOpen] = useState(false);
   const [selectedOlimpiadeTitle, setSelectedOlimpiadeTitle] = useState('');
 
+  // Bank Soal Upgrade Modals: Template .docx Profile, Smart Import .docx, and Word Export Config
+  const [isTemplateDocxOpen, setIsTemplateDocxOpen] = useState(false);
+  const [templatePaperSize, setTemplatePaperSize] = useState<DocxPaperSize>('F4');
+  const [downloadingTemplateProfile, setDownloadingTemplateProfile] = useState<DocxTemplateProfile | null>(null);
+
+  const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
+  const [wordExportTarget, setWordExportTarget] = useState<Assessment | null>(null);
+  const [wordExportMode, setWordExportMode] = useState<DocxExportMode>('guru');
+  const [wordExportPaperSize, setWordExportPaperSize] = useState<DocxPaperSize>('F4');
+  const [wordRenderAksaraImg, setWordRenderAksaraImg] = useState<boolean>(false);
+  const [isGeneratingWord, setIsGeneratingWord] = useState(false);
+
   if (!state || !currentUser) return null;
 
   const isAdmin = currentUser.role === 'admin';
-  const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  // Role filtering with strict matching for Admin-managed teacher subjects with double-lookup
   const assignedSubjects = useMemo(() => {
     const subs = new Set<string>();
     if (Array.isArray(currentUser.mataPelajaran)) {
@@ -96,35 +131,95 @@ export const AssessmentBankView: React.FC = () => {
     return Array.from(subs);
   }, [currentUser, state.subjects]);
 
-  const allList = state.assessments.filter((a) => {
-    if (!a) return false;
+  const availableYears = useMemo(() => {
+    const yrs = new Set<string>();
+    if (state.schoolInfo.tahunAjaranAktif) yrs.add(state.schoolInfo.tahunAjaranAktif);
+    state.assessments.forEach((a) => {
+      if (a?.tahunAjaran) yrs.add(a.tahunAjaran);
+    });
+    return Array.from(yrs).sort().reverse();
+  }, [state.assessments, state.schoolInfo.tahunAjaranAktif]);
 
-    // Filter by period if user specifically selected 'ACTIVE'
-    if (filterPeriod === 'ACTIVE') {
-      const activeYear = state.schoolInfo.tahunAjaranAktif;
-      const activeSem = state.schoolInfo.semesterAktif;
-      const periodMatch = a.tahunAjaran === activeYear && a.semester === activeSem;
-      const isOwner =
-        a.guruId === currentUser.id ||
-        (a.guruPengampu && currentUser.nama && a.guruPengampu.toLowerCase().includes(currentUser.nama.toLowerCase()));
+  const availableSubjects = useMemo(() => {
+    const map = new Set<string>();
+    state.subjects.forEach((s) => {
+      if (s?.nama) map.add(s.nama);
+    });
+    state.assessments.forEach((a) => {
+      if (a?.mataPelajaran) map.add(a.mataPelajaran);
+    });
+    return Array.from(map).sort();
+  }, [state.subjects, state.assessments]);
 
-      if (!periodMatch && !isOwner) {
+  const allList = useMemo(() => {
+    return state.assessments.filter((a) => {
+      if (!a) return false;
+      if (filterYear === 'ACTIVE') {
+        const activeYear = state.schoolInfo.tahunAjaranAktif;
+        const activeSem = state.schoolInfo.semesterAktif;
+        const periodMatch = a.tahunAjaran === activeYear && a.semester === activeSem;
+        const isOwner =
+          a.guruId === currentUser.id ||
+          (a.guruPengampu && currentUser.nama && a.guruPengampu.toLowerCase().includes(currentUser.nama.toLowerCase()));
+        if (!periodMatch && !isOwner) return false;
+      } else if (filterYear !== 'ALL') {
+        if (a.tahunAjaran !== filterYear) return false;
+      }
+
+      if (isAdmin) return true;
+      if (assignedSubjects.includes('semua mata pelajaran')) return true;
+      if (a.guruId === currentUser.id) return true;
+      if (a.guruPengampu && currentUser.nama && a.guruPengampu.toLowerCase().includes(currentUser.nama.toLowerCase())) return true;
+      return assignedSubjects.includes((a.mataPelajaran || '').toLowerCase().trim());
+    });
+  }, [state.assessments, filterYear, state.schoolInfo, currentUser, isAdmin, assignedSubjects]);
+
+  const computeCompleteness = (asm: Assessment) => {
+    const mcqTotal = asm.mcqQuestions?.length || 0;
+    const essayTotal = asm.essayRubrik?.length || 0;
+    const total = mcqTotal + essayTotal;
+    const mcqKeyed = (asm.mcqQuestions || []).filter(
+      (q) => Boolean(q.kunci?.trim()) || (q.kunciMulti?.length ?? 0) > 0
+    ).length;
+    const essayKeyed = (asm.essayRubrik || []).filter((e) => Boolean(e.kunciJawaban?.trim())).length;
+    const keyed = mcqKeyed + essayKeyed;
+    const isComplete = total > 0 && keyed === total;
+    return { total, keyed, mcqTotal, essayTotal, isComplete };
+  };
+
+  const filtered = useMemo(() => {
+    return allList.filter((a) => {
+      if (filterType === 'ASAS_GANJIL') {
+        if (a.jenis !== 'ASAS' || a.semester !== 'Ganjil') return false;
+      } else if (filterType === 'ASAS_GENAP') {
+        if (a.jenis !== 'ASAS' || a.semester !== 'Genap') return false;
+      } else if (filterType !== 'ALL' && a.jenis !== filterType) {
         return false;
       }
-    }
 
-    if (isAdmin) return true;
-    if (assignedSubjects.includes('semua mata pelajaran')) return true;
-    if (a.guruId === currentUser.id) return true;
-    if (a.guruPengampu && currentUser.nama && a.guruPengampu.toLowerCase().includes(currentUser.nama.toLowerCase())) return true;
-    return assignedSubjects.includes((a.mataPelajaran || '').toLowerCase().trim());
-  });
+      if (filterGradeOrClass === 'TINGKAT_X') {
+        if (!/(^|[^A-Z0-9])(X|10)(?![A-Z0-9])/i.test(a.kelas || '')) return false;
+      } else if (filterGradeOrClass === 'TINGKAT_XI') {
+        if (!/(^|[^A-Z0-9])(XI|11)(?![A-Z0-9])/i.test(a.kelas || '')) return false;
+      } else if (filterGradeOrClass === 'TINGKAT_XII') {
+        if (!/(^|[^A-Z0-9])(XII|12)(?![A-Z0-9])/i.test(a.kelas || '')) return false;
+      } else if (filterGradeOrClass !== 'ALL') {
+        if (!isClassMatch(a.kelas, filterGradeOrClass)) return false;
+      }
 
-  const filtered = allList.filter((a) => {
-    if (filterType !== 'ALL' && a.jenis !== filterType) return false;
-    if (filterClass !== 'ALL' && !isClassMatch(a.kelas, filterClass)) return false;
-    return true;
-  });
+      if (filterSubject !== 'ALL' && (a.mataPelajaran || '').toLowerCase().trim() !== filterSubject.toLowerCase().trim()) {
+        return false;
+      }
+
+      if (filterStatus !== 'ALL') {
+        const comp = computeCompleteness(a);
+        if (filterStatus === 'COMPLETE' && !comp.isComplete) return false;
+        if (filterStatus === 'INCOMPLETE' && comp.isComplete) return false;
+      }
+
+      return true;
+    });
+  }, [allList, filterType, filterGradeOrClass, filterSubject, filterStatus]);
 
   const handleCreateNew = () => {
     setEditingAssessment(null);
@@ -139,7 +234,7 @@ export const AssessmentBankView: React.FC = () => {
   const handleDelete = async () => {
     if (!deleteConfirmId) return;
     const targetId = deleteConfirmId;
-    setDeleteConfirmId(null); // Instantly close modal (Optimistic UX)
+    setDeleteConfirmId(null);
     await deleteAssessment(targetId);
   };
 
@@ -152,19 +247,127 @@ export const AssessmentBankView: React.FC = () => {
     }
   };
 
-  const handleExportWord = async (asm: Assessment) => {
-    const hasMcq = (asm.mcqQuestions?.length || 0) > 0;
-    if (asm.jenis === 'ASTS' && !hasMcq) {
-      await exportASTSSoalWord(asm, state.schoolInfo);
-    } else {
-      await exportASASSoalWord(asm, state.schoolInfo);
+  const openWordExportOptions = (asm: Assessment) => {
+    setWordExportTarget(asm);
+    setWordExportPaperSize(asm.kertasSize || 'F4');
+    setWordRenderAksaraImg(Boolean(asm.renderAksaraAsImage));
+  };
+
+  const handleExecuteWordExport = async () => {
+    if (!wordExportTarget) return;
+    setIsGeneratingWord(true);
+    try {
+      const hasMcq = (wordExportTarget.mcqQuestions?.length || 0) > 0;
+      if (wordExportTarget.jenis === 'ASTS' && !hasMcq) {
+        const astsBank = {
+          ...assessmentToAstsBank(wordExportTarget),
+          paperSize: wordExportPaperSize,
+          renderAksaraAsImage: wordRenderAksaraImg,
+        };
+        if (wordExportMode === 'guru') {
+          await generateAstsAnswerKeyDocx(astsBank, state.schoolInfo);
+        } else {
+          await generateAstsQuestionSheetDocx(astsBank, state.schoolInfo);
+        }
+      } else {
+        await generateAssessmentDocx(wordExportTarget, state.schoolInfo, {
+          mode: wordExportMode,
+          paperSize: wordExportPaperSize,
+          renderAksaraAsImage: wordRenderAksaraImg,
+        });
+      }
+      showToast(
+        'Naskah Word (.docx) Diunduh',
+        `${wordExportMode === 'guru' ? 'Naskah Arsip Guru' : 'Naskah Siswa'} ukuran ${wordExportPaperSize} berhasil dibuat.`,
+        'success'
+      );
+      setWordExportTarget(null);
+    } catch (err: any) {
+      showToast('Gagal Export Word', err?.message || 'Terjadi kesalahan saat membuat file .docx.', 'error');
+    } finally {
+      setIsGeneratingWord(false);
     }
   };
 
-  const handleExportAnalysisPDF = async (asm: Assessment) => {
-    if (state?.schoolInfo) {
-      await exportItemAnalysisPDF(asm, state.schoolInfo);
+  const handleDownloadTemplateProfile = async (profile: DocxTemplateProfile) => {
+    setDownloadingTemplateProfile(profile);
+    try {
+      await generateTemplateDocx(profile, state.schoolInfo, templatePaperSize);
+      showToast('Template .docx Diunduh', `Template profil siap diisi pada ukuran ${templatePaperSize}.`, 'success');
+      setIsTemplateDocxOpen(false);
+    } catch (err: any) {
+      showToast('Gagal Membuat Template', err?.message || 'Gagal mengunduh template .docx.', 'error');
+    } finally {
+      setDownloadingTemplateProfile(null);
     }
+  };
+
+  const handleApplySmartImportDashboard = async (payload: SmartImportApplyPayload) => {
+    const inferredJenis: Assessment['jenis'] =
+      filterType === 'ASAJ' ? 'ASAJ' : filterType === 'ASTS' ? 'ASTS' : 'ASAS';
+    const inferredSem: 'Ganjil' | 'Genap' =
+      filterType === 'ASAS_GANJIL'
+        ? 'Ganjil'
+        : filterType === 'ASAS_GENAP'
+        ? 'Genap'
+        : state.schoolInfo.semesterAktif || 'Genap';
+
+    const matchedSub = payload.metadata.mataPelajaran
+      ? state.subjects.find(
+          (s) => s.nama.toLowerCase().trim() === payload.metadata.mataPelajaran!.toLowerCase().trim()
+        )
+      : undefined;
+
+    const mapelName =
+      matchedSub?.nama ||
+      payload.metadata.mataPelajaran ||
+      (Array.isArray(currentUser.mataPelajaran) && currentUser.mataPelajaran[0]) ||
+      state.subjects[0]?.nama ||
+      'Mata Pelajaran';
+
+    const targetKelas =
+      payload.metadata.kelas ||
+      (filterGradeOrClass !== 'ALL' && !filterGradeOrClass.startsWith('TINGKAT_')
+        ? filterGradeOrClass
+        : state.classes[0]?.nama || 'X.1');
+
+    const newAsm: Assessment = {
+      id: `asm-${Date.now()}`,
+      guruId: currentUser.id,
+      jenis: inferredJenis,
+      judul:
+        payload.metadata.judul ||
+        `BANK SOAL ${inferredJenis} ${inferredSem.toUpperCase()} - ${mapelName.toUpperCase()} T.P ${state.schoolInfo.tahunAjaranAktif}`,
+      mataPelajaran: mapelName,
+      kelas: targetKelas,
+      fase: /XII|12|XI|11/i.test(targetKelas) ? 'Fase F' : 'Fase E',
+      tahunAjaran: state.schoolInfo.tahunAjaranAktif || '2025/2026',
+      semester: inferredSem,
+      hariTanggal: payload.metadata.hariTanggal || '-',
+      pukul: '07.30 - 09.00 WIB',
+      waktuMenit: payload.metadata.waktuMenit || 90,
+      guruPengampu: currentUser.nama,
+      kktp: matchedSub?.kktp || 75,
+      jumlahSoal: payload.mcqQuestions.length + payload.essayRubrik.length,
+      petunjukUmum:
+        'Pilihlah salah satu jawaban yang paling tepat (A, B, C, D, atau E) pada lembar jawaban yang tersedia.',
+      essayRubrik: payload.essayRubrik,
+      mcqQuestions: payload.mcqQuestions,
+      readingPassages: payload.readingPassages.length > 0 ? payload.readingPassages : undefined,
+      submissions: [],
+      kertasSize: 'F4',
+      createdAt: new Date().toISOString(),
+    };
+
+    // Open in editor so teacher can confirm kelas/rombel/jadwal or save right away
+    await saveAssessment(newAsm);
+    setEditingAssessment(newAsm);
+    setIsCreateModalOpen(true);
+    showToast(
+      'Paket Soal Terbuat dari .docx',
+      `${payload.mcqQuestions.length} soal & ${payload.readingPassages.length} stimulus disimpan. Silakan cek detail kelas & jadwal.`,
+      'success'
+    );
   };
 
   const handleOpenGrading = (asmId: string) => {
@@ -181,485 +384,665 @@ export const AssessmentBankView: React.FC = () => {
   const activeExamName = state.examManagement?.activeExamName || 'Semua Jenis Ujian CBT';
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap mb-1">
+    <div className="space-y-5">
+      {/* Header & Quick Action Toolbar */}
+      <div className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <FileQuestion className="w-5 h-5 text-indigo-600" />
-              {t('bank.title', 'Manajemen Bank Asesmen & Koreksi (ASTS, ASAS, CBT)')}
+              <FileQuestion className="w-5 h-5 text-indigo-600 shrink-0" />
+              <span>{t('bank.title', 'Manajemen Bank Soal ASAS, ASAJ & ASTS')}</span>
             </h2>
-            {activeExamType !== 'SEMUA' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Sesi Aktif: {activeExamName}
-              </span>
-            )}
+            <p className="text-xs text-slate-500">
+              {t(
+                'bank.subtitle',
+                'Penyusunan naskah ujian standar sekolah, Smart Import .docx (OOXML), dan koreksi CBT/AI Vision'
+              )}
+              {activeExamType !== 'SEMUA' && (
+                <span className="text-emerald-700 font-semibold"> · Sesi Aktif: {activeExamName}</span>
+              )}
+            </p>
           </div>
-          <p className="text-xs text-slate-500">
-            {t(
-              'bank.subtitle',
-              'Penyusunan modul & paket bank soal CBT (ASTS, ASAS, Simulasi DSMART, Seleksi OSN / Olimpiade) serta koreksi AI Vision'
-            )}
-          </p>
+
+          {/* Quick Action Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsTemplateDocxOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-xs cursor-pointer transition-colors"
+              title="Unduh Template Word (.docx) sesuai profil mata pelajaran"
+            >
+              <Download className="w-4 h-4 text-indigo-600" />
+              <span>Download Template (.docx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSmartImportOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors"
+              title="Unggah file Word (.docx) terpadu atau soal + kunci terpisah dengan Live Verification"
+            >
+              <Upload className="w-4 h-4 text-amber-300" />
+              <span>Upload Soal (.docx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCreateNew}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t('bank.btn_create', 'Buat Soal Baru')}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-col gap-2 shrink-0 lg:items-end">
-          {/* Baris Utama - Upload Daftar Nilai & Buat Asesmen Baru */}
+        {/* Secondary Utilities Strip */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setBankTab('PACKAGES')}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
+                bankTab === 'PACKAGES'
+                  ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Paket Bank Soal ({allList.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBankTab('ASTS_ESSAY')}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
+                bankTab === 'ASTS_ESSAY'
+                  ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Bank Soal ASTS / STS (Essay)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBankTab('ASSIGNMENTS')}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
+                bankTab === 'ASSIGNMENTS'
+                  ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Tugas Pembuatan Soal ({state.examManagement?.teacherAssignments?.length || 0})</span>
+            </button>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsUploadSTSModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-700 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-md shadow-emerald-600/30 transition-all cursor-pointer active:scale-95"
-              title="Unggah file Excel daftar nilai siswa untuk ASTS, ASAS, Formatif, atau SLM"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs cursor-pointer"
             >
-              <CloudUpload className="w-4 h-4 text-emerald-100" />
+              <CloudUpload className="w-3.5 h-3.5" />
               <span>Upload Daftar Nilai</span>
             </button>
 
             <button
-              onClick={handleCreateNew}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer active:scale-95"
-            >
-              <Plus className="w-4 h-4 text-white" />
-              <span>{t('bank.btn_create', 'Buat / Unggah Soal Asesmen')}</span>
-            </button>
-          </div>
-
-          {/* Baris Sekunder (Diletakkan di Bawahnya) - Akses Cepat Berita Acara, Panduan Template & Google Drive */}
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 w-full lg:w-auto lg:justify-end">
-            <button
               type="button"
               onClick={() => setIsTemplateGuideOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 border border-amber-300 font-bold text-xs transition-all cursor-pointer shadow-2xs"
-              title="Panduan Format Soal Word & Excel"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-xs cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5 text-amber-600" />
-              <span>Panduan Format Soal</span>
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Template Excel</span>
             </button>
 
             <button
               type="button"
               onClick={() => setCurrentView('berita-acara')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 border border-indigo-200 font-bold text-xs transition-all cursor-pointer shadow-2xs"
-              title="Buka Menu Berita Acara ASTS & ASAS"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
             >
               <ClipboardCheck className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Berita Acara ASTS &amp; ASAS</span>
+              <span>Berita Acara</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setIsDriveModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-800 border border-emerald-200 font-bold text-xs transition-all cursor-pointer shadow-2xs"
-              title="Buka Folder Google Drive Bank Soal di Tab Baru"
+              onClick={() => setIsDriveModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
             >
               <FolderOpen className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Google Drive {filterType === 'ASAS' ? 'ASAS' : filterType === 'ASTS' ? 'ASTS' : 'Bank Soal'}</span>
-              <ExternalLink className="w-3 h-3 text-emerald-600" />
+              <span>Google Drive</span>
+              <ExternalLink className="w-3 h-3 text-slate-500" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Tab Switcher: Paket Bank Soal vs Tugas Pembuatan Soal Guru (Multi-Role) */}
-      <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 w-fit">
-        <button
-          type="button"
-          onClick={() => setBankTab('PACKAGES')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-            bankTab === 'PACKAGES'
-              ? 'bg-white text-indigo-700 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Layers className="w-4 h-4 text-indigo-600" />
-          <span>Paket Asesmen &amp; Bank Soal ({allList.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setBankTab('ASSIGNMENTS')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-            bankTab === 'ASSIGNMENTS'
-              ? 'bg-white text-indigo-700 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <BookOpen className="w-4 h-4 text-indigo-600" />
-          <span>Tugas Pembuatan Soal ({state.examManagement?.teacherAssignments?.length || 0})</span>
-        </button>
-      </div>
-
-      {bankTab === 'ASSIGNMENTS' ? (
+      {bankTab === 'ASTS_ESSAY' ? (
+        <AstsBankDashboard />
+      ) : bankTab === 'ASSIGNMENTS' ? (
         <TeacherQuestionAssignmentsPanel
-          onStartCrafting={(asgn) => {
+          onStartCrafting={() => {
             setEditingAssessment(null);
             setIsCreateModalOpen(true);
           }}
         />
       ) : (
         <>
-            {/* Banner Sesi Ujian Aktif Ditetapkan Sekolah */}
-      {activeExamType !== 'SEMUA' && (
-        <div
-          className={`p-4 sm:p-5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            activeExamType === 'Olimpiade'
-              ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white border-amber-600 shadow-md'
-              : activeExamType === 'DSMART'
-              ? 'bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white border-emerald-500 shadow-md'
-              : activeExamType === 'ASTS'
-              ? 'bg-gradient-to-r from-indigo-900 via-slate-900 to-indigo-950 text-white border-indigo-500 shadow-md'
-              : 'bg-gradient-to-r from-sky-900 via-indigo-900 to-slate-900 text-white border-sky-500 shadow-md'
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
-              <Radio className="w-5 h-5 animate-pulse" />
+          {/* Centralized Dashboard Filter Bar */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+            {/* Exam Type Quick Filter Tabs */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { id: 'ALL', label: `Semua (${allList.length})` },
+                  { id: 'ASAS_GANJIL', label: 'ASAS Ganjil' },
+                  { id: 'ASAS_GENAP', label: 'ASAS Genap' },
+                  { id: 'ASAJ', label: 'ASAJ (Kelas XII)' },
+                  { id: 'ASTS', label: 'ASTS (Essay)' },
+                  { id: 'DSMART', label: "D'SMART" },
+                  { id: 'Olimpiade', label: 'OSN / Olimpiade' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterType(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                    filterType === tab.id
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 border border-white/30 text-white">
-                  Sesi Ujian Aktif Sekolah
-                </span>
-                <span className="font-black text-sm text-white">{activeExamName}</span>
+
+            {/* Secondary Attribute Filters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tahun Pelajaran</label>
+                <select
+                  value={filterYear}
+                  onChange={(e) => setFilterYear(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                >
+                  <option value="ACTIVE">Periode Aktif ({state.schoolInfo.tahunAjaranAktif})</option>
+                  <option value="ALL">Semua Tahun Pelajaran</option>
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      T.P {yr}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <p className="text-xs text-white/90 font-medium mt-0.5">
-                {activeExamType === 'Olimpiade'
-                  ? 'Admin/Operator menetapkan sesi Seleksi OSN / Olimpiade Sains. Ketika membuat bank soal baru, sistem otomatis menyesuaikan ke template 30 butir soal HOTS kompetisi sains.'
-                  : activeExamType === 'DSMART'
-                  ? "Admin/Operator menetapkan sesi Simulasi D'SMART Lampung. Pembuatan bank soal otomatis mengacu pada 50 butir soal HOTS 4 Instrumen Disdikbud."
-                  : activeExamType === 'ASTS'
-                  ? 'Admin/Operator menetapkan sesi ASTS. Pembuatan bank soal difokuskan pada format Essay HOTS & Rubrik Penilaian.'
-                  : 'Admin/Operator menetapkan sesi ASAS. Pembuatan bank soal difokuskan pada format Pilihan Ganda 40/50 butir.'}
-              </p>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tingkat / Kelas</label>
+                <select
+                  value={filterGradeOrClass}
+                  onChange={(e) => setFilterGradeOrClass(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                >
+                  <option value="ALL">Semua Tingkat &amp; Kelas</option>
+                  <option value="TINGKAT_X">Tingkat Kelas X</option>
+                  <option value="TINGKAT_XI">Tingkat Kelas XI</option>
+                  <option value="TINGKAT_XII">Tingkat Kelas XII</option>
+                  {state.classes.map((c) => (
+                    <option key={c.id} value={c.nama}>
+                      Kelas {c.nama}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Mata Pelajaran</label>
+                <select
+                  value={filterSubject}
+                  onChange={(e) => setFilterSubject(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                >
+                  <option value="ALL">Semua Mata Pelajaran</option>
+                  {availableSubjects.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Status Kelengkapan</label>
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value as any)}
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                >
+                  <option value="ALL">Semua Status ({allList.length})</option>
+                  <option value="COMPLETE">Lengkap (Soal &amp; Kunci Terisi)</option>
+                  <option value="INCOMPLETE">Belum Lengkap (Perlu Lengkapi Kunci/Soal)</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
-            {activeExamType === 'Olimpiade' && (
+          {/* Empty State */}
+          {filtered.length === 0 && (
+            <div className="p-10 rounded-3xl bg-white border border-slate-200 text-center space-y-3">
+              <FileQuestion className="w-10 h-10 text-slate-300 mx-auto" />
+              <div className="text-sm font-bold text-slate-800">Tidak ada paket soal sesuai filter yang dipilih</div>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Anda dapat membuat paket baru, mengubah filter di atas, atau langsung mengimpor file Word (.docx) melalui tombol Smart Import.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsSmartImportOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                >
+                  Upload Soal (.docx)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateNew}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Buat Soal Baru
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Assessment Cards Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filtered.map((asm) => {
+              const isASTS = asm.jenis === 'ASTS';
+              const comp = computeCompleteness(asm);
+              const subCount = asm.submissions?.length || 0;
+              const draftCount = (asm.submissions || []).filter(
+                (s) =>
+                  (s.statusKoreksi || '').toLowerCase().includes('draf') ||
+                  (s.statusKoreksi || '').toLowerCase().includes('draft')
+              ).length;
+              const method = resolveExamMethod(asm.mataPelajaran, asm, null, state.subjects);
+
+              return (
+                <div
+                  key={asm.id}
+                  className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    {/* Metadata Line (No Static Pill Clutter) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="font-bold text-indigo-700 tabular-nums">
+                        {asm.jenis === 'DSMART' ? "Simulasi D'SMART" : asm.jenis} · {asm.kelas} ({asm.fase})
+                        {(!isASTS || comp.mcqTotal > 0) && (
+                          <span className="text-slate-500 font-semibold">
+                            {' '}
+                            · {method === 'PAPER' ? 'Mode Kertas' : 'Mode CBT'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums">
+                        {comp.isComplete ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Lengkap ({comp.keyed}/{comp.total} Kunci)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-amber-700">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            {comp.keyed}/{comp.total || asm.jumlahSoal || 0} Kunci
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="font-bold text-base text-slate-900 leading-snug">{asm.mataPelajaran}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{asm.judul}</p>
+                    </div>
+
+                    {/* Details Block */}
+                    <div className="p-3.5 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-100 text-slate-600 tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Guru Pengampu</span>
+                        <span className="font-bold text-slate-800 text-right truncate">
+                          {formatAcademicTitles(asm.guruPengampu)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Periode &amp; Butir Soal</span>
+                        <span className="font-semibold text-slate-700">
+                          T.P {asm.tahunAjaran} ({asm.semester}) ·{' '}
+                          {comp.mcqTotal > 0 && comp.essayTotal > 0
+                            ? `${comp.mcqTotal} PG + ${comp.essayTotal} Essay`
+                            : comp.essayTotal > 0
+                            ? `${comp.essayTotal} Essay`
+                            : `${comp.mcqTotal || asm.jumlahSoal || 0} PG`}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Hasil Koreksi</span>
+                        <span className="font-bold text-indigo-700">
+                          {subCount} Lembar Jawaban
+                          {draftCount > 0 ? ` (${draftCount} draf)` : ''}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons Toolbar */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewAssessment(asm)}
+                      className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4 text-indigo-600" />
+                      <span>{t('action.preview', 'Preview Naskah Lengkap & Kunci')}</span>
+                    </button>
+
+                    {(asm.jenis === 'Olimpiade' || (asm.mataPelajaran || '').toLowerCase().includes('olimpiade')) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedOlimpiadeTitle(asm.judul || asm.mataPelajaran);
+                          setIsOlimpiadeModalOpen(true);
+                        }}
+                        className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Medal className="w-3.5 h-3.5" />
+                        <span>Administrasi Olimpiade</span>
+                      </button>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => handleExportPDF(asm)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[11px] font-semibold cursor-pointer"
+                          title="Export PDF Naskah Soal"
+                        >
+                          <Printer className="w-3 h-3 text-indigo-600" />
+                          <span>PDF</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openWordExportOptions(asm)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200/80 rounded-lg text-[11px] font-semibold cursor-pointer"
+                          title="Download Naskah Soal (.docx) — Naskah Siswa atau Arsip Guru"
+                        >
+                          <FileText className="w-3 h-3 text-sky-600" />
+                          <span>Naskah .docx</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRaport(asm.id)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-semibold cursor-pointer"
+                          title="Buka Lembar Raport"
+                        >
+                          <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
+                          <span>{t('nav.raport', 'Raport')}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setAnalysisAssessment(asm)}
+                          className="p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-xs font-bold border border-amber-200/80 cursor-pointer"
+                          title="Analisis Butir Soal"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5 text-amber-600" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenGrading(asm.id)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          <ScanEye className="w-3.5 h-3.5" />
+                          <span>{t('Pindai AI', 'Pindai AI')}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(asm)}
+                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                          title="Edit Paket Soal"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(asm.id)}
+                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          title="Hapus Paket Soal"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Modal: Download Template (.docx) Profil Mapel */}
+      {isTemplateDocxOpen && (
+        <div
+          onClick={() => setIsTemplateDocxOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-slate-800"
+          >
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Download className="w-5 h-5 text-indigo-300" />
+                <div>
+                  <h4 className="font-bold text-sm">Download Template Soal Word (.docx)</h4>
+                  <p className="text-[11px] text-slate-300">Sudah memuat Kop Surat Resmi &amp; Petunjuk Standar Sekolah</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsOlimpiadeModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-white text-amber-900 font-black text-xs hover:bg-amber-50 active:scale-95 shadow-md flex items-center gap-1.5 transition-all cursor-pointer"
+                onClick={() => setIsTemplateDocxOpen(false)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
               >
-                <Medal className="w-4 h-4 text-amber-700" />
-                <span>Dokumen Olimpiade</span>
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleCreateNew}
-              className="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/40 text-white font-black text-xs active:scale-95 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Garap Soal Sesuai Sesi Aktif</span>
-            </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="font-bold text-slate-700">Ukuran Kertas Template:</span>
+                <div className="flex items-center gap-1.5">
+                  {(['F4', 'A4'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setTemplatePaperSize(sz)}
+                      className={`px-3 py-1 rounded-lg font-bold cursor-pointer ${
+                        templatePaperSize === sz
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white border border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      {sz === 'F4' ? 'F4 (21.59 x 33 cm)' : 'A4 (21 x 29.7 cm)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    { id: 'umum', title: 'Profil Umum & Tabel', desc: 'Soal standar + contoh tabel data & tabel kunci 2-kolom' },
+                    { id: 'bahasa', title: 'Bahasa / Wacana', desc: 'Dilengkapi format stimulus teks kelompok nomor (1–2)' },
+                    { id: 'eksakta', title: 'Matematika / Eksakta', desc: 'Menggunakan Word Equation (OMML) pecahan, akar & derajat' },
+                    { id: 'lampung', title: 'Aksara Lampung', desc: 'Format teks Aksara Lampung (Kaganga) siap ketik & parse' },
+                  ] as const
+                ).map((prof) => (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    disabled={downloadingTemplateProfile !== null}
+                    onClick={() => handleDownloadTemplateProfile(prof.id)}
+                    className="p-3.5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 text-left space-y-1 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="font-bold text-slate-900 flex items-center justify-between">
+                      <span>{prof.title}</span>
+                      <Download className="w-3.5 h-3.5 text-indigo-600" />
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-snug">{prof.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-semibold text-slate-700">{t('action.filter', 'Filter Modul')}:</span>
-          <div className="flex gap-1.5">
-            <button
-              onClick={() => setFilterType('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                filterType === 'ALL'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {t('action.all', 'Semua')} ({allList.length})
-            </button>
-            <button
-              onClick={() => setFilterType('ASTS')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                filterType === 'ASTS'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <span>ASTS (Essay)</span>
-              {activeExamType === 'ASTS' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" title="Sesi Aktif Sekolah" />
-              )}
-            </button>
-            <button
-              onClick={() => setFilterType('ASAS')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                filterType === 'ASAS'
-                  ? 'bg-sky-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <span>ASAS (Pilihan Ganda)</span>
-              {activeExamType === 'ASAS' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" title="Sesi Aktif Sekolah" />
-              )}
-            </button>
-            <button
-              onClick={() => setFilterType('ASAJ')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                filterType === 'ASAJ'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>ASAJ (Kelas XII)</span>
-            </button>
-            <button
-              onClick={() => setFilterType('DSMART')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                filterType === 'DSMART'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-              }`}
-            >
-              <span>Simulasi D'SMART</span>
-              {activeExamType === 'DSMART' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" title="Sesi Aktif Sekolah" />
-              )}
-            </button>
-            <button
-              onClick={() => setFilterType('Olimpiade')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                filterType === 'Olimpiade'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
-              }`}
-            >
-              <span>Seleksi OSN / Olimpiade</span>
-              {activeExamType === 'Olimpiade' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" title="Sesi Aktif Sekolah" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500">{t('assessment.class', 'Kelas')}:</span>
-          <select
-            value={filterClass}
-            onChange={(e) => setFilterClass(e.target.value)}
-            className="p-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+      {/* Modal: Download Naskah Soal (.docx) Options */}
+      {wordExportTarget && (
+        <div
+          onClick={() => setWordExportTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden text-slate-800"
           >
-            <option value="ALL">{t('Semua Kelas', 'Semua Kelas')}</option>
-            {state.classes.map((c) => (
-              <option key={c.id} value={c.nama}>
-                {t('Kelas', 'Kelas')} {c.nama}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Assessment Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.map((asm) => {
-          const isASTS = asm.jenis === 'ASTS';
-          const mcqCount = asm.mcqQuestions?.length || 0;
-          const essayCount = asm.essayRubrik?.length || 0;
-          const hasMcq = mcqCount > 0;
-          const hasEssay = essayCount > 0;
-          const questionBadgeLabel =
-            hasMcq && hasEssay
-              ? `${mcqCount} PG + ${essayCount} Essay`
-              : hasEssay
-              ? `${essayCount} Soal Essay`
-              : hasMcq
-              ? `${mcqCount} ${asm.jenis === 'DSMART' ? 'PG HOTS' : 'Soal PG'}`
-              : `${asm.jumlahSoal || (isASTS ? 10 : 50)} ${asm.jenis === 'DSMART' ? 'PG HOTS' : isASTS ? 'Soal Essay' : 'Soal PG'}`;
-          const subCount = asm.submissions?.length || 0;
-          const draftCount = (asm.submissions || []).filter(
-            (s) =>
-              (s.statusKoreksi || '').toLowerCase().includes('draf') ||
-              (s.statusKoreksi || '').toLowerCase().includes('draft')
-          ).length;
-          const verifiedCount = subCount - draftCount;
-
-          return (
-            <div
-              key={asm.id}
-              className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider ${
-                        asm.jenis === 'DSMART'
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : isASTS && !hasMcq
-                          ? 'bg-indigo-100 text-indigo-800'
-                          : 'bg-sky-100 text-sky-800'
-                      }`}
-                    >
-                      {asm.jenis === 'DSMART' ? "Simulasi D'SMART" : asm.jenis} • {questionBadgeLabel}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold">
-                      {asm.kelas} ({asm.fase})
-                    </span>
-                    {(!isASTS || hasMcq) && (() => {
-                      const method = resolveExamMethod(asm.mataPelajaran, asm, null, state.subjects);
-                      return (
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                            method === 'PAPER'
-                              ? 'bg-amber-50 text-amber-800 border-amber-300'
-                              : 'bg-sky-50 text-sky-700 border-sky-200'
-                          }`}
-                        >
-                          {method === 'PAPER' ? 'Mode Kertas' : 'Mode CBT'}
-                        </span>
-                      );
-                    })()}
-                  </div>
-
-                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title="Rentang Interval KKTP Kurikulum Merdeka: 0-60 (Kurang), 61-70 (Cukup), 71-80 (Baik), 81-100 (Sangat Baik)">
-                    KKTP Merdeka
-                  </span>
-                </div>
-
-                <h3 className="font-bold text-base text-slate-900 leading-snug mt-1">
-                  {asm.mataPelajaran}
-                </h3>
-                <p className="text-xs text-slate-500 mt-1 line-clamp-1">{asm.judul}</p>
-
-                <div className="mt-4 p-3 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-100 text-slate-600">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Guru Pengampu:</span>
-                    <span className="font-bold text-slate-800">{formatAcademicTitles(asm.guruPengampu)}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Tahun Ajaran / Semester:</span>
-                    <span className="font-semibold text-slate-700">
-                      T.P {asm.tahunAjaran} ({asm.semester})
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Hasil Koreksi Tersimpan:</span>
-                    <div className="text-right">
-                      <span className="font-bold text-indigo-700">{subCount} Lembar Jawaban</span>
-                      {draftCount > 0 && (
-                        <span className="block text-[10px] text-amber-700 font-extrabold">({draftCount} draf koreksi tersimpan)</span>
-                      )}
-                    </div>
-                  </div>
-                  {subCount > 0 && (
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[10.5px]">
-                      <span className="text-slate-500">Bukti Otentik:</span>
-                      <span className="font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        {verifiedCount} Sah • {draftCount} Draf
-                      </span>
-                    </div>
-                  )}
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <FileText className="w-5 h-5 text-sky-300" />
+                <div>
+                  <h4 className="font-bold text-sm">Download Naskah Soal (.docx)</h4>
+                  <p className="text-[11px] text-slate-300 truncate max-w-[260px]">
+                    {wordExportTarget.mataPelajaran} · {wordExportTarget.kelas}
+                  </p>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setWordExportTarget(null)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              {/* Action Buttons Toolbar */}
-              <div className="mt-5 pt-3 border-t border-slate-100 flex flex-col gap-2">
-                {/* Top Row: Preview Naskah Lengkap & Kunci */}
-                <button
-                  type="button"
-                  onClick={() => setPreviewAssessment(asm)}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 border border-indigo-200 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-sm"
-                  title="Pratinjau Naskah Soal & Kunci Jawaban Lengkap Standar F4"
-                >
-                  <Eye className="w-4 h-4 text-indigo-600" />
-                  <span>{t('action.preview', 'Preview Naskah Lengkap & Kunci')}</span>
-                </button>
-
-                {(asm.jenis === 'Olimpiade' || (asm.mataPelajaran || '').toLowerCase().includes('olimpiade')) && (
+            <div className="p-5 space-y-4 text-xs">
+              <div className="space-y-2">
+                <label className="font-bold text-slate-700 block">Jenis Naskah Output:</label>
+                <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedOlimpiadeTitle(asm.judul || asm.mataPelajaran);
-                      setIsOlimpiadeModalOpen(true);
-                    }}
-                    className="w-full mt-2 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    onClick={() => setWordExportMode('siswa')}
+                    className={`p-3 rounded-xl border text-left cursor-pointer ${
+                      wordExportMode === 'siswa'
+                        ? 'border-indigo-600 bg-indigo-50/60'
+                        : 'border-slate-200 hover:bg-slate-50'
+                    }`}
                   >
-                    <Medal className="w-3.5 h-3.5 text-amber-200" />
-                    <span>Administrasi Olimpiade (Piagam, Pengumuman &amp; Menu)</span>
+                    <div className="font-bold text-slate-900">1. Naskah Siswa (Siap Cetak / Ujian)</div>
+                    <div className="text-[11px] text-slate-500">
+                      Menyembunyikan tabel kunci jawaban dan label LOTS/MOTS/HOTS
+                    </div>
                   </button>
-                )}
 
-                {/* Bottom Row: Quick Exports & Tools */}
-                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <button
-                      onClick={() => handleExportPDF(asm)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[11px] font-semibold cursor-pointer"
-                      title="Cetak / Ekspor PDF Naskah Soal Resmi Standar F4"
-                    >
-                      <Printer className="w-3 h-3 text-indigo-600" />
-                      <span>PDF</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleExportWord(asm)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200/80 rounded-lg text-[11px] font-semibold cursor-pointer"
-                      title="Unduh Naskah Soal Microsoft Word Standar F4 (Folio)"
-                    >
-                      <FileText className="w-3 h-3 text-sky-600" />
-                      <span>Word</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleOpenRaport(asm.id)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-semibold cursor-pointer"
-                      title="Buka Lembar Raport STS / SAS"
-                    >
-                      <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
-                      <span>{t('nav.raport', 'Raport')}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setAnalysisAssessment(asm)}
-                      className="p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-xs font-bold border border-amber-200/80 cursor-pointer"
-                      title="Analisis Visual D3.js Tingkat Kesukaran & Daya Pembeda Soal"
-                    >
-                      <BarChart3 className="w-3.5 h-3.5 text-amber-600" />
-                    </button>
-
-                    <button
-                      onClick={() => handleOpenGrading(asm.id)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer"
-                    >
-                      <ScanEye className="w-3.5 h-3.5" />
-                      <span>{t('Pindai AI', 'Pindai AI')}</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleEdit(asm)}
-                      className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
-                      title="Edit Asesmen"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      onClick={() => setDeleteConfirmId(asm.id)}
-                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                      title="Hapus Asesmen"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setWordExportMode('guru')}
+                    className={`p-3 rounded-xl border text-left cursor-pointer ${
+                      wordExportMode === 'guru'
+                        ? 'border-indigo-600 bg-indigo-50/60'
+                        : 'border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-bold text-slate-900">2. Naskah Arsip Guru (Lengkap)</div>
+                    <div className="text-[11px] text-slate-500">
+                      Ditambah halaman kunci jawaban 2-blok &amp; rekapitulasi sebaran kognitif
+                    </div>
+                  </button>
                 </div>
               </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block">Ukuran Kertas:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['F4', 'A4'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setWordExportPaperSize(sz)}
+                      className={`py-2 px-3 rounded-xl border font-bold cursor-pointer ${
+                        wordExportPaperSize === sz
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {sz === 'F4' ? 'F4 (21.59 x 33.0 cm)' : 'A4 (21.0 x 29.7 cm)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={wordRenderAksaraImg}
+                  onChange={(e) => setWordRenderAksaraImg(e.target.checked)}
+                  className="mt-0.5 rounded text-amber-600"
+                />
+                <div>
+                  <div className="font-bold text-amber-950">
+                    Render Aksara Lampung sebagai Gambar HD saat Export Word
+                  </div>
+                  <div className="text-[11px] text-amber-800">
+                    Aman dicetak di komputer percetakan tanpa perlu menginstal font Aksara Lampung terlebih dahulu.
+                  </div>
+                </div>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setWordExportTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isGeneratingWord}
+                  onClick={handleExecuteWordExport}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isGeneratingWord ? 'Menyusun .docx...' : 'Unduh File .docx'}</span>
+                </button>
+              </div>
             </div>
-          );
-        })}
-      </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
@@ -669,14 +1052,16 @@ export const AssessmentBankView: React.FC = () => {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-center text-slate-800 my-auto max-h-[calc(100dvh-2rem)] flex flex-col overflow-y-auto"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-center text-slate-800 my-auto"
             >
               <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-3">
                 <Trash2 className="w-6 h-6" />
               </div>
-              <h4 className="font-bold text-base text-slate-900 mb-1">{t('Hapus Modul Asesmen?', 'Hapus Modul Asesmen?')}</h4>
+              <h4 className="font-bold text-base text-slate-900 mb-1">
+                {t('Hapus Modul Asesmen?', 'Hapus Modul Asesmen?')}
+              </h4>
               <p className="text-xs text-slate-500 mb-5">
-                {t('Modul soal beserta seluruh riwayat koreksi jawaban siswa untuk asesmen ini akan dihapus.', 'Modul soal beserta seluruh riwayat koreksi jawaban siswa untuk asesmen ini akan dihapus.')}
+                Modul soal beserta seluruh riwayat koreksi jawaban siswa untuk asesmen ini akan dihapus.
               </p>
               <div className="flex gap-3">
                 <button
@@ -697,10 +1082,7 @@ export const AssessmentBankView: React.FC = () => {
         )}
       </AnimatePresence>
 
-        </>
-      )}
-
-      {/* Create / Edit Wizard Modal */}
+      {/* Modals */}
       {isCreateModalOpen && (
         <CreateAssessmentModal
           isOpen={isCreateModalOpen}
@@ -716,7 +1098,12 @@ export const AssessmentBankView: React.FC = () => {
         />
       )}
 
-      {/* Item Analysis D3.js Modal */}
+      <SmartImportModal
+        isOpen={isSmartImportOpen}
+        onClose={() => setIsSmartImportOpen(false)}
+        onApply={handleApplySmartImportDashboard}
+      />
+
       {analysisAssessment && (
         <ItemAnalysisD3Modal
           isOpen={Boolean(analysisAssessment)}
@@ -725,7 +1112,6 @@ export const AssessmentBankView: React.FC = () => {
         />
       )}
 
-      {/* Document Naskah Preview Modal */}
       {previewAssessment && (
         <AssessmentDocumentPreviewModal
           isOpen={Boolean(previewAssessment)}
@@ -735,26 +1121,19 @@ export const AssessmentBankView: React.FC = () => {
         />
       )}
 
-      {/* Google Drive Redirect & Guide Modal */}
       <DriveRedirectModal
         isOpen={isDriveModalOpen}
         url={
-          filterType === 'ASAS'
+          filterType === 'ASAS_GANJIL' || filterType === 'ASAS_GENAP'
             ? state.schoolInfo?.driveSoalUrlSAS || ''
             : state.schoolInfo?.driveSoalUrlSTS || ''
         }
         title={
-          filterType === 'ASAS'
+          filterType === 'ASAS_GANJIL' || filterType === 'ASAS_GENAP'
             ? 'Folder Bank Soal ASAS (Pilihan Ganda)'
-            : filterType === 'ASTS'
-            ? 'Folder Bank Soal ASTS (Essay)'
             : 'Folder Bank Soal ASTS (Essay)'
         }
-        menuName={
-          filterType === 'ASAS'
-            ? 'Bank Soal ASAS'
-            : 'Bank Soal ASTS'
-        }
+        menuName={filterType === 'ASAS_GANJIL' || filterType === 'ASAS_GENAP' ? 'Bank Soal ASAS' : 'Bank Soal ASTS'}
         onClose={() => setIsDriveModalOpen(false)}
       />
 
@@ -762,21 +1141,16 @@ export const AssessmentBankView: React.FC = () => {
         isOpen={isOlimpiadeModalOpen}
         onClose={() => setIsOlimpiadeModalOpen(false)}
         initialJenisKompetisi="Seleksi OSN"
-        initialNamaAcara={selectedOlimpiadeTitle || "Dalam Rangka Seleksi OSN-K 2026 SMAN 3 Tumijajar"}
+        initialNamaAcara={selectedOlimpiadeTitle || 'Dalam Rangka Seleksi OSN-K 2026 SMAN 3 Tumijajar'}
       />
 
-      {/* Upload Daftar Nilai & Asesmen Modal */}
       <UploadRaporSTSModal
         isOpen={isUploadSTSModalOpen}
         onClose={() => setIsUploadSTSModalOpen(false)}
         defaultJenis="ASTS"
       />
 
-      {/* Panduan Format & Template Soal Modal */}
-      <TemplateGuideModal
-        isOpen={isTemplateGuideOpen}
-        onClose={() => setIsTemplateGuideOpen(false)}
-      />
+      <TemplateGuideModal isOpen={isTemplateGuideOpen} onClose={() => setIsTemplateGuideOpen(false)} />
     </div>
   );
 };

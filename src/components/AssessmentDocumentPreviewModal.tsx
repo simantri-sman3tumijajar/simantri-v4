@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { exportASTSSoalPDF, exportASASSoalPDF } from '../utils/pdfExport';
-import { exportASTSSoalWord, exportASASSoalWord } from '../utils/wordExport';
+import { exportASTSSoalWord } from '../utils/wordExport';
+import { DocxExportMode, DocxPaperSize, generateAssessmentDocx } from '../services/docxGeneratorService';
 import { FormattedQuestionText, renderInlineFormattedText } from './FormattedQuestionText';
 
 interface AssessmentDocumentPreviewModalProps {
@@ -32,6 +33,9 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
   const [activeTab, setActiveTab] = useState<'NASKAH' | 'KUNCI'>('NASKAH');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [downloadingWord, setDownloadingWord] = useState(false);
+  const [docxMode, setDocxMode] = useState<DocxExportMode>('guru');
+  const [paperSize, setPaperSize] = useState<DocxPaperSize>(assessment.kertasSize || 'F4');
+  const [renderAksaraAsImage, setRenderAksaraAsImage] = useState<boolean>(Boolean(assessment.renderAksaraAsImage));
 
   if (!isOpen) return null;
 
@@ -65,7 +69,11 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
       if (isASTS && !hasMcq) {
         await exportASTSSoalWord(assessment, schoolInfo);
       } else {
-        await exportASASSoalWord(assessment, schoolInfo);
+        await generateAssessmentDocx(assessment, schoolInfo, {
+          mode: docxMode,
+          paperSize,
+          renderAksaraAsImage,
+        });
       }
     } finally {
       setDownloadingWord(false);
@@ -240,20 +248,33 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                     <div className="space-y-4 text-xs leading-relaxed">
                       {assessment.mcqQuestions && assessment.mcqQuestions.length > 0 ? (
                         assessment.mcqQuestions.map((q) => {
-                          const passage = assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor);
+                          const passage =
+                            assessment.readingPassages?.find((pas) => pas.id === q.wacanaId && pas.nomorAwal === q.nomor) ||
+                            assessment.readingPassages?.find((pas) => pas.nomorAwal === q.nomor);
                           return (
                             <React.Fragment key={q.nomor}>
                               {passage && (
-                                <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1 font-sans text-xs">
+                                <div className="my-3 p-3 bg-amber-50 rounded-xl border border-amber-300 space-y-1.5 font-sans text-xs">
                                   <div className="font-bold text-amber-900 flex items-center gap-1.5">
                                     <BookOpen className="w-4 h-4 text-amber-700" />
                                     <span>
-                                      Bacalah {passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor {passage.nomorAwal} s.d. {passage.nomorAkhir}:
+                                      {passage.instruksi ||
+                                        `Bacalah ${passage.judul ? `"${passage.judul}"` : 'paragraf berikut'} untuk menjawab soal nomor ${passage.nomorAwal} s.d. ${passage.nomorAkhir}:`}
                                     </span>
                                   </div>
-                                  <p className="text-slate-800 leading-relaxed italic whitespace-pre-wrap pl-2 border-l-2 border-amber-400">
-                                    {passage.teks}
-                                  </p>
+                                  {passage.gambarUrl && (
+                                    <img
+                                      src={passage.gambarUrl}
+                                      alt="Gambar Stimulus"
+                                      className="max-h-52 rounded border border-amber-300 object-contain mx-auto my-1.5"
+                                    />
+                                  )}
+                                  <div className="text-slate-800 leading-relaxed pl-2 border-l-2 border-amber-400">
+                                    <FormattedQuestionText text={passage.konten || passage.teks} />
+                                  </div>
+                                  {passage.sumber && (
+                                    <p className="text-[10px] text-slate-500 italic text-right">{passage.sumber}</p>
+                                  )}
                                 </div>
                               )}
                               <div className="space-y-1">
@@ -273,13 +294,23 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                                   </div>
                                 </div>
                                 <div className="pl-5 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] mt-1">
-                                  {['A', 'B', 'C', 'D', 'E'].map((optKey) => {
+                                  {(['A', 'B', 'C', 'D', 'E'] as const).map((optKey) => {
                                     const val = (q.pilihan as any)?.[optKey];
-                                    if (!val) return null;
+                                    const optImg = q.pilihanGambarUrl?.[optKey];
+                                    if (!val && !optImg) return null;
                                     return (
                                       <div key={optKey} className="flex items-start gap-1.5">
                                         <span className="font-bold">{optKey}.</span>
-                                        <span className="flex-1">{renderInlineFormattedText(String(val), `opt-doc-${optKey}`)}</span>
+                                        <div className="flex-1 space-y-1">
+                                          {val && <span>{renderInlineFormattedText(String(val), `opt-doc-${q.nomor}-${optKey}`)}</span>}
+                                          {optImg && (
+                                            <img
+                                              src={optImg}
+                                              alt={`Gambar Opsi ${optKey}`}
+                                              className="max-h-24 rounded border border-slate-300 object-contain"
+                                            />
+                                          )}
+                                        </div>
                                       </div>
                                     );
                                   })}
@@ -448,34 +479,64 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
         </div>
 
         {/* Modal Bottom Toolbar */}
-        <div className="p-5 bg-white border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+        <div className="p-4 sm:p-5 bg-white border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={docxMode}
+              onChange={(e) => setDocxMode(e.target.value as DocxExportMode)}
+              className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+              title="Pilih Mode Naskah Word"
+            >
+              <option value="siswa">Naskah Siswa (Tanpa Kunci)</option>
+              <option value="guru">Arsip Guru (+Kunci &amp; Sebaran)</option>
+            </select>
+
+            <select
+              value={paperSize}
+              onChange={(e) => setPaperSize(e.target.value as DocxPaperSize)}
+              className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+              title="Ukuran Kertas Word"
+            >
+              <option value="F4">Kertas F4 (21.59 x 33 cm)</option>
+              <option value="A4">Kertas A4 (21 x 29.7 cm)</option>
+            </select>
+
+            <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50/70 text-[11px] font-bold text-amber-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={renderAksaraAsImage}
+                onChange={(e) => setRenderAksaraAsImage(e.target.checked)}
+                className="rounded text-amber-600"
+              />
+              <span>Aksara Lampung Gambar HD</span>
+            </label>
+
             <button
               onClick={handleDownloadPDF}
               disabled={downloadingPdf}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-xs transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-xs transition-all disabled:opacity-50"
             >
               <Printer className="w-4 h-4 text-indigo-400" />
-              <span>Cetak / Unduh PDF (.pdf)</span>
+              <span>PDF</span>
             </button>
 
             <button
               onClick={handleDownloadWord}
               disabled={downloadingWord}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-bold text-xs cursor-pointer shadow-xs transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer shadow-xs transition-all disabled:opacity-50"
             >
-              <FileText className="w-4 h-4 text-sky-600" />
-              <span>Unduh Word Editabel (.doc)</span>
+              <FileText className="w-4 h-4 text-indigo-100" />
+              <span>{downloadingWord ? 'Menyusun .docx...' : 'Download .docx'}</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center gap-2 justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 active:scale-95 text-slate-700 font-bold text-xs cursor-pointer transition-all duration-200"
+              className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer transition-all"
             >
-              Tutup Pratinjau
+              Tutup
             </button>
           </div>
         </div>

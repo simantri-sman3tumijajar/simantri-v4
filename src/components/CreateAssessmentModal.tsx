@@ -56,6 +56,7 @@ import { generateOlimpiade30Questions } from '../utils/olimpiadeHelper';
 import { OlimpiadeAssistantModal } from './OlimpiadeAssistantModal';
 import { DSMART_LAMPUNG_SYSTEM_PROMPT, DSMART_STUDENT_SYNC_PAYLOAD, DSMART_BLUEPRINT_STRUCTURE } from '../data/dsmartPrompt';
 import { parseExamFileClient } from '../utils/examDocumentParser';
+import { SmartImportModal, SmartImportApplyPayload } from './BankSoal/SmartImportModal';
 
 interface CreateAssessmentModalProps {
   isOpen?: boolean;
@@ -373,8 +374,41 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
     initialData?.studentIds || []
   );
   const [isWebrtcModalOpen, setIsWebrtcModalOpen] = useState(false);
+  const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+
+  const handleApplySmartImport = (payload: SmartImportApplyPayload) => {
+    if (payload.readingPassages.length > 0) {
+      setReadingPassages(payload.readingPassages);
+    }
+    if (payload.mcqQuestions.length > 0) {
+      setMcqQuestions(payload.mcqQuestions);
+      setMcqCount(payload.mcqQuestions.length);
+      const seq = payload.mcqQuestions
+        .map((q) => (/^[A-E]$/i.test(q.kunci || '') ? q.kunci.toUpperCase() : ''))
+        .join('');
+      if (seq) setKunciJawabanMaster(seq);
+    }
+    if (payload.essayRubrik.length > 0) {
+      setEssayRubrik(payload.essayRubrik);
+      setEssayCount(payload.essayRubrik.length);
+    }
+    if (payload.metadata?.mataPelajaran && !initialData) {
+      const matched = state.subjects.find(
+        (s) => s.nama.toLowerCase().trim() === payload.metadata.mataPelajaran!.toLowerCase().trim()
+      );
+      if (matched) setMataPelajaran(matched.nama);
+    }
+    if (payload.metadata?.waktuMenit && payload.metadata.waktuMenit > 0 && !initialData) {
+      setWaktuMenit(payload.metadata.waktuMenit);
+    }
+    showToast(
+      'Smart Import Berhasil',
+      `${payload.mcqQuestions.length} butir soal & ${payload.readingPassages.length} stimulus wacana diterapkan.`,
+      'success'
+    );
+  };
 
   // Effective target class list based on mode
   const cleanCanonical = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2131,25 +2165,36 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
               </div>
               <div>
                 <span className="font-extrabold text-slate-900 text-xs sm:text-sm block">
-                  Ekstraksi Otomatis Soal &amp; Kunci Jawaban (Word / Excel / PDF / Foto)
+                  Smart Import .docx (OOXML) &amp; Ekstraksi Otomatis Soal + Kunci
                 </span>
                 <span className="text-[11px] text-slate-600 font-medium">
-                  Deteksi otomatis PG, Essay/Uraian, atau gabungan PG + Essay beserta kunci jawabannya dari 1 file Word (.docx/.doc), Excel, PDF, atau Foto.
+                  Gunakan Smart Import .docx untuk pratinjau verifikasi live (rumus, stimulus, gambar, Aksara Lampung) atau unggah file PDF/Excel/Foto.
                 </span>
               </div>
             </div>
 
-            <label className="flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl cursor-pointer font-extrabold shadow-md text-xs transition-all shrink-0">
-              <FileText className="w-4 h-4 text-white" />
-              <span>Unggah Soal &amp; Kunci Jawaban</span>
-              <input
-                type="file"
-                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
-                disabled={isGeneratingAI}
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsSmartImportOpen(true)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl cursor-pointer font-bold shadow-md text-xs transition-all"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Smart Import (.docx)</span>
+              </button>
+
+              <label className="flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl cursor-pointer font-extrabold shadow-md text-xs transition-all">
+                <FileText className="w-4 h-4 text-white" />
+                <span>Unggah PDF / Excel / Foto</span>
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf"
+                  disabled={isGeneratingAI}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
           </div>
 
           {/* Metadata Grid */}
@@ -2759,18 +2804,76 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <QuestionFormattingToolbar
                           value={pas.teks}
                           onChange={(newVal) => {
                             const updated = [...readingPassages];
                             updated[pIdx].teks = newVal;
+                            updated[pIdx].konten = newVal;
                             setReadingPassages(updated);
                           }}
-                          placeholder="Tuliskan beberapa paragraf susunan cerita / stimulus teks di sini (bisa diformat tebal Ctrl+B, miring Ctrl+I, garis bawah Ctrl+U, nomor berurutan)..."
+                          placeholder="Tuliskan beberapa paragraf susunan cerita / stimulus teks di sini (bisa diformat tebal Ctrl+B, miring Ctrl+I, garis bawah Ctrl+U, rumus, Aksara Lampung)..."
                           minHeight="85px"
                           compact
                         />
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={pas.sumber || ''}
+                            onChange={(e) => {
+                              const updated = [...readingPassages];
+                              updated[pIdx].sumber = e.target.value;
+                              setReadingPassages(updated);
+                            }}
+                            placeholder="Sumber bacaan (opsional, mis. Adapted from: ...)"
+                            className="flex-1 min-w-[200px] px-2.5 py-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-[11px] text-slate-700"
+                          />
+                          {pas.gambarUrl ? (
+                            <div className="flex items-center gap-2">
+                              <img
+                                src={pas.gambarUrl}
+                                alt="Gambar Stimulus"
+                                className="h-9 w-14 object-cover rounded border border-amber-300"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const updated = [...readingPassages];
+                                  updated[pIdx].gambarUrl = undefined;
+                                  setReadingPassages(updated);
+                                }}
+                                className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Hapus Gambar Stimulus
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold cursor-pointer">
+                              + Gambar / Infografis Wacana
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(ev) => {
+                                  const f = ev.target.files?.[0];
+                                  ev.target.value = '';
+                                  if (!f) return;
+                                  const reader = new FileReader();
+                                  reader.onload = (re) => {
+                                    const res = re.target?.result as string;
+                                    if (!res) return;
+                                    const updated = [...readingPassages];
+                                    updated[pIdx].gambarUrl = res;
+                                    setReadingPassages(updated);
+                                  };
+                                  reader.readAsDataURL(f);
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -3353,6 +3456,13 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
         initialMenu={olimpiadeModalMenu}
         initialJenisKompetisi="Seleksi OSN"
         initialNamaAcara={mataPelajaran || "Dalam Rangka Seleksi OSN-K 2026 SMAN 3 Tumijajar"}
+      />
+
+      <SmartImportModal
+        isOpen={isSmartImportOpen}
+        onClose={() => setIsSmartImportOpen(false)}
+        onApply={handleApplySmartImport}
+        defaultSubject={mataPelajaran}
       />
     </div>
   );

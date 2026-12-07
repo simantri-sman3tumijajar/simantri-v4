@@ -1,3 +1,5 @@
+import type { AstsEssayBank } from './types/astsEssay';
+
 export interface SchoolInfo {
   provinsiText: string;
   dinasText?: string;
@@ -326,6 +328,9 @@ export interface ReadingPassage {
   judul?: string;
   konten?: string; // Teks wacana
   nomorSoalTerkait?: number[]; // Butir soal terkait wacana
+  gambarUrl?: string; // Gambar / infografis terlampir pada stimulus bacaan
+  sumber?: string; // Referensi sumber bacaan (mis. "Adapted from: ...")
+  instruksi?: string; // Kalimat instruksi pembuka wacana ("Bacalah teks berikut untuk soal nomor ...")
 }
 
 export interface EssayRubricItem {
@@ -402,6 +407,9 @@ export interface MCQQuestionItem {
   shortAnswerVariations?: string[]; // Variasi ejaan/huruf besar kecil yang diterima
   essayKeywords?: string[]; // Kata kunci rubrik penilaian Uraian
   essayRubrikDesc?: string; // Deskripsi kriteria penskoran
+  levelKognitif?: 'LOTS' | 'MOTS' | 'HOTS'; // Sebaran level kognitif soal
+  materiPokok?: string; // Materi pokok sesuai kisi-kisi / tabel kunci
+  posisiGambar?: 'before' | 'body' | 'after'; // Posisi gambar relatif terhadap teks soal
 }
 
 // ==============================================================================
@@ -614,6 +622,9 @@ export interface Assessment {
   randomizeOptions?: boolean;
   validationStatus?: 'Draft' | 'Siap Uji / Tervalidasi' | 'Terjadwal';
   questionWeights?: QuestionWeightsConfig;
+  kertasSize?: 'F4' | 'A4'; // Ukuran kertas default cetak/export naskah
+  renderAksaraAsImage?: boolean; // Opsi render Aksara Lampung sebagai gambar HD saat export Word
+  astsEssayBank?: AstsEssayBank; // Data terstruktur khusus Bank Soal ASTS/STS Essay
 }
 
 export interface ArchivedState {

@@ -90,6 +90,7 @@ import { CbtStudentBroadcastBanner } from './CbtStudentBroadcastBanner';
 import { CbtCanvasQuestionRenderer } from './CbtCanvasQuestionRenderer';
 import { CbtInstantPrivacyOverlay } from './CbtInstantPrivacyOverlay';
 import { CbtDynamicMovingWatermark } from './CbtDynamicMovingWatermark';
+import { FormattedQuestionText } from './FormattedQuestionText';
 import { shuffleMcqItemOptionsDeterministic } from '../utils/questionRandomizer';
 import {
   verifyServerNetworkIntegrity,
@@ -3061,10 +3062,13 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                     </div>
                   </div>
 
-                  {/* Reading Passage Stimulus Box for Literasi */}
+                  {/* Reading Passage Stimulus Box for Literasi / ASAS / ASAJ */}
                   {(() => {
                     const activePassage = currentPassages.find((p) =>
                       (currentQ.wacanaId && p.id === currentQ.wacanaId) ||
+                      (typeof currentQ.nomor === 'number' &&
+                        currentQ.nomor >= p.nomorAwal &&
+                        currentQ.nomor <= p.nomorAkhir) ||
                       (p.nomorSoalTerkait && p.nomorSoalTerkait.includes(currentQuestionIdx + 1))
                     ) || (isLitNumSession && activeLitNumDomain === 'literasi' && currentPassages[0]);
 
@@ -3075,18 +3079,35 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                         <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 pb-2">
                           <div className="text-[11px] font-black uppercase text-amber-950 flex items-center gap-1.5">
                             <BookOpen className="w-3.5 h-3.5 text-amber-800" />
-                            <span>Wacana Stimulus Bacaan</span>
+                            <span>{activePassage.instruksi || 'Wacana Stimulus Bacaan'}</span>
                           </div>
                           {activePassage.nomorSoalTerkait && (
                             <span className="text-[10.5px] font-bold text-amber-900 font-mono">
-                              Terkait Soal Nomor {activePassage.nomorSoalTerkait.join(', ')}
+                              Soal Nomor {activePassage.nomorSoalTerkait.join(', ')}
                             </span>
                           )}
                         </div>
-                        <h4 className="font-extrabold text-xs sm:text-sm text-amber-950">{activePassage.judul}</h4>
-                        <p className="text-xs leading-relaxed text-slate-800 whitespace-pre-line font-medium text-justify">
-                          {activePassage.konten || activePassage.teks}
-                        </p>
+                        {activePassage.judul && (
+                          <h4 className="font-extrabold text-xs sm:text-sm text-amber-950">{activePassage.judul}</h4>
+                        )}
+                        {activePassage.gambarUrl && (
+                          <div className="my-2">
+                            <OptimizedPicture
+                              src={activePassage.gambarUrl}
+                              alt="Gambar Stimulus Bacaan"
+                              sizes="(max-width: 640px) 90vw, 520px"
+                              loading="lazy"
+                              decoding="async"
+                              className="max-h-60 rounded-xl border border-amber-300 object-contain mx-auto pointer-events-none select-none"
+                            />
+                          </div>
+                        )}
+                        <div className="text-xs leading-relaxed text-slate-800 font-medium text-justify">
+                          <FormattedQuestionText text={activePassage.konten || activePassage.teks} />
+                        </div>
+                        {activePassage.sumber && (
+                          <p className="text-[10.5px] text-slate-500 italic text-right">{activePassage.sumber}</p>
+                        )}
                       </div>
                     );
                   })()}
