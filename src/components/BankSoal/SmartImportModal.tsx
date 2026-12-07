@@ -26,6 +26,7 @@ import {
 import { EssayRubricItem, MCQQuestionItem, ReadingPassage } from '../../types';
 import { FormattedQuestionText, renderInlineFormattedText } from '../FormattedQuestionText';
 import { AksaraLampungPicker } from './AksaraLampungPicker';
+import { AutoResizeTextarea } from '../AutoResizeTextarea';
 import { LatexBuilderModal } from './MathRenderer';
 
 export interface SmartImportApplyPayload {
@@ -388,13 +389,13 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                     </label>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <input
                       type="text"
                       value={quickPasteText}
                       onChange={(e) => setQuickPasteText(e.target.value)}
                       placeholder="Atau Quick Paste: 1. B, 2. C, 3. A ... atau BCDAE..."
-                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-hidden focus:border-emerald-600"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-hidden focus:border-emerald-600"
                     />
                     <button
                       type="button"
@@ -506,9 +507,9 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {passages.map((pas) => (
-                      <div key={pas.id} className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs space-y-1">
-                        <div className="flex items-center justify-between gap-2 font-bold text-amber-950">
-                          <span className="truncate">{pas.judul || 'Wacana Bacaan'}</span>
+                      <div key={pas.id} className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs space-y-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2 font-bold text-amber-950 min-w-0">
+                          <span className="truncate min-w-0">{pas.judul || 'Wacana Bacaan'}</span>
                           <span className="font-mono text-[11px] shrink-0">
                             Soal No. {pas.nomorAwal}–{pas.nomorAkhir}
                           </span>
@@ -640,14 +641,14 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                               return (
                                 <div
                                   key={optKey}
-                                  className={`p-2 rounded-xl border flex items-start gap-2 ${
+                                  className={`p-2 rounded-xl border flex items-start gap-2 min-w-0 ${
                                     isKey
                                       ? 'bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold'
                                       : 'bg-slate-50 border-slate-200 text-slate-800'
                                   }`}
                                 >
                                   <span className="font-bold shrink-0">{optKey}.</span>
-                                  <div className="flex-1 min-w-0 space-y-1">
+                                  <div className="flex-1 min-w-0 space-y-1 break-words [overflow-wrap:anywhere]">
                                     <div>{val ? renderInlineFormattedText(val, `pv-${q.nomor}-${optKey}`) : <span className="text-slate-400 italic">(kosong)</span>}</div>
                                     {optImg && (
                                       <img
@@ -709,11 +710,11 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                             </div>
                           </div>
 
-                          <textarea
-                            rows={3}
+                          <AutoResizeTextarea
+                            minRows={3}
                             value={q.soal}
                             onChange={(e) => updateQuestion(q.nomor, { soal: e.target.value })}
-                            className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-xs focus:outline-hidden focus:border-indigo-500"
+                            className="w-full min-w-0 p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-xs focus:outline-hidden focus:border-indigo-500"
                           />
 
                           {q.gambarSoalUrl && (
@@ -724,12 +725,12 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                             />
                           )}
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
                             {(['A', 'B', 'C', 'D', 'E'] as const).map((optKey) => (
-                              <div key={optKey} className="flex items-center gap-1.5">
-                                <span className="font-black text-slate-700 w-5">{optKey}.</span>
-                                <input
-                                  type="text"
+                              <div key={optKey} className="flex items-start gap-1.5 min-w-0 w-full">
+                                <span className="font-black text-slate-700 w-5 pt-1.5 shrink-0">{optKey}.</span>
+                                <AutoResizeTextarea
+                                  minRows={1}
                                   value={q.pilihan[optKey] || ''}
                                   onChange={(e) =>
                                     updateQuestion(q.nomor, {
@@ -737,7 +738,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                                     })
                                   }
                                   placeholder={`Opsi ${optKey}`}
-                                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
                                 />
                               </div>
                             ))}
@@ -748,7 +749,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                             value={q.materiPokok || ''}
                             onChange={(e) => updateQuestion(q.nomor, { materiPokok: e.target.value })}
                             placeholder="Materi Pokok (opsional untuk rekap Arsip Guru)..."
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                            className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
                           />
                         </div>
                       )}

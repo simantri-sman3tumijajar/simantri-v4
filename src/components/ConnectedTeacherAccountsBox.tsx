@@ -26,6 +26,7 @@ import {
   List,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 interface ConnectedTeacherAccountsBoxProps {
   selectedTeacherId?: string;
@@ -346,7 +347,7 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
           {/* Search & Filter Bar */}
           <div className="mt-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search Input */}
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -358,8 +359,8 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
             </div>
 
             {/* Filter Tabs & View Mode Switcher */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shrink-0 text-xs font-bold overflow-x-auto">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shrink-0 text-xs font-bold overflow-x-auto max-w-full">
                 <button
                   type="button"
                   onClick={() => setFilterTab('ALL')}
@@ -1003,12 +1004,12 @@ export const ConnectedTeacherAccountsBox: React.FC<ConnectedTeacherAccountsBoxPr
               </div>
 
               {/* Notes */}
-              <div>
+              <div className="min-w-0">
                 <label className="block font-bold text-slate-700 mb-1">
                   Catatan / Instruksi Tambahan Admin:
                 </label>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   value={assignForm.notes}
                   onChange={(e) => setAssignForm((prev) => ({ ...prev, notes: e.target.value }))}
                   placeholder="Contoh: Gunakan kisi-kisi Kurikulum Merdeka Fase E/F dan sertakan stimulus gambar berkualitas."

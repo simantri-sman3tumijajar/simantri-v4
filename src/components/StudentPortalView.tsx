@@ -63,6 +63,7 @@ import { evaluateLitNumAccess, shouldShowLitNumButton, LitNumAccessValidation } 
 import { UserSyncLoadingModal } from './UserSyncLoadingModal';
 import { CbtQuestionNavigationPanel } from './CbtQuestionNavigationPanel';
 import { LoginFooter } from './LoginFooter';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { generateDSMart50Questions, DEFAULT_DSMART_SAMPLE_RESULT } from '../utils/dsmartHelper';
 import {
   evaluateLitNumSchedule,
@@ -1830,7 +1831,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
       </div>
 
       {/* Main Layout Container */}
-      <div className="max-w-6xl mx-auto w-full relative z-10 flex-1 flex flex-col my-auto">
+      <div className="max-w-6xl mx-auto w-full min-w-0 relative z-10 flex-1 flex flex-col my-auto">
         {/* Top Header Navigation (Only shown when not in CBT Exam Runner) */}
         {cbtStep !== 'cbt_runner' && (
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -2551,14 +2552,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                               <span>Masukkan Token Ujian 6-Digit (Diberikan Pengawas Ruang):</span>
                             </label>
 
-                            <div className="flex flex-col sm:flex-row items-center gap-3">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 min-w-0">
                               <input
                                 type="text"
                                 maxLength={12}
                                 value={inputToken}
                                 onChange={(e) => setInputToken(e.target.value.toUpperCase())}
                                 placeholder={`Contoh Token: ${activeSelectedExamObj.requiredToken || 'SMAN3-9X2K'}`}
-                                className="flex-1 w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-black tracking-wider uppercase bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                                className="flex-1 min-w-0 w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-black tracking-wider uppercase bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                               />
 
                               {activeSelectedExamObj.requiredToken && (
@@ -3291,7 +3292,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                                 return (
                                   <tr key={row.id} className="hover:bg-slate-50/80">
                                     <td className="p-3 text-center font-bold text-slate-500">{rIdx + 1}</td>
-                                    <td className="p-3 text-slate-900 font-medium">{(row as any).pernyataan || (row as any).statement}</td>
+                                    <td className="p-3 text-slate-900 font-medium break-words [overflow-wrap:anywhere]">{(row as any).pernyataan || (row as any).statement}</td>
                                     <td className="p-3 text-center bg-emerald-50/30">
                                       <input
                                         type="radio"
@@ -3355,16 +3356,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                             return (
                               <div
                                 key={pair.id}
-                                className="p-3 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                                className="p-3 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs min-w-0"
                               >
-                                <div className="flex items-center gap-2 flex-1">
-                                  <span className="w-6 h-6 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+                                <div className="flex items-start gap-2 flex-1 min-w-0">
+                                  <span className="w-6 h-6 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">
                                     {pIdx + 1}
                                   </span>
-                                  <span className="font-semibold text-slate-900">{(pair as any).premis || (pair as any).premise}</span>
+                                  <span className="font-semibold text-slate-900 min-w-0 break-words [overflow-wrap:anywhere]">{(pair as any).premis || (pair as any).premise}</span>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-slate-400 font-bold">&rarr;</span>
+                                <div className="flex items-center gap-2 min-w-0 sm:max-w-[50%]">
+                                  <span className="text-slate-400 font-bold shrink-0">&rarr;</span>
                                   <select
                                     value={currentMatch}
                                     onChange={(e) => {
@@ -3376,7 +3377,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                                       setStudentAnswers(updatedAns);
                                       persistCbtStateLocally(updatedAns, studentMultiAnswers, raguQuestions);
                                     }}
-                                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold text-slate-800 focus:outline-hidden focus:border-teal-600 cursor-pointer text-xs"
+                                    className="w-full min-w-0 max-w-full px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold text-slate-800 focus:outline-hidden focus:border-teal-600 cursor-pointer text-xs"
                                   >
                                     <option value="">-- Pilih Pasangan --</option>
                                     {allResponses.map((resp, rIdx) => (
@@ -3392,13 +3393,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                         </div>
                       </div>
                     ) : currentQ.modelSoal === 'ISIAN_SINGKAT' ? (
-                      <div className="space-y-3">
+                      <div className="space-y-3 min-w-0">
                         <p className="text-xs font-bold text-cyan-950 bg-cyan-50 p-2.5 rounded-xl border border-cyan-200">
                           Ketikkan jawaban singkat Anda (kata kunci atau angka) pada kolom di bawah:
                         </p>
-                        <input
-                          type="text"
+                        <AutoResizeTextarea
+                          minRows={1}
                           value={studentAnswers[currentQuestionIdx] || ''}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.preventDefault();
+                          }}
                           onChange={(e) => {
                             const val = e.target.value;
                             const updatedAns = { ...studentAnswers, [currentQuestionIdx]: val };
@@ -3406,16 +3410,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                             persistCbtStateLocally(updatedAns, studentMultiAnswers, raguQuestions);
                           }}
                           placeholder="Ketik jawaban singkat di sini..."
-                          className="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-300 focus:border-indigo-600 focus:outline-hidden text-sm font-bold text-slate-900 shadow-xs"
+                          className="w-full max-w-full min-w-0 px-4 py-3 rounded-2xl bg-white border-2 border-slate-300 focus:border-indigo-600 focus:outline-hidden text-sm font-bold text-slate-900 shadow-xs"
                         />
                       </div>
                     ) : currentQ.modelSoal === 'URAIAN' ? (
-                      <div className="space-y-3">
+                      <div className="space-y-3 min-w-0">
                         <p className="text-xs font-bold text-indigo-950 bg-indigo-50 p-2.5 rounded-xl border border-indigo-200">
                           Tuliskan uraian penjelasan dan jawaban lengkap Anda secara deskriptif pada kolom berikut:
                         </p>
-                        <textarea
-                          rows={6}
+                        <AutoResizeTextarea
+                          minRows={6}
                           value={studentEssayAnswers[currentQuestionIdx] || studentAnswers[currentQuestionIdx] || ''}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -3426,7 +3430,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                             persistCbtStateLocally(updatedAns, studentMultiAnswers, raguQuestions, updatedEssay);
                           }}
                           placeholder="Tuliskan uraian jawaban Anda di sini secara rinci dan jelas..."
-                          className="w-full p-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-indigo-600 focus:outline-hidden text-xs sm:text-sm leading-relaxed text-slate-900 shadow-xs font-medium"
+                          className="w-full max-w-full min-w-0 p-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-indigo-600 focus:outline-hidden text-xs sm:text-sm leading-relaxed text-slate-900 shadow-xs font-medium"
                         />
                       </div>
                     ) : (
@@ -3627,24 +3631,24 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-700">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-700 min-w-0">
+                  <div className="min-w-0">
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">Nama Lengkap Siswa:</span>
-                    <strong className="text-slate-900 font-bold">{loggedInStudent.nama}</strong>
+                    <strong className="text-slate-900 font-bold break-words [overflow-wrap:anywhere]">{loggedInStudent.nama}</strong>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">NISN / Kelas:</span>
-                    <strong className="text-slate-900 font-bold">{loggedInStudent.nisn} ({loggedInStudent.kelas})</strong>
+                    <strong className="text-slate-900 font-bold break-words [overflow-wrap:anywhere]">{loggedInStudent.nisn} ({loggedInStudent.kelas})</strong>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">Mata Pelajaran / Sesi:</span>
-                    <strong className="text-slate-900 font-bold">
+                    <strong className="text-slate-900 font-bold break-words [overflow-wrap:anywhere]">
                       {isLitNumSession ? `Asesmen LitNum (${activeLitNumDomain.toUpperCase()})` : (activeSelectedExamObj?.subject || activeSelectedExamObj?.title || 'Ujian CBT')}
                     </strong>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">Waktu Selesai &amp; Durasi:</span>
-                    <strong className="text-slate-900 font-mono">
+                    <strong className="text-slate-900 font-mono break-words [overflow-wrap:anywhere]">
                       {new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
                       {cbtScoreResult ? ` • ${cbtScoreResult.totalQuestions} Soal (${cbtScoreResult.completionTime})` : ''}
                     </strong>

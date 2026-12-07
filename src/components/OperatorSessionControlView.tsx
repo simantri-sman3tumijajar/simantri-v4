@@ -401,7 +401,7 @@ export const OperatorSessionControlView: React.FC = () => {
                     <div className="font-bold text-indigo-700">
                       {s.isDeviceBound ? s.deviceFingerprint : '(Telah Direset - Belum Terikat)'}
                     </div>
-                    <div className="text-slate-400 truncate max-w-[140px] text-[10px]">
+                    <div className="text-slate-400 break-all max-w-[180px] text-[10px]">
                       {s.sessionToken}
                     </div>
                   </td>

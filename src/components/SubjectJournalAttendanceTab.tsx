@@ -54,6 +54,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 interface SubjectJournalAttendanceTabProps {
   initialSubTab?: 'input' | 'riwayat' | 'rekap' | 'laporan';
@@ -1113,12 +1114,12 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Materi Pokok / Kompetensi Dasar <span className="text-rose-600">*</span>
                 </label>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   required
                   value={materiPokok}
                   onChange={(e) => setMateriPokok(e.target.value)}
@@ -1126,12 +1127,12 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Catatan Kejadian Khusus (Opsional)
                 </label>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   value={catatanKhusus}
                   onChange={(e) => setCatatanKhusus(e.target.value)}
                   placeholder="Catatan dinamika kelas, keterlambatan, atau tindak lanjut..."
@@ -1144,13 +1145,13 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           {/* Smart Cross-Check Banner from Daily Attendance */}
           {sameDayDailyDoc && (
             <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <Info className="w-4 h-4 text-sky-700 mt-0.5 shrink-0" />
-                <div className="text-xs text-sky-950">
-                  <p className="font-bold">
+                <div className="text-xs text-sky-950 min-w-0 flex-1">
+                  <p className="font-bold break-words [overflow-wrap:anywhere]">
                     Cross-Check Absensi Harian Kelas {selectedKelasName} ({tanggal})
                   </p>
-                  <p className="text-[11px] text-sky-800 mt-0.5">
+                  <p className="text-[11px] text-sky-800 mt-0.5 break-words [overflow-wrap:anywhere]">
                     {dailyNonPresentAlerts.length > 0
                       ? `Tercatat ${dailyNonPresentAlerts.length} siswa tidak hadir penuh/terlambat oleh ${sameDayDailyDoc.recordedBy}. Badge informasi tampil di baris siswa terkait.`
                       : `Seluruh siswa tercatat Hadir (H) pada Absensi Harian hari ini oleh ${sameDayDailyDoc.recordedBy}.`}
@@ -1161,7 +1162,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                 <button
                   type="button"
                   onClick={handleSyncFromDailyAttendance}
-                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold text-center cursor-pointer"
                 >
                   Terapkan Ketidakhadiran Harian (✗)
                 </button>
@@ -1172,20 +1173,20 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
           {/* Student Attendance Roster Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-600" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <Users className="w-4 h-4 text-indigo-600 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
                     Daftar Hadir Mapel &middot; {selectedKelasName || '-'} ({classStudents.length} Siswa)
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 break-words [overflow-wrap:anywhere]">
                     Ceklis (✓) = siswa ada di mapel &middot; Silang (✗) = tidak ada di mapel (bolos atau lainnya)
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-56">
+                <div className="relative flex-1 min-w-0 sm:w-56">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1198,9 +1199,9 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                 <button
                   type="button"
                   onClick={handleSetAllHadir}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer min-h-[40px]"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>Tandai Semua Ada (✓)</span>
                 </button>
               </div>
@@ -1221,16 +1222,16 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                       key={st.id}
                       className="p-3 sm:px-4 sm:py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
                     >
-                      <div className="flex items-start gap-3 min-w-0">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
                         <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0">
                           {st.noUrut || idx + 1}
                         </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-slate-900 truncate">{st.nama}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-xs font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{st.nama}</span>
                             {crossCheck && crossCheck.status !== 'H' && (
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold break-words [overflow-wrap:anywhere] ${
                                   ATTENDANCE_STATUS[crossCheck.status].badge
                                 }`}
                               >
@@ -1326,9 +1327,9 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
             <button
               type="submit"
               disabled={isSaving || classStudents.length === 0}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 text-center shrink-0 cursor-pointer min-h-[44px]"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span>
                 {isSaving
                   ? 'Menyimpan...'
@@ -1757,15 +1758,15 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
-                      <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center min-w-[82px]">
+                      <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center flex-1 sm:flex-initial min-w-0 sm:min-w-[82px]">
                         <span className="text-[10px] font-bold text-emerald-700 uppercase block">Hadir</span>
                         <span className="text-lg font-black text-emerald-900">{sess.hadirCount}</span>
                       </div>
-                      <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center min-w-[88px]">
+                      <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center flex-1 sm:flex-initial min-w-0 sm:min-w-[88px]">
                         <span className="text-[10px] font-bold text-rose-700 uppercase block">Tidak Hadir</span>
                         <span className="text-lg font-black text-rose-900">{sess.tidakHadirCount}</span>
                       </div>
-                      <div className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-center min-w-[76px]">
+                      <div className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-center flex-1 sm:flex-initial min-w-0 sm:min-w-[76px]">
                         <span className="text-[10px] font-bold text-slate-600 uppercase block">Total</span>
                         <span className="text-lg font-black text-slate-900">{sess.totalSiswa}</span>
                       </div>
@@ -1774,16 +1775,16 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
 
                   <div className="p-4 sm:p-5 space-y-3">
                     {/* Materi Pokok */}
-                    <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100">
+                    <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100 min-w-0">
                       <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-800 flex items-center gap-1.5 mb-1">
-                        <BookOpen className="w-3.5 h-3.5" />
+                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
                         <span>Materi Pokok / Kegiatan Pembelajaran</span>
                       </span>
-                      <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {sess.materiPokok}
                       </p>
                       {sess.catatanKhusus && (
-                        <p className="text-[11px] text-slate-600 mt-1 italic">
+                        <p className="text-[11px] text-slate-600 mt-1 italic whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                           Catatan Guru: {sess.catatanKhusus}
                         </p>
                       )}
@@ -1818,8 +1819,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                                   <td className="py-2 px-3 text-center font-bold text-slate-400 tabular-nums">
                                     {abIdx + 1}
                                   </td>
-                                  <td className="py-2 px-3">
-                                    <span className="font-bold text-slate-900 block">{ab.nama}</span>
+                                  <td className="py-2 px-3 min-w-0">
+                                    <span className="font-bold text-slate-900 block break-words [overflow-wrap:anywhere]">{ab.nama}</span>
                                     <span className="text-[10px] text-slate-500 font-mono">NISN: {ab.nisn}</span>
                                   </td>
                                   <td className="py-2 px-3">
@@ -1831,7 +1832,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                                       {ab.statusLabel} ({ab.status})
                                     </span>
                                   </td>
-                                  <td className="py-2 px-3 text-slate-700 font-medium">
+                                  <td className="py-2 px-3 text-slate-700 font-medium break-words [overflow-wrap:anywhere]">
                                     {ab.resolvedReason}
                                   </td>
                                 </tr>
@@ -2021,9 +2022,9 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-4">
+            <div className="p-4 flex-1 min-h-0 min-w-0 overflow-y-auto space-y-4">
               <form onSubmit={handleAddSchedule} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Hari</label>
                   <select
                     value={schedHari}
@@ -2037,7 +2038,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                     ))}
                   </select>
                 </div>
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 min-w-0">
                   <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Mata Pelajaran</label>
                   <select
                     value={schedMapelId}
@@ -2051,7 +2052,7 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Kelas</label>
                   <select
                     value={schedKelasId}
@@ -2065,8 +2066,8 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
                     ))}
                   </select>
                 </div>
-                <div className="flex gap-1.5">
-                  <div className="flex-1">
+                <div className="flex gap-1.5 min-w-0">
+                  <div className="flex-1 min-w-0">
                     <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Jam Ke</label>
                     <input
                       type="text"

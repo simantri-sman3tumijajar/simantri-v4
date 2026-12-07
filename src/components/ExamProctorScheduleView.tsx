@@ -941,7 +941,7 @@ export const ExamProctorScheduleView: React.FC<ExamProctorScheduleViewProps> = (
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-0.5">
+              <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-0.5">
               {/* Conflict Warning Banner */}
               {conflictWarning && (
                 <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-950 text-xs flex items-start gap-2.5 animate-pulse">
@@ -1017,15 +1017,15 @@ export const ExamProctorScheduleView: React.FC<ExamProctorScheduleViewProps> = (
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Nomor ID Pengawas CBT:</label>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
+                  <div className="flex gap-2 min-w-0">
+                    <div className="relative flex-1 min-w-0">
                       <CreditCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={formProctorId}
                         onChange={(e) => setFormProctorId(e.target.value)}
                         placeholder="Contoh: PGW-12-26-001"
-                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 uppercase"
+                        className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 uppercase"
                       />
                     </div>
                     <button

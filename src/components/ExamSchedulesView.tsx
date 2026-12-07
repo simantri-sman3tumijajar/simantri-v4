@@ -27,6 +27,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ExamSchedule } from '../types';
 import { resolveExamMethod } from '../utils/unifiedGradeSync';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 export const ExamSchedulesView: React.FC = () => {
   const {
@@ -376,14 +377,14 @@ export const ExamSchedulesView: React.FC = () => {
               <option value="Remedial/Susulan">Remedial / Susulan</option>
             </select>
 
-            <div className="relative w-full sm:w-60">
+            <div className="relative w-full sm:w-60 min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Cari judul mapel / ruang..."
                 value={searchSchedule}
                 onChange={(e) => setSearchSchedule(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-purple-500 text-xs"
+                className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-purple-500 text-xs"
               />
             </div>
           </div>
@@ -504,11 +505,11 @@ export const ExamSchedulesView: React.FC = () => {
                     </span>
                   </div>
 
-                  <div>
-                    <h3 className="font-black text-slate-900 text-base sm:text-lg tracking-tight leading-snug">
+                  <div className="min-w-0">
+                    <h3 className="font-black text-slate-900 text-base sm:text-lg tracking-tight leading-snug break-words [overflow-wrap:anywhere]">
                       {sch.title}
                     </h3>
-                    <p className="text-xs font-bold text-indigo-700 mt-0.5">
+                    <p className="text-xs font-bold text-indigo-700 mt-0.5 break-words [overflow-wrap:anywhere]">
                       {sch.subjectName}
                     </p>
                   </div>
@@ -653,25 +654,25 @@ export const ExamSchedulesView: React.FC = () => {
               </div>
 
               {/* Form Body */}
-              <form onSubmit={handleSaveSchedule} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-h-0 overscroll-contain">
+              <form onSubmit={handleSaveSchedule} className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-w-0 min-h-0 overscroll-contain">
                   {/* Mode Aktivasi Ujian */}
-                  <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2">
+                  <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2 min-w-0">
                     <label className="block font-black text-purple-950 text-xs">
                       Mode Aktivasi Pelaksanaan Ujian:
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setScheduleForm({ ...scheduleForm, activationMode: 'scheduled' })}
-                        className={`p-2.5 rounded-xl border text-left font-bold text-xs transition-all cursor-pointer flex items-center gap-2 ${
+                        className={`p-2.5 rounded-xl border text-left font-bold text-xs transition-all cursor-pointer flex items-center gap-2 min-w-0 ${
                           scheduleForm.activationMode === 'scheduled'
                             ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         <Clock className="w-4 h-4 shrink-0" />
-                        <div>
+                        <div className="min-w-0">
                           <span className="block leading-tight">Otomatis Sesuai Jadwal</span>
                           <span className="text-[10px] font-normal opacity-90">Buka jam mulai s/d selesai</span>
                         </div>
@@ -680,14 +681,14 @@ export const ExamSchedulesView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setScheduleForm({ ...scheduleForm, activationMode: 'manual', isManuallyActive: true })}
-                        className={`p-2.5 rounded-xl border text-left font-bold text-xs transition-all cursor-pointer flex items-center gap-2 ${
+                        className={`p-2.5 rounded-xl border text-left font-bold text-xs transition-all cursor-pointer flex items-center gap-2 min-w-0 ${
                           scheduleForm.activationMode === 'manual'
                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         <Power className="w-4 h-4 shrink-0" />
-                        <div>
+                        <div className="min-w-0">
                           <span className="block leading-tight">Manual (Kapan Saja)</span>
                           <span className="text-[10px] font-normal opacity-90">Buka/tutup via sakelar 1-klik</span>
                         </div>
@@ -695,14 +696,17 @@ export const ExamSchedulesView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Nama Sesi / Judul Ujian:</label>
-                    <input
-                      type="text"
+                    <AutoResizeTextarea
+                      minRows={1}
                       required
                       placeholder="Contoh: ASAS Ganjil Matematika Fase F Sesi 1..."
                       value={scheduleForm.title}
                       onChange={(e) => setScheduleForm({ ...scheduleForm, title: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
                     />
                   </div>
@@ -834,14 +838,14 @@ export const ExamSchedulesView: React.FC = () => {
                       />
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block font-bold text-slate-700 mb-1">Alokasi Ruang Lab CBT:</label>
                       <input
                         type="text"
                         value={scheduleForm.roomName}
                         onChange={(e) => setScheduleForm({ ...scheduleForm, roomName: e.target.value })}
                         placeholder="Contoh: Lab Komputer 1, Ruang 03..."
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
+                        className="w-full min-w-0 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
                       />
                     </div>
                   </div>

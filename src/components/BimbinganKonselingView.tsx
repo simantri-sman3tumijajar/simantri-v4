@@ -49,6 +49,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { BKProfile, BKEmotionLog, BKReferral, BKCounselingLog, BKHabitLog, Student } from '../types';
 import { buildDailyDetailedAbsenceReports } from '../utils/integratedAttendanceService';
 import { getAccessibleDailyReportClasses } from '../utils/attendanceAccessHelper';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 interface BimbinganKonselingViewProps {
   activeTabFromParent?: string;
@@ -564,14 +565,14 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
             {todayDailyReport.flatAbsentStudents.slice(0, 6).map((item) => (
               <div
                 key={`${item.kelas}-${item.studentId}`}
-                className="px-3 py-2 rounded-xl bg-rose-50/60 border border-rose-200 text-xs flex items-start justify-between gap-2"
+                className="px-3 py-2 rounded-xl bg-rose-50/60 border border-rose-200 text-xs flex items-start justify-between gap-2 min-w-0"
               >
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-900 truncate">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
                     {item.nama}{' '}
                     <span className="text-[10.5px] font-semibold text-slate-500">({item.kelas})</span>
                   </div>
-                  <div className="text-[11px] text-rose-800 truncate">{item.alasan}</div>
+                  <div className="text-[11px] text-rose-800 break-words [overflow-wrap:anywhere]">{item.alasan}</div>
                 </div>
                 <span className="px-1.5 py-0.5 rounded bg-white border border-rose-300 text-rose-800 text-[10px] font-black shrink-0">
                   {item.status}
@@ -1711,12 +1712,12 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Catatan Diagnostik BK (Opsional)</label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="notes"
                     defaultValue={editingProfile?.diagnosticNotes || ''}
-                    rows={2}
+                    minRows={2}
                     placeholder="Observasi motivasi, minat spesifik, atau saran pengembangan..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs"
                   />
@@ -1813,8 +1814,8 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Kategori Emosi</label>
                     <select
                       name="emotionCategory"
@@ -1970,8 +1971,8 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Nama Guru Pelapor / Pengusul</label>
                     <input
                       type="text"
@@ -1982,7 +1983,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Tingkat Urgensi MTSS</label>
                     <select
                       name="tier"
@@ -2013,13 +2014,13 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </select>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Gejala Awal / Alasan Rujukan</label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="concern"
                     defaultValue={editingReferral?.initialConcern || ''}
                     required
-                    rows={3}
+                    minRows={3}
                     placeholder="Jelaskan observasi perubahan perilaku, absensi sering alpa, atau penurunan prestasi..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-rose-500"
                   />
@@ -2133,8 +2134,8 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Jenis Layanan Konseling</label>
                     <select
                       name="counselingType"
@@ -2149,7 +2150,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block font-bold text-slate-700 mb-1">Status Penanganan</label>
                     <select
                       name="status"
@@ -2175,38 +2176,38 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">
                     Notula Konseling Privat <span className="text-rose-600 font-black">(Rahasia)</span>
                   </label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="notes"
                     defaultValue={editingCounseling?.counselingNotes || ''}
                     required
-                    rows={3}
+                    minRows={3}
                     placeholder="Isi wawancara konseling, dinamika perasaan, dan temuan kunci..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-purple-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Target Resiliensi (*Growth-Mindset Plan*)</label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="plan"
                     defaultValue={editingCounseling?.resiliencePlan || ''}
                     required
-                    rows={2}
+                    minRows={2}
                     placeholder="Rencana aksi adaptasi, komitmen mandiri, dan target bangkit murid..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Rekomendasi Terbuka untuk Wali Kelas (Opsional)</label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="feedback"
                     defaultValue={editingCounseling?.generalFeedback || ''}
-                    rows={2}
+                    minRows={2}
                     placeholder="Catatan dukungan umum yang boleh dibaca oleh wali kelas tanpa membuka rahasia pribadi..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs"
                   />
@@ -2337,12 +2338,12 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
                   </div>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Refleksi Karir / Refleksi Diri Murid (Opsional)</label>
-                  <textarea
+                  <AutoResizeTextarea
                     name="reflection"
                     defaultValue={editingHabit?.weeklyReflection || ''}
-                    rows={2}
+                    minRows={2}
                     placeholder="Refleksi kemandirian dan rasa syukur murid selama seminggu terakhir..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs"
                   />

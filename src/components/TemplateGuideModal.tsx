@@ -48,21 +48,21 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ isOpen, 
         </div>
 
         {/* Content */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 text-xs flex-1 min-h-0 overscroll-contain">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 text-xs flex-1 min-h-0 min-w-0 overscroll-contain">
           {/* Card 1: ASTS Essay Template */}
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-bold text-[10px]">
                   ASTS ESSAY
                 </span>
                 <h4 className="font-bold text-sm text-slate-900">Template Soal Uraian (5 / 10 Soal)</h4>
               </div>
-              <p className="text-slate-600">
-                Format kolom: <span className="font-mono text-slate-800">NO, SOAL_URAIAN, KUNCI_JAWABAN_RUBRIK, SKOR_MAKSIMAL, DIMENSI_PEMBELAJARAN_MENDALAM</span>
+              <p className="text-slate-600 break-words [overflow-wrap:anywhere]">
+                Format kolom: <span className="font-mono text-slate-800 break-words [overflow-wrap:anywhere]">NO, SOAL_URAIAN, KUNCI_JAWABAN_RUBRIK, SKOR_MAKSIMAL, DIMENSI_PEMBELAJARAN_MENDALAM</span>
               </p>
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Terintegrasi Rubrik & Standar Skor Otomatis</span>
               </div>
             </div>
@@ -86,19 +86,19 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ isOpen, 
           </div>
 
           {/* Card 2: ASAS Pilihan Ganda Template */}
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-bold text-[10px]">
                   ASAS PILIHAN GANDA
                 </span>
                 <h4 className="font-bold text-sm text-slate-900">Template Pilihan Ganda (40 / 50 Soal)</h4>
               </div>
-              <p className="text-slate-600">
-                Format kolom: <span className="font-mono text-slate-800">NO, SOAL, OPSI_A, OPSI_B, OPSI_C, OPSI_D, OPSI_E, KUNCI_JAWABAN, SKOR</span>
+              <p className="text-slate-600 break-words [overflow-wrap:anywhere]">
+                Format kolom: <span className="font-mono text-slate-800 break-words [overflow-wrap:anywhere]">NO, SOAL, OPSI_A, OPSI_B, OPSI_C, OPSI_D, OPSI_E, KUNCI_JAWABAN, SKOR</span>
               </p>
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Format A-E standar asesmen sumatif akhir semester</span>
               </div>
             </div>
@@ -122,16 +122,16 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ isOpen, 
           </div>
 
           {/* Card 3: Student Master Template */}
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                   DATA SISWA
                 </span>
                 <h4 className="font-bold text-sm text-slate-900">Template Data Siswa Per Kelas</h4>
               </div>
-              <p className="text-slate-600">
-                Format kolom: <span className="font-mono text-slate-800">NO, NISN, NAMA_LENGKAP, JENIS_KELAMIN, KELAS</span>
+              <p className="text-slate-600 break-words [overflow-wrap:anywhere]">
+                Format kolom: <span className="font-mono text-slate-800 break-words [overflow-wrap:anywhere]">NO, NISN, NAMA_LENGKAP, JENIS_KELAMIN, KELAS</span>
               </p>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
                 <span>Dapat juga diimpor langsung via Foto/OCR Gemini AI Vision.</span>

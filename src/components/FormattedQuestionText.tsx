@@ -240,7 +240,7 @@ function renderSafeHtmlTable(tableHtml: string, keyPrefix: string): React.ReactN
     if (!tableEl) return null;
     const rows = Array.from(tableEl.querySelectorAll('tr'));
     return (
-      <div key={keyPrefix} className="my-2 overflow-x-auto">
+      <div key={keyPrefix} className="my-2 max-w-full overflow-x-auto">
         <table className="w-full border-collapse border border-slate-400 text-[11px] bg-white">
           <tbody>
             {rows.map((tr, rIdx) => {
@@ -259,7 +259,7 @@ function renderSafeHtmlTable(tableHtml: string, keyPrefix: string): React.ReactN
                         key={`${keyPrefix}-c-${rIdx}-${cIdx}`}
                         colSpan={colSpan}
                         rowSpan={rowSpan}
-                        className="border border-slate-400 px-2 py-1.5 text-left align-top"
+                        className="border border-slate-400 px-2 py-1.5 text-left align-top break-words [overflow-wrap:anywhere]"
                       >
                         {renderInlineFormattedText(cellHtml, `${keyPrefix}-cell-${rIdx}-${cIdx}`)}
                       </Tag>
@@ -292,7 +292,7 @@ export const FormattedQuestionText: React.FC<FormattedQuestionTextProps> = ({
   const blockSegments = text.split(/(<table[\s\S]*?<\/table>)/gi).filter((s) => s !== '');
 
   return (
-    <div className={`space-y-1.5 leading-relaxed ${className}`}>
+    <div className={`space-y-1.5 leading-relaxed min-w-0 max-w-full break-words [overflow-wrap:anywhere] ${className}`}>
       {blockSegments.map((seg, segIdx) => {
         if (/^<table[\s\S]*<\/table>$/i.test(seg.trim())) {
           return renderSafeHtmlTable(seg, `tbl-${segIdx}`);
@@ -321,12 +321,12 @@ export const FormattedQuestionText: React.FC<FormattedQuestionTextProps> = ({
                 return (
                   <div
                     key={`line-${segIdx}-${lineIdx}`}
-                    className={`flex items-start gap-2 text-inherit ${paddingClass}`}
+                    className={`flex items-start gap-2 text-inherit min-w-0 ${paddingClass}`}
                   >
                     <span className="font-bold text-indigo-700 select-none shrink-0 min-w-[20px] text-right font-mono">
                       {prefix}
                     </span>
-                    <span className="flex-1 text-inherit">
+                    <span className="flex-1 min-w-0 text-inherit break-words [overflow-wrap:anywhere]">
                       {renderInlineFormattedText(content, `l-${segIdx}-${lineIdx}`)}
                     </span>
                   </div>
@@ -334,7 +334,7 @@ export const FormattedQuestionText: React.FC<FormattedQuestionTextProps> = ({
               }
 
               return (
-                <p key={`line-${segIdx}-${lineIdx}`} className="text-inherit">
+                <p key={`line-${segIdx}-${lineIdx}`} className="text-inherit break-words [overflow-wrap:anywhere]">
                   {renderInlineFormattedText(line, `l-${segIdx}-${lineIdx}`)}
                 </p>
               );

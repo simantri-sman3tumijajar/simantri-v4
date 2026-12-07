@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useNavigate } from 'react-router-dom';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import {
   ExamActivityLogDoc,
   ExamRoom,
@@ -558,14 +559,14 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                 <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-sky-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25 shrink-0">
                   <ShieldCheck className="w-6 h-6" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
                       PORTAL PENGAWAS CBT
                     </span>
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                   </div>
-                  <h1 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
+                  <h1 className="text-sm sm:text-base font-black text-white break-words [overflow-wrap:anywhere] flex flex-wrap items-center gap-2">
                     <span>{proctorDisplayName}</span>
                     <span className="text-xs font-mono font-bold text-slate-400 font-normal">
                       ({officialProctorId})
@@ -836,7 +837,7 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
 
         {/* SEARCH & CONTROLS TOOLBAR */}
         <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 min-w-0 w-full sm:max-w-md">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -974,20 +975,20 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                       <button
                         type="button"
                         onClick={() => setSelectedStudentForAction({ student, log, actionType: 'UNLOCK' })}
-                        className="flex-1 py-1.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
+                        className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
                       >
-                        <Unlock className="w-3.5 h-3.5" />
+                        <Unlock className="w-3.5 h-3.5 shrink-0" />
                         <span>Buka Blokir (PIN)</span>
                       </button>
                     ) : isWorking ? (
-                      <div className="flex items-center gap-1.5 w-full">
+                      <div className="flex items-center gap-1.5 w-full min-w-0">
                         <button
                           type="button"
                           onClick={() => setSelectedStudentForAction({ student, log, actionType: 'RESET' })}
-                          className="flex-1 py-1 px-2 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                          className="flex-1 min-w-0 py-1 px-2 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                           title="Reset sesi jika perangkat bermasalah atau ganti laptop"
                         >
-                          <RotateCcw className="w-3 h-3 text-amber-400" />
+                          <RotateCcw className="w-3 h-3 text-amber-400 shrink-0" />
                           <span>Reset Login</span>
                         </button>
 
@@ -1320,14 +1321,14 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                 </button>
               </div>
 
-              <form onSubmit={handleSaveBAP} className="space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
-                <div className="grid grid-cols-2 gap-3 bg-slate-950 p-3 rounded-2xl border border-slate-800">
-                  <div>
+              <form onSubmit={handleSaveBAP} className="space-y-4 text-xs flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain pr-0.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950 p-3 rounded-2xl border border-slate-800">
+                  <div className="min-w-0">
                     <span className="text-[10px] font-bold text-slate-400 uppercase">Pengawas Ujian:</span>
-                    <p className="font-bold text-white mt-0.5">{proctorDisplayName}</p>
+                    <p className="font-bold text-white mt-0.5 break-words">{proctorDisplayName}</p>
                     <span className="text-[10px] font-mono text-slate-500">ID: {officialProctorId}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[10px] font-bold text-slate-400 uppercase">Ruang Pelaksanaan:</span>
                     <p className="font-bold text-white mt-0.5">Ruang {selectedRoomCode}</p>
                     <span className="text-[10px] text-slate-500">Total: {counters.total} Siswa</span>
@@ -1370,8 +1371,8 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                   <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">
                     Catatan Kejadian Khusus Selama Ujian:
                   </label>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     value={bapNotes}
                     onChange={(e) => setBapNotes(e.target.value)}
                     placeholder="Tuliskan catatan kejadian khusus jika ada kendala perangkat, siswa sakit, atau pergantian unit..."
@@ -1433,19 +1434,19 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
                 </button>
               </div>
 
-              <div className="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
+              <div className="space-y-2 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain pr-1">
                 {mappedParticipants.map(({ student, category }, idx) => {
                   const currentStatus = attendanceRecords[student.id] || (category === 'UNLOGGED' ? 'Tidak Hadir' : 'Hadir');
 
                   return (
                     <div
                       key={student.id}
-                      className="p-2.5 rounded-xl bg-slate-950 border border-slate-850 flex items-center justify-between gap-3 text-xs"
+                      className="p-2.5 rounded-xl bg-slate-950 border border-slate-850 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs min-w-0"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono text-slate-500 w-6 text-center">{idx + 1}</span>
-                        <div>
-                          <p className="font-bold text-white truncate">{student.nama}</p>
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span className="font-mono text-slate-500 w-6 text-center shrink-0">{idx + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-white break-words [overflow-wrap:anywhere]">{student.nama}</p>
                           <p className="text-[10.5px] font-mono text-slate-400">
                             {student.kelas} · {student.nisn || student.examUsername || '-'}
                           </p>

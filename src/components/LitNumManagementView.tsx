@@ -2468,7 +2468,7 @@ export const LitNumManagementView: React.FC = () => {
                           setReadingPassages(updated);
                         }}
                         placeholder="Judul Wacana Paragraf..."
-                        className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 flex-1 min-w-[160px]"
+                        className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 flex-1 min-w-0 sm:min-w-[160px]"
                       />
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-xs text-slate-500 font-bold">Untuk Soal No:</span>
@@ -3273,10 +3273,10 @@ export const LitNumManagementView: React.FC = () => {
                                   : 'bg-slate-50 border-slate-200 hover:border-slate-300'
                               }`}
                             >
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
                                   <FileSpreadsheet className="w-4 h-4 text-teal-600 shrink-0" />
-                                  <span className="font-extrabold text-xs text-slate-900 truncate" title={s.name}>{s.name}</span>
+                                  <span className="font-extrabold text-xs text-slate-900 break-words [overflow-wrap:anywhere]" title={s.name}>{s.name}</span>
                                 </div>
                                 <span className="text-[10px] font-black text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full shrink-0">
                                   {s.rowCount} Baris
@@ -3340,7 +3340,7 @@ export const LitNumManagementView: React.FC = () => {
                                       <tr key={rIdx} className="hover:bg-slate-50/80">
                                         <td className="p-2.5 text-center font-mono font-bold text-slate-400">{rIdx + 1}</td>
                                         {columns.map((c, cIdx) => (
-                                          <td key={cIdx} className="p-2.5 font-medium text-slate-800 whitespace-nowrap max-w-xs truncate" title={String(row[c] || '')}>
+                                          <td key={cIdx} className="p-2.5 font-medium text-slate-800 max-w-xs break-words [overflow-wrap:anywhere]" title={String(row[c] || '')}>
                                             {String(row[c] || '')}
                                           </td>
                                         ))}
@@ -3423,37 +3423,37 @@ export const LitNumManagementView: React.FC = () => {
 
             {/* Banner Fitur Cerdas Normalisasi Ejaan & Anti-Data Ganda */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="p-3.5 bg-gradient-to-br from-indigo-50/80 to-slate-50 rounded-2xl border border-indigo-200/90 flex items-start gap-3">
+              <div className="p-3.5 bg-gradient-to-br from-indigo-50/80 to-slate-50 rounded-2xl border border-indigo-200/90 flex items-start gap-3 min-w-0">
                 <div className="p-2 bg-indigo-600 text-white rounded-xl shadow-2xs shrink-0 mt-0.5">
                   <Sparkles className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <h5 className="font-extrabold text-xs text-indigo-950">Normalisasi Ejaan Huruf Kapital &amp; Kecil</h5>
-                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     Nama seperti <code className="text-indigo-800 font-mono font-bold">"ADEL JOVI"</code>, <code className="text-indigo-800 font-mono font-bold">"adel jovi"</code>, atau <code className="text-indigo-800 font-mono font-bold">"Adel  Jovi"</code> otomatis diselaraskan ke nama resmi master data.
                   </p>
                 </div>
               </div>
 
-              <div className="p-3.5 bg-gradient-to-br from-emerald-50/80 to-slate-50 rounded-2xl border border-emerald-200/90 flex items-start gap-3">
+              <div className="p-3.5 bg-gradient-to-br from-emerald-50/80 to-slate-50 rounded-2xl border border-emerald-200/90 flex items-start gap-3 min-w-0">
                 <div className="p-2 bg-emerald-600 text-white rounded-xl shadow-2xs shrink-0 mt-0.5">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <h5 className="font-extrabold text-xs text-emerald-950">Anti-Data Ganda (Deduplication Otomatis)</h5>
-                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     Jika anak mengirim form berkali-kali, sistem otomatis mendeteksi dan mengambil skor terbaik tanpa mengotori database dengan data kembar.
                   </p>
                 </div>
               </div>
 
-              <div className="p-3.5 bg-gradient-to-br from-amber-50/80 to-slate-50 rounded-2xl border border-amber-200/90 flex items-start gap-3">
+              <div className="p-3.5 bg-gradient-to-br from-amber-50/80 to-slate-50 rounded-2xl border border-amber-200/90 flex items-start gap-3 min-w-0">
                 <div className="p-2 bg-amber-500 text-slate-950 rounded-xl shadow-2xs shrink-0 mt-0.5">
                   <Award className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <h5 className="font-extrabold text-xs text-amber-950">Standar Capaian Rapor Pendidikan RI</h5>
-                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     Otomatis mengelompokkan siswa ke 4 jenjang kompetensi Kemendikbudristek: <strong>Mahir</strong>, <strong>Cakap</strong>, <strong>Dasar</strong>, dan <strong>Perlu Intervensi</strong>.
                   </p>
                 </div>
@@ -3508,7 +3508,7 @@ export const LitNumManagementView: React.FC = () => {
                     <Sliders className="w-3.5 h-3.5 text-indigo-600" />
                     <span>Strategi Jika Ada Data Ganda:</span>
                   </span>
-                  <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 text-[11px] font-bold">
+                  <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 text-[11px] font-bold">
                     <button
                       type="button"
                       onClick={() => handleStrategyChange('highest_score')}
@@ -3983,12 +3983,12 @@ export const LitNumManagementView: React.FC = () => {
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                         {activeResult.duplicateGroups.map((grp, gIdx) => (
-                          <div key={gIdx} className="p-2.5 bg-white rounded-xl border border-amber-200 text-xs space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="font-extrabold text-slate-900 truncate" title={grp.canonicalName}>
+                          <div key={gIdx} className="p-2.5 bg-white rounded-xl border border-amber-200 text-xs space-y-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <span className="font-extrabold text-slate-900 min-w-0 flex-1 break-words [overflow-wrap:anywhere]" title={grp.canonicalName}>
                                 {grp.canonicalName}
                               </span>
-                              <span className="text-[10px] font-mono font-bold text-slate-500">{grp.kelas}</span>
+                              <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">{grp.kelas}</span>
                             </div>
                             <div className="flex items-center justify-between text-[11px] text-slate-600">
                               <span>Total Submit: <strong>{grp.totalSubmissions}x</strong></span>
@@ -4045,7 +4045,7 @@ export const LitNumManagementView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex-1 min-h-0 max-h-72 overflow-y-auto overscroll-contain divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  <div className="flex-1 min-h-0 min-w-0 max-h-72 overflow-y-auto overscroll-contain divide-y divide-slate-100 border border-slate-200 rounded-xl">
                     {(state?.students || [])
                       .filter((st) => {
                         if (!manualMapStudentSearch.trim()) return true;
@@ -4061,15 +4061,15 @@ export const LitNumManagementView: React.FC = () => {
                         <div
                           key={st.id}
                           onClick={() => handleManualMapStudent(manualMapModalRow.fileIdx, manualMapModalRow.rowNumber, st.id)}
-                          className="p-2.5 hover:bg-indigo-50 flex items-center justify-between cursor-pointer transition-colors"
+                          className="p-2.5 hover:bg-indigo-50 flex items-center justify-between gap-2 cursor-pointer transition-colors"
                         >
-                          <div>
-                            <span className="font-extrabold text-xs text-slate-900 block">{st.nama}</span>
-                            <span className="text-[10px] text-slate-500 font-mono">
+                          <div className="min-w-0 flex-1">
+                            <span className="font-extrabold text-xs text-slate-900 block break-words [overflow-wrap:anywhere]">{st.nama}</span>
+                            <span className="text-[10px] text-slate-500 font-mono break-words [overflow-wrap:anywhere]">
                               NISN: {st.nisn || '-'} • Rombel: {st.kelas}
                             </span>
                           </div>
-                          <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200">
+                          <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200 shrink-0">
                             Pilih Siswa
                           </span>
                         </div>
@@ -4411,7 +4411,7 @@ export const LitNumManagementView: React.FC = () => {
                             {r.source === 'google_form_excel' ? `Excel (${r.fileName || 'Form'})` : 'CBT System Live'}
                           </span>
                           {r.notes && (
-                            <span className="text-[10px] text-slate-500 block leading-tight font-medium">
+                            <span className="text-[10px] text-slate-500 block leading-tight font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                               {r.notes}
                             </span>
                           )}

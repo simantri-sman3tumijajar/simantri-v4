@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -104,16 +105,16 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-5">
           {/* Info Pengirim Otomatis */}
-          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3 text-xs min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0">
                 {currentUser.nama.charAt(0)}
               </div>
-              <div className="min-w-0">
-                <p className="font-extrabold text-slate-900 truncate">{currentUser.nama}</p>
-                <p className="text-[11px] text-slate-500 capitalize">
+              <div className="min-w-0 flex-1">
+                <p className="font-extrabold text-slate-900 break-words [overflow-wrap:anywhere]">{currentUser.nama}</p>
+                <p className="text-[11px] text-slate-500 capitalize break-words">
                   Peran: {currentUser.role === 'admin' ? 'Administrator' : currentUser.role === 'operator' ? 'Operator' : 'Guru / GTK'}
                 </p>
               </div>
@@ -248,13 +249,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
             <label className="block text-xs font-extrabold text-slate-800 mb-1">
               Uraian Pesan / Deskripsi Masukan <span className="text-rose-500">*</span>
             </label>
-            <textarea
-              rows={4}
+            <AutoResizeTextarea
+              minRows={4}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Tuliskan saran, kritik konstruktif, atau ulasan testimoni Anda secara detail..."
               required
-              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all font-medium resize-none leading-relaxed"
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all font-medium leading-relaxed"
             />
           </div>
 

@@ -16,6 +16,7 @@ import {
   LAMPUNG_TANDA_BACA,
   transliterateLatinToLampung,
 } from './AksaraLampungPicker';
+import AutoResizeTextarea from '../AutoResizeTextarea';
 
 interface AksaraLampungModalProps {
   isOpen: boolean;
@@ -211,11 +212,11 @@ export const AksaraLampungModal: React.FC<AksaraLampungModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1 min-h-0">
+        <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1 min-h-0 min-w-0">
           {activeTab === 'keyboard' ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div className="min-w-0">
                   <label className="block font-semibold text-slate-700 mb-1.5">
                     Ketik Teks Latin (Transliterasi Otomatis)
                   </label>
@@ -228,8 +229,8 @@ export const AksaraLampungModal: React.FC<AksaraLampungModalProps> = ({
                   />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
                     <label className="font-semibold text-slate-700">Hasil Aksara Lampung</label>
                     <div className="flex items-center gap-1">
                       <button
@@ -253,12 +254,12 @@ export const AksaraLampungModal: React.FC<AksaraLampungModalProps> = ({
                       </button>
                     </div>
                   </div>
-                  <textarea
+                  <AutoResizeTextarea
                     value={aksaraDraft}
                     onChange={(e) => setAksaraDraft(e.target.value)}
-                    rows={2}
+                    minRows={2}
                     placeholder="Hasil transliterasi atau klik tombol aksara di bawah..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-lg aksara-lampung focus:outline-hidden focus:border-slate-900"
+                    className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-lg aksara-lampung focus:outline-hidden focus:border-slate-900"
                   />
                 </div>
               </div>
@@ -346,21 +347,21 @@ export const AksaraLampungModal: React.FC<AksaraLampungModalProps> = ({
                 </p>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tempel Teks Aksara Lampung di Sini
                 </label>
-                <textarea
+                <AutoResizeTextarea
                   value={pasteInput}
                   onChange={(e) => setPasteInput(e.target.value)}
-                  rows={3}
+                  minRows={3}
                   placeholder="Tempel hasil salinan aksara Lampung..."
-                  className="w-full p-3 rounded-xl border border-slate-300 text-base aksara-lampung focus:outline-hidden focus:border-slate-900"
+                  className="w-full min-w-0 p-3 rounded-xl border border-slate-300 text-base aksara-lampung focus:outline-hidden focus:border-slate-900"
                 />
               </div>
 
               <div
-                className={`p-3 rounded-xl border flex items-start gap-2.5 ${
+                className={`p-3 rounded-xl border flex items-start gap-2.5 min-w-0 ${
                   pasteValidation.valid
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : 'bg-slate-50 border-slate-200 text-slate-600'
@@ -371,10 +372,10 @@ export const AksaraLampungModal: React.FC<AksaraLampungModalProps> = ({
                 ) : (
                   <AlertCircle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                 )}
-                <div className="space-y-1">
-                  <div className="font-semibold">{pasteValidation.note}</div>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="font-semibold break-words">{pasteValidation.note}</div>
                   {pasteValidation.valid && (
-                    <div className="text-lg aksara-lampung text-slate-900 pt-1">
+                    <div className="text-lg aksara-lampung text-slate-900 pt-1 break-words [overflow-wrap:anywhere]">
                       {pasteInput.trim()}
                     </div>
                   )}

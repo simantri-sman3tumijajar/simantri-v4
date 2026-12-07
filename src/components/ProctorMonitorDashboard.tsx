@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LiveDeviceWorkstationMonitor } from './LiveDeviceWorkstationMonitor';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface ProctorMonitorDashboardProps {
   initialClassFilter?: string;
@@ -575,17 +576,17 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
       ) : (
         <>
           {/* Filter and Control Bar */}
-      <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
+      <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs min-w-0">
+        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0 w-full sm:w-auto">
           {/* Search */}
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama siswa, kelas, perangkat..."
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-hidden focus:border-indigo-600 focus:bg-white"
+              className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-hidden focus:border-indigo-600 focus:bg-white"
             />
           </div>
 
@@ -699,8 +700,8 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 }`}
               >
                 {/* Header Card: Name, Class, Exam Badge, & Color Badge */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-0.5 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-200">
                         {item.className}
@@ -714,7 +715,7 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                         </span>
                       )}
                     </div>
-                    <h3 className="font-black text-slate-900 text-sm truncate" title={item.studentName}>
+                    <h3 className="font-black text-slate-900 text-sm break-words [overflow-wrap:anywhere]" title={item.studentName}>
                       {item.studentName}
                     </h3>
                   </div>
@@ -726,27 +727,27 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-200/80">
                   <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
                     {item.deviceType === 'chromebook' || (item.deviceInfo || '').toLowerCase().includes('chromebook') ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-blue-50 text-blue-800 border border-blue-200 truncate" title="Klien Lab Chromebook">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-blue-50 text-blue-800 border border-blue-200 max-w-full min-w-0" title="Klien Lab Chromebook">
                         <Laptop className="w-3 h-3 text-blue-600 shrink-0" />
                         <span className="truncate">Chromebook Lab</span>
                       </span>
                     ) : item.deviceType === 'laptop' || (item.deviceInfo || '').toLowerCase().includes('laptop') || (item.deviceInfo || '').toLowerCase().includes('windows') ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 truncate" title="Laptop / PC Client">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200 max-w-full min-w-0" title="Laptop / PC Client">
                         <Laptop className="w-3 h-3 text-indigo-600 shrink-0" />
                         <span className="truncate">Laptop/PC Lab</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 truncate" title={`HP Android Terikat: ${item.boundStudentName || item.studentName}`}>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 max-w-full min-w-0" title={`HP Android Terikat: ${item.boundStudentName || item.studentName}`}>
                         <Smartphone className="w-3 h-3 text-emerald-600 shrink-0" />
                         <span className="truncate">Android (Terikat)</span>
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div className="flex items-center justify-end gap-1.5 min-w-0">
                     <span className="font-medium text-slate-500">Pelanggaran:</span>
                     <span
-                      className={`px-2 py-0.5 rounded-md font-black text-[11px] ${
+                      className={`px-2 py-0.5 rounded-md font-black text-[11px] shrink-0 ${
                         (item.violationCount || 0) >= 3
                           ? 'bg-rose-600 text-white'
                           : (item.violationCount || 0) > 0
@@ -760,15 +761,15 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 </div>
 
                 {/* Latest Event Trail */}
-                <div className="bg-white/80 rounded-2xl p-2.5 border border-slate-200 space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
+                <div className="bg-white/80 rounded-2xl p-2.5 border border-slate-200 space-y-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500">
                     <span>Aktivitas Terakhir:</span>
-                    <span className="font-mono text-[9.5px]">
+                    <span className="font-mono text-[9.5px] shrink-0">
                       {item.lastStatusChange ? new Date(item.lastStatusChange).toLocaleTimeString('id-ID') : '-'}
                     </span>
                   </div>
                   {item.recentLogs && item.recentLogs.length > 0 ? (
-                    <div className="text-[10.5px] font-semibold text-slate-800 line-clamp-1">
+                    <div className="text-[10.5px] font-semibold text-slate-800 break-words [overflow-wrap:anywhere]">
                       <strong className="text-indigo-900">[{item.recentLogs[item.recentLogs.length - 1].timestamp}]</strong>{' '}
                       {item.recentLogs[item.recentLogs.length - 1].action} - {item.recentLogs[item.recentLogs.length - 1].detail}
                     </div>
@@ -869,14 +870,14 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col"
             >
-              <div className="p-5 pb-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow-md">
+              <div className="p-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-2 shrink-0 bg-slate-50 min-w-0">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow-md shrink-0">
                     <User className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 className="text-base font-black text-slate-900">{activeStudentDetail.studentName}</h3>
-                    <p className="text-xs text-slate-500">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base font-black text-slate-900 break-words [overflow-wrap:anywhere]">{activeStudentDetail.studentName}</h3>
+                    <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]">
                       Kelas: <strong>{activeStudentDetail.className}</strong> • Perangkat: {activeStudentDetail.deviceInfo}
                     </p>
                   </div>
@@ -885,13 +886,13 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                 <button
                   type="button"
                   onClick={() => setActiveStudentDetail(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0 text-xs">
+              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-xs">
                 {/* Metric Summary */}
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-center">
@@ -931,8 +932,8 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
                             {log.timestamp}
                           </span>
                           <div className="flex-1 min-w-0">
-                            <p className="font-extrabold text-slate-900 text-xs">{log.action}</p>
-                            <p className="text-[11px] text-slate-600 font-medium">{log.detail}</p>
+                            <p className="font-extrabold text-slate-900 text-xs break-words [overflow-wrap:anywhere]">{log.action}</p>
+                            <p className="text-[11px] text-slate-600 font-medium break-words [overflow-wrap:anywhere]">{log.detail}</p>
                           </div>
                         </div>
                       ))
@@ -1008,8 +1009,8 @@ export const ProctorMonitorDashboard: React.FC<ProctorMonitorDashboardProps> = (
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700 block">Pesan Teguran:</label>
-                <textarea
-                  rows={3}
+                <AutoResizeTextarea
+                  minRows={3}
                   value={customWarningText}
                   onChange={(e) => setCustomWarningText(e.target.value)}
                   className="w-full p-3 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-medium focus:outline-hidden focus:border-indigo-600"

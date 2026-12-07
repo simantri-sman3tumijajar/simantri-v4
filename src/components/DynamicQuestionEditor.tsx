@@ -18,6 +18,7 @@ import {
 import { MCQQuestionItem, QuestionModelType, MatrixRowItem, MatchingPairItem } from '../types';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { InlineFormattedInput } from './InlineFormattedInput';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface DynamicQuestionEditorProps {
   question: MCQQuestionItem;
@@ -157,9 +158,9 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
   return (
     <div className="p-4 sm:p-5 bg-white rounded-2xl border-2 border-slate-200 shadow-xs space-y-4 relative group">
       {/* Top Header: Nomor Soal & Pemilih Model Soal */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-black text-slate-900 text-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+          <span className="font-black text-slate-900 text-sm shrink-0">
             Soal Nomor #{question.nomor}
           </span>
 
@@ -167,7 +168,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
           <select
             value={currentModel}
             onChange={(e) => handleModelChange(e.target.value as QuestionModelType)}
-            className="p-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-indigo-700 focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+            className="p-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-indigo-700 focus:ring-2 focus:ring-indigo-500 cursor-pointer min-w-0 max-w-full"
           >
             <option value="PG">1. Pilihan Ganda Tunggal (Single Choice A-E)</option>
             <option value="PG_KOMPLEKS">2. Pilihan Ganda Kompleks (Multi Select A-E)</option>
@@ -178,14 +179,14 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
             <option value="URAIAN">7. Uraian / Essay Deskriptif</option>
           </select>
 
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 tabular-nums">
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 tabular-nums shrink-0">
             Skor: {question.skor || 2}
           </span>
 
           <select
             value={question.levelKognitif || 'MOTS'}
             onChange={(e) => updateQuestion({ levelKognitif: e.target.value as 'LOTS' | 'MOTS' | 'HOTS' })}
-            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 cursor-pointer"
+            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
             title="Level Kognitif Soal (LOTS / MOTS / HOTS)"
           >
             <option value="LOTS">LOTS (C1-C2)</option>
@@ -198,7 +199,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
             value={question.materiPokok || ''}
             onChange={(e) => updateQuestion({ materiPokok: e.target.value })}
             placeholder="Materi Pokok (opsional)..."
-            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] text-slate-700 w-36 sm:w-44 focus:outline-hidden focus:border-indigo-500"
+            className="p-1 px-2 bg-white border border-slate-300 rounded-lg text-[11px] text-slate-700 w-full sm:w-44 min-w-0 focus:outline-hidden focus:border-indigo-500"
           />
         </div>
 
@@ -306,21 +307,21 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
 
       {/* MODEL 1: Pilihan Ganda Tunggal (Radio Button) */}
       {currentModel === 'PG' && (
-        <div className="space-y-2 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-          <div className="flex items-center justify-between">
+        <div className="space-y-2 p-3.5 bg-slate-50 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-800">
               Pilihan Jawaban (Klik Radio Button untuk Menentukan 1 Kunci Benar):
             </span>
-            <span className="text-xs font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
+            <span className="text-xs font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300 shrink-0">
               Kunci: {question.kunci || 'A'}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs min-w-0">
             {(['A', 'B', 'C', 'D', 'E'] as const).map((opt) => (
               <div
                 key={opt}
-                className={`flex items-center gap-2 p-2 rounded-xl border transition-all ${
+                className={`flex items-start gap-2 p-2 rounded-xl border transition-all min-w-0 w-full max-w-full ${
                   question.kunci === opt
                     ? 'bg-emerald-50/80 border-emerald-400 font-bold ring-1 ring-emerald-400/30'
                     : 'bg-white border-slate-300'
@@ -331,9 +332,9 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                   name={`radio-key-${index}`}
                   checked={question.kunci === opt}
                   onChange={() => updateQuestion({ kunci: opt })}
-                  className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                  className="w-4 h-4 mt-2 shrink-0 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                 />
-                <span className="font-black text-slate-700 w-4">{opt}.</span>
+                <span className="font-black text-slate-700 w-4 pt-1.5 shrink-0">{opt}.</span>
                 <InlineFormattedInput
                   value={question.pilihan?.[opt] || ''}
                   onChange={(newVal) => {
@@ -345,7 +346,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                     });
                   }}
                   placeholder={`Teks pilihan ${opt}...`}
-                  className="flex-1"
+                  className="flex-1 min-w-0"
                 />
               </div>
             ))}
@@ -355,23 +356,23 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
 
       {/* MODEL 2: Pilihan Ganda Kompleks (Multiple Select Checkbox) */}
       {currentModel === 'PG_KOMPLEKS' && (
-        <div className="space-y-2 p-3.5 bg-purple-50/70 rounded-xl border border-purple-200">
-          <div className="flex items-center justify-between">
+        <div className="space-y-2 p-3.5 bg-purple-50/70 rounded-xl border border-purple-200 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-purple-950">
               Pilihan Ganda Kompleks (Ceklis Semua Kotak yang Bernilai Benar):
             </span>
-            <span className="text-xs font-black text-purple-900 bg-purple-200/80 px-2.5 py-0.5 rounded border border-purple-300">
+            <span className="text-xs font-black text-purple-900 bg-purple-200/80 px-2.5 py-0.5 rounded border border-purple-300 shrink-0">
               Kunci: {(question.kunciMulti || []).join(', ') || 'Belum Ditentukan'}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs min-w-0">
             {(['A', 'B', 'C', 'D', 'E'] as const).map((opt) => {
               const isChecked = (question.kunciMulti || []).includes(opt);
               return (
                 <div
                   key={opt}
-                  className={`flex items-center gap-2 p-2 rounded-xl border transition-all ${
+                  className={`flex items-start gap-2 p-2 rounded-xl border transition-all min-w-0 w-full max-w-full ${
                     isChecked
                       ? 'bg-purple-100/90 border-purple-400 font-bold ring-1 ring-purple-400/30'
                       : 'bg-white border-slate-300'
@@ -381,9 +382,9 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => toggleMultiKey(opt)}
-                    className="w-4 h-4 text-purple-600 rounded focus:ring-purple-500 cursor-pointer"
+                    className="w-4 h-4 mt-2 shrink-0 text-purple-600 rounded focus:ring-purple-500 cursor-pointer"
                   />
-                  <span className="font-black text-purple-950 w-4">{opt}.</span>
+                  <span className="font-black text-purple-950 w-4 pt-1.5 shrink-0">{opt}.</span>
                   <InlineFormattedInput
                     value={question.pilihan?.[opt] || ''}
                     onChange={(newVal) => {
@@ -395,7 +396,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                       });
                     }}
                     placeholder={`Opsi pilihan ${opt}...`}
-                    className="flex-1"
+                    className="flex-1 min-w-0"
                   />
                 </div>
               );
@@ -474,11 +475,11 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
               const opt2 = question.matrixType === 'SESUAI_TIDAK_SESUAI' ? 'Tidak Sesuai' : 'Salah';
 
               return (
-                <div key={row.id || rIdx} className="p-2.5 bg-white rounded-xl border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 flex-1">
-                    <span className="font-bold text-sky-800 w-5 text-center">{rIdx + 1}.</span>
-                    <input
-                      type="text"
+                <div key={row.id || rIdx} className="p-2.5 bg-white rounded-xl border border-sky-200 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs min-w-0">
+                  <div className="flex items-start gap-2 flex-1 min-w-0 w-full">
+                    <span className="font-bold text-sky-800 w-5 text-center pt-1.5 shrink-0">{rIdx + 1}.</span>
+                    <AutoResizeTextarea
+                      minRows={1}
                       value={row.pernyataan}
                       onChange={(e) => {
                         const updatedRows = [...(question.matrixRows || [])];
@@ -486,11 +487,11 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                         updateQuestion({ matrixRows: updatedRows });
                       }}
                       placeholder={`Pernyataan ${rIdx + 1}...`}
-                      className="flex-1 p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800"
+                      className="flex-1 min-w-0 p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800"
                     />
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 sm:pt-0.5">
                     <label className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
                       row.kunci === opt1 ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
                     }`}>
@@ -573,10 +574,10 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
 
           <div className="space-y-2">
             {(question.matchingPairs || []).map((pair, pIdx) => (
-              <div key={pair.id || pIdx} className="p-2.5 bg-white rounded-xl border border-teal-200 flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
-                <span className="font-bold text-teal-800 w-5 text-center">{pIdx + 1}.</span>
-                <input
-                  type="text"
+              <div key={pair.id || pIdx} className="p-2.5 bg-white rounded-xl border border-teal-200 flex flex-col sm:flex-row sm:items-start gap-2 text-xs min-w-0">
+                <span className="font-bold text-teal-800 w-5 text-center pt-1.5 shrink-0">{pIdx + 1}.</span>
+                <AutoResizeTextarea
+                  minRows={1}
                   value={pair.premis}
                   onChange={(e) => {
                     const updated = [...(question.matchingPairs || [])];
@@ -584,13 +585,13 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                     updateQuestion({ matchingPairs: updated });
                   }}
                   placeholder="Item Premis (Kiri)..."
-                  className="flex-1 p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium"
+                  className="flex-1 min-w-0 p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium"
                 />
 
-                <ArrowRight className="w-4 h-4 text-teal-600 hidden sm:block shrink-0" />
+                <ArrowRight className="w-4 h-4 text-teal-600 hidden sm:block shrink-0 mt-2" />
 
-                <input
-                  type="text"
+                <AutoResizeTextarea
+                  minRows={1}
                   value={pair.jawaban}
                   onChange={(e) => {
                     const updated = [...(question.matchingPairs || [])];
@@ -598,7 +599,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
                     updateQuestion({ matchingPairs: updated });
                   }}
                   placeholder="Pasangan Jawaban Benar (Kanan)..."
-                  className="flex-1 p-1.5 bg-teal-50/40 border border-teal-300 rounded-lg text-xs font-bold text-teal-900"
+                  className="flex-1 min-w-0 p-1.5 bg-teal-50/40 border border-teal-300 rounded-lg text-xs font-bold text-teal-900"
                 />
 
                 {(question.matchingPairs || []).length > 1 && (
@@ -639,12 +640,12 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
 
       {/* MODEL 6: Isian Singkat (Short Answer) */}
       {currentModel === 'ISIAN_SINGKAT' && (
-        <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200 space-y-2">
+        <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200 space-y-2 min-w-0">
           <label className="block text-xs font-bold text-amber-950">
             Kunci Jawaban Singkat Eksak (Teks / Angka):
           </label>
-          <input
-            type="text"
+          <AutoResizeTextarea
+            minRows={1}
             value={question.shortAnswerKey || question.kunci || ''}
             onChange={(e) => {
               updateQuestion({
@@ -653,7 +654,7 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
               });
             }}
             placeholder="Contoh: Fotosintesis atau 45 atau 3.14..."
-            className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs font-bold text-amber-950 focus:ring-2 focus:ring-amber-500"
+            className="w-full min-w-0 p-2.5 bg-white border border-amber-300 rounded-xl text-xs font-bold text-amber-950 focus:ring-2 focus:ring-amber-500"
           />
           <span className="text-[10px] text-amber-800 block">
             * Jawaban siswa akan dinilai otomatis berdasarkan kecocokan teks/angka ini (tidak sensitif huruf besar/kecil).
@@ -663,16 +664,16 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
 
       {/* MODEL 7: Uraian / Essay Deskriptif */}
       {currentModel === 'URAIAN' && (
-        <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2">
+        <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2 min-w-0">
           <label className="block text-xs font-bold text-indigo-950">
             Pedoman Rubrik Jawaban Uraian &amp; Kata Kunci Penilaian:
           </label>
-          <textarea
+          <AutoResizeTextarea
+            minRows={3}
             value={question.kunci || ''}
             onChange={(e) => updateQuestion({ kunci: e.target.value })}
             placeholder="Tuliskan poin-poin rubrik penilaian jawaban benar, kata kunci utama, dan bobot skor..."
-            rows={3}
-            className="w-full p-2.5 bg-white border border-indigo-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500"
+            className="w-full min-w-0 p-2.5 bg-white border border-indigo-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500"
           />
         </div>
       )}
@@ -715,12 +716,12 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
         </div>
 
         {/* Textarea Penjelasan Jawaban (Dapat diedit guru) */}
-        <textarea
+        <AutoResizeTextarea
+          minRows={3}
           value={question.penjelasan || ''}
           onChange={(e) => updateQuestion({ penjelasan: e.target.value })}
-          rows={3}
           placeholder="Penjelasan/pembahasan mengapa kunci jawaban benar dan opsi lain salah... (Klik 'Generate Pembahasan AI' untuk mengisi otomatis)"
-          className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none leading-relaxed"
+          className="w-full min-w-0 p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none leading-relaxed"
         />
 
         {question.penjelasan && (

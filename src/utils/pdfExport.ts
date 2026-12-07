@@ -641,7 +641,7 @@ export async function exportASASSoalPDF(assessment: Assessment, schoolInfo: Scho
   );
 }
 
-// 4. Export Official Nilai Raport STS / SAS PDF Standar F4 (Single/Selected Class Strict Support)
+// 4. Export Official Nilai Raport STS (or Daftar Nilai for non-ASTS) PDF Standar F4 (Single/Selected Class Strict Support)
 export async function exportRaportToPDF(
   assessment: Assessment,
   schoolInfo: SchoolInfo,
@@ -680,7 +680,8 @@ export async function exportRaportToPDF(
     doc.setFont('times', 'bold');
     doc.setFontSize(13);
     const semNum = getSemesterNumber(clsName, assessment.semester);
-    const raportTitle = `NILAI RAPORT ${assessment.jenis} KELAS ${clsName} SEMESTER ${semNum} T.A ${assessment.tahunAjaran}`;
+    const titlePrefix = assessment.jenis === 'ASTS' ? 'NILAI RAPORT' : 'DAFTAR NILAI';
+    const raportTitle = `${titlePrefix} ${assessment.jenis} KELAS ${clsName} SEMESTER ${semNum} T.A ${assessment.tahunAjaran}`;
     const splitRaportTitle = doc.splitTextToSize(raportTitle, PRINT_WIDTH_MM);
     doc.text(splitRaportTitle, CENTER_X_MM, kopEndY + 2, { align: 'center' });
 
@@ -767,8 +768,9 @@ export async function exportRaportToPDF(
 
   const safeClass = targetClass.replace(/[\s\/\\]+/g, '_');
   const safeMapel = (assessment.mataPelajaran || 'MAPEL').replace(/[\s\/\\]+/g, '_');
+  const filePrefix = assessment.jenis === 'ASTS' ? 'NILAI_RAPORT' : 'DAFTAR_NILAI';
   doc.save(
-    `NILAI_RAPORT_${assessment.jenis}_KELAS_${safeClass}_${safeMapel}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.pdf`
+    `${filePrefix}_${assessment.jenis}_KELAS_${safeClass}_${safeMapel}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.pdf`
   );
 }
 

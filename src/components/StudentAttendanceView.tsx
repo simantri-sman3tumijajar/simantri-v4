@@ -2277,7 +2277,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                     value={selectedClass}
                     onChange={(e) => setSelectedClass(e.target.value)}
                     disabled={accessibleDailyClasses.length <= 1}
-                    className="px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden min-w-[160px] disabled:opacity-90"
+                    className="w-full sm:w-auto px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden min-w-0 sm:min-w-[160px] disabled:opacity-90"
                   >
                     {accessibleDailyClasses.map((cls) => (
                       <option key={cls.id} value={cls.nama}>
@@ -2348,7 +2348,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
             {/* Search & Status Filters */}
             <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-sm">
+              <div className="relative flex-1 min-w-0 w-full sm:max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
@@ -2503,8 +2503,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                           <td className="py-3 px-4 font-mono font-medium text-slate-600">
                             {student.nisn || '-'}
                           </td>
-                          <td className="py-3 px-4">
-                            <span className="font-bold text-slate-900 block text-xs">
+                          <td className="py-3 px-4 min-w-0">
+                            <span className="font-bold text-slate-900 block text-xs break-words [overflow-wrap:anywhere]">
                               {student.nama}
                             </span>
                             <span className="text-[10px] text-slate-400 font-medium">
@@ -2699,7 +2699,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                 <button
                   type="button"
                   onClick={handleExportDailyReportExcel}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial text-center"
                 >
                   <FileSpreadsheet className="w-4 h-4 shrink-0" />
                   <span>Ekspor Excel (.xlsx)</span>
@@ -2708,7 +2708,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                   type="button"
                   onClick={handleOpenDailyReportPDFPreview}
                   disabled={isGeneratingPDF}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial text-center"
                 >
                   <Eye className="w-4 h-4 shrink-0 text-amber-300" />
                   <span>{isGeneratingPDF ? 'Menyusun Preview...' : 'Pratinjau & Cetak PDF'}</span>
@@ -2717,7 +2717,7 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
                   type="button"
                   onClick={handleExportDailyReportPDF}
                   disabled={isGeneratingPDF}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-initial text-center"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>Unduh PDF Resmi</span>
@@ -3235,8 +3235,8 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
             </div>
 
             {/* Student Search in Rekap */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-4">
-              <div className="relative flex-1 max-w-sm">
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-0 w-full sm:max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"

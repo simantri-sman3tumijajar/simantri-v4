@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getKKTPKategori } from '../utils/kktpHelper';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 interface TeacherPenaltyModalProps {
   isOpen: boolean;
@@ -137,15 +138,15 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
       >
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-amber-950 via-slate-900 to-amber-900 text-white flex items-center justify-between border-b border-amber-800/50 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
               <ShieldAlert className="w-6 h-6" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-base sm:text-lg flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-extrabold text-base sm:text-lg flex items-center gap-2 break-words [overflow-wrap:anywhere]">
                 <span>Kebijakan Pengurangan Nilai (Kecurangan / Mencontek)</span>
               </h3>
-              <p className="text-xs text-amber-200/80">
+              <p className="text-xs text-amber-200/80 break-words [overflow-wrap:anywhere]">
                 Mata Pelajaran: <strong className="text-white">{assessment.mataPelajaran}</strong> ({assessment.judul})
               </p>
             </div>
@@ -153,14 +154,14 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 min-h-0 overscroll-contain">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 min-h-0 min-w-0 overscroll-contain">
           {/* Explanation Banner */}
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs leading-relaxed space-y-1">
             <div className="flex items-center gap-2 font-bold text-amber-900">
@@ -175,7 +176,7 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
 
           {/* Step 1: Input Percentage & Reason */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 min-w-0">
               <label className="block text-xs font-bold text-slate-700 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Percent className="w-4 h-4 text-indigo-600" />
@@ -199,7 +200,7 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
               </div>
 
               {/* Presets */}
-              <div className="flex items-center gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 {[10, 20, 25, 50, 100].map((preset) => (
                   <button
                     key={preset}
@@ -217,13 +218,13 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 min-w-0">
               <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
                 <FileText className="w-4 h-4 text-indigo-600" />
                 <span>Alasan / Catatan Kebijakan Guru</span>
               </label>
-              <textarea
-                rows={3}
+              <AutoResizeTextarea
+                minRows={3}
                 value={reasonNote}
                 onChange={(e) => setReasonNote(e.target.value)}
                 placeholder="Tuliskan catatan alasan penalti..."

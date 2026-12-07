@@ -958,12 +958,12 @@ export const StudentGradesRosterView: React.FC = () => {
               whileTap={{ scale: 0.97 }}
               onClick={() => setIsUploadSTSModalOpen(true)}
               className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-700 to-sky-600 hover:from-indigo-700 hover:to-sky-700 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/30 transition-all cursor-pointer ring-1 ring-indigo-400"
-              title="Unggah file Excel nilai rapor STS, SAS, formatif, atau SLM dan langsung sinkronkan ke Daftar Nilai"
+              title="Unggah file Excel nilai Rapor STS, Formatif Harian, atau Sumatif Lingkup Materi (SLM) dan langsung sinkronkan ke Daftar Nilai"
             >
               <UploadCloud className="w-4 h-4 text-sky-200" />
-              <span>Upload Daftar Nilai &amp; Rapor</span>
+              <span>Upload Daftar Nilai &amp; Rapor STS</span>
               <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[9.5px] font-black bg-white/20 text-white">
-                STS • SAS • Formatif
+                STS • Formatif • SLM
               </span>
             </motion.button>
           </div>
@@ -1410,16 +1410,16 @@ export const StudentGradesRosterView: React.FC = () => {
           </div>
 
           {/* Search Box */}
-          <div className="relative">
+          <div className="relative min-w-0">
             <label className="text-[11px] font-bold text-slate-600 block mb-1">Cari Nama / NISN:</label>
-            <div className="relative">
+            <div className="relative min-w-0">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Ketik nama atau NISN..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
               />
             </div>
           </div>
@@ -1492,7 +1492,7 @@ export const StudentGradesRosterView: React.FC = () => {
 
       {/* Main Formatted Grades Table */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h4 className="font-extrabold text-sm text-slate-900">
               Tabel Rekapitulasi Nilai Siswa
@@ -1820,7 +1820,7 @@ export const StudentGradesRosterView: React.FC = () => {
                       />
 
                       {/* Teks Kop Surat di Posisi Paling Tengah */}
-                      <div className="text-center flex-1 px-4 leading-tight">
+                      <div className="text-center flex-1 min-w-0 px-4 leading-tight">
                         <div className="font-bold text-sm uppercase tracking-wide text-black">
                           {school.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG'}
                         </div>
@@ -1998,15 +1998,15 @@ export const StudentGradesRosterView: React.FC = () => {
             >
               {/* Header */}
               <div className="bg-slate-900 p-4 text-white flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="p-2.5 rounded-xl bg-indigo-600/30 text-indigo-300 border border-indigo-500/20 shrink-0">
                     <GraduationCap className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 className="font-extrabold text-xs sm:text-sm leading-tight">
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-xs sm:text-sm leading-tight break-words [overflow-wrap:anywhere]">
                       Manajemen Nilai Peserta Didik
                     </h3>
-                    <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">
+                    <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5 break-words [overflow-wrap:anywhere]">
                       {selectedStudentForGrades.nama} • Kelas {selectedStudentForGrades.kelas}
                     </p>
                   </div>
@@ -2023,7 +2023,7 @@ export const StudentGradesRosterView: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-5 space-y-4">
+              <div className="flex-1 min-w-0 min-h-0 overscroll-contain overflow-y-auto p-5 space-y-4">
                 <div className="bg-indigo-50/50 border border-indigo-100/80 rounded-2xl p-3.5 text-xs text-indigo-950 flex items-start gap-2.5">
                   <Award className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <div>
@@ -2057,17 +2057,17 @@ export const StudentGradesRosterView: React.FC = () => {
                             key={asm.id}
                             className="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-all flex flex-col gap-3"
                           >
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
+                            <div className="flex items-start justify-between gap-3 min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-black text-white ${
                                   asm.jenis === 'ASTS' ? 'bg-amber-500' : 'bg-indigo-600'
                                 }`}>
                                   {asm.jenis}
                                 </span>
-                                <h5 className="font-extrabold text-slate-900 text-xs mt-1">
+                                <h5 className="font-extrabold text-slate-900 text-xs mt-1 break-words [overflow-wrap:anywhere]">
                                   {asm.mataPelajaran}
                                 </h5>
-                                <p className="text-[10px] text-slate-500 mt-0.5">
+                                <p className="text-[10px] text-slate-500 mt-0.5 break-words [overflow-wrap:anywhere]">
                                   {asm.judul} • T.A. {asm.tahunAjaran} ({asm.semester})
                                 </p>
                               </div>
@@ -2091,7 +2091,7 @@ export const StudentGradesRosterView: React.FC = () => {
                             {/* Inline Editor or Actions */}
                             {isEditing ? (
                               <div className="pt-3 border-t border-slate-100/80 flex items-center gap-2">
-                                <div className="flex-1">
+                                <div className="flex-1 min-w-0">
                                   <input
                                     type="number"
                                     min="0"

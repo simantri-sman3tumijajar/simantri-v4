@@ -44,6 +44,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface MobileProctorMonitorViewProps {
   initialRoomCode?: string;
@@ -642,14 +643,14 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
             {/* Search & Filter Toolbar */}
             <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="relative flex-1">
+                <div className="relative flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     placeholder="Cari nama siswa, NISN, atau no peserta..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -907,16 +908,16 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
             </div>
 
             {/* Identitas Resmi Pengawas Ujian */}
-            <div className="flex items-center justify-between p-2.5 rounded-2xl bg-indigo-950/70 border border-indigo-500/40 text-xs shadow-inner">
-              <div className="flex items-center gap-2 truncate">
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-indigo-950/70 border border-indigo-500/40 text-xs shadow-inner min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 flex items-center justify-center font-bold text-xs shrink-0">
                   <BadgeCheck className="w-4 h-4 text-indigo-400" />
                 </div>
-                <div className="truncate">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span className="font-bold text-white text-[11px] truncate">{proctorDisplayName}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-bold text-white text-[11px] break-words [overflow-wrap:anywhere]">{proctorDisplayName}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-indigo-300 font-mono mt-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-indigo-300 font-mono mt-0.5">
                     <span className="text-slate-400">ID Pengawas:</span>
                     <strong className="text-amber-300 font-black bg-amber-500/20 px-1.5 py-0.5 rounded border border-amber-400/40">
                       {officialProctorId}
@@ -931,14 +932,14 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
 
             {/* Mixed Class Banner */}
             {currentRoom && (
-              <div className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="text-slate-400 font-bold text-[10px] uppercase">Campuran:</span>
-                  <strong className="text-indigo-300 font-bold text-[11px] truncate">
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-slate-400 font-bold text-[10px] uppercase shrink-0">Campuran:</span>
+                  <strong className="text-indigo-300 font-bold text-[11px] break-words">
                     {currentRoom.primaryClass || 'Kelas A'}
                   </strong>
                   <span className="text-slate-500">&amp;</span>
-                  <strong className="text-purple-300 font-bold text-[11px] truncate">
+                  <strong className="text-purple-300 font-bold text-[11px] break-words">
                     {currentRoom.secondaryClass || 'Kelas B'}
                   </strong>
                 </div>
@@ -1134,12 +1135,12 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                     className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${cardBorder}`}
                   >
                     {/* Header row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 truncate">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-start gap-1.5 min-w-0 flex-1">
                         <span className="font-mono font-black text-xs text-slate-700 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 shrink-0">
                           #{st.roomOrderNumber}
                         </span>
-                        <strong className="text-xs font-black text-slate-900 truncate" title={st.studentName}>
+                        <strong className="text-xs font-black text-slate-900 min-w-0 break-words [overflow-wrap:anywhere]" title={st.studentName}>
                           {st.studentName}
                         </strong>
                       </div>
@@ -1150,8 +1151,8 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                     </div>
 
                     {/* Sub details: Class, Seat, Participant Number */}
-                    <div className="flex items-center justify-between text-[10.5px] text-slate-600">
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-600 flex-wrap">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200">
                           {st.kelas}
                         </span>
@@ -1160,16 +1161,16 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                         </span>
                       </div>
 
-                      <span className="font-mono font-bold text-slate-800 text-[10px]">
+                      <span className="font-mono font-bold text-slate-800 text-[10px] break-all">
                         {st.participantNumber}
                       </span>
                     </div>
 
                     {/* Violation Warning Box */}
                     {isViolation && (
-                      <div className="p-2 rounded-xl bg-rose-100 border border-rose-300 text-rose-950 text-[11px] font-bold flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 animate-pulse" />
-                        <span className="truncate">{st.violationDetail}</span>
+                      <div className="p-2 rounded-xl bg-rose-100 border border-rose-300 text-rose-950 text-[11px] font-bold flex items-start gap-2 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 animate-pulse mt-0.5" />
+                        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{st.violationDetail}</span>
                       </div>
                     )}
 
@@ -1355,36 +1356,36 @@ export const MobileProctorMonitorView: React.FC<MobileProctorMonitorViewProps> =
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 py-3.5 pr-0.5">
+              <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain space-y-4 py-3.5 pr-0.5">
               {/* Tally Breakdown */}
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-                <div className="flex justify-between">
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 min-w-0">
+                <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Total Terdaftar:</span>
                   <strong className="font-mono text-slate-900">{roomMetrics.total} Siswa</strong>
                 </div>
-                <div className="flex justify-between text-emerald-700">
+                <div className="flex justify-between gap-2 text-emerald-700">
                   <span>Hadir / Aktif Mengerjakan:</span>
                   <strong className="font-mono">{roomMetrics.working + roomMetrics.completed} Siswa</strong>
                 </div>
-                <div className="flex justify-between text-rose-700">
+                <div className="flex justify-between gap-2 text-rose-700">
                   <span>Belum Login / Tidak Hadir:</span>
                   <strong className="font-mono">{roomMetrics.unlogged} Siswa</strong>
                 </div>
-                <div className="flex justify-between text-indigo-900 pt-1.5 border-t border-slate-200 text-[11px]">
-                  <span className="text-slate-500">Pengawas Pengesah:</span>
-                  <span className="font-mono font-bold">
+                <div className="flex flex-wrap justify-between gap-2 text-indigo-900 pt-1.5 border-t border-slate-200 text-[11px] min-w-0">
+                  <span className="text-slate-500 shrink-0">Pengawas Pengesah:</span>
+                  <span className="font-mono font-bold break-words [overflow-wrap:anywhere] text-right min-w-0">
                     <span className="text-amber-800 bg-amber-100 px-1 rounded mr-1">{officialProctorId}</span>
                     {proctorDisplayName}
                   </span>
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="text-[11px] font-bold text-slate-700 block mb-1">
                   Catatan Kejadian Khusus:
                 </label>
-                <textarea
-                  rows={3}
+                <AutoResizeTextarea
+                  minRows={3}
                   value={bapNotes}
                   onChange={(e) => setBapNotes(e.target.value)}
                   placeholder="Tulis kendala teknis atau catatan siswa..."

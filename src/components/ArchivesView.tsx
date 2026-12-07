@@ -203,22 +203,22 @@ export const ArchivesView: React.FC = () => {
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80'
                       }`}
                     >
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className={`p-2.5 rounded-xl ${isSelected ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200'}`}>
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className={`p-2.5 rounded-xl shrink-0 ${isSelected ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200'}`}>
                           <Calendar className="w-4.5 h-4.5" />
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-extrabold text-slate-900 group-hover:text-indigo-600 transition-colors truncate">
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-xs font-extrabold text-slate-900 group-hover:text-indigo-600 transition-colors break-words [overflow-wrap:anywhere]">
                             T.P {arch.tahunAjaran} — {arch.semester}
                           </h4>
-                          <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400">
-                            <span className="flex items-center gap-0.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] text-slate-400 min-w-0">
+                            <span className="flex items-center gap-0.5 shrink-0">
                               <Clock className="w-3 h-3" />
                               {new Date(arch.archivedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
                             </span>
                             <span>•</span>
-                            <span className="flex items-center gap-0.5 truncate">
-                              <User className="w-3 h-3" />
+                            <span className="flex items-center gap-0.5 min-w-0 break-words [overflow-wrap:anywhere]">
+                              <User className="w-3 h-3 shrink-0" />
                               {arch.archivedBy}
                             </span>
                           </div>
@@ -276,7 +276,7 @@ export const ArchivesView: React.FC = () => {
               </div>
 
               {/* Navigation Tabs */}
-              <div className="flex border-b border-slate-200">
+              <div className="flex flex-wrap border-b border-slate-200">
                 <button
                   onClick={() => setActiveTab('raport')}
                   className={`py-2.5 px-4 font-bold text-xs border-b-2 -mb-px transition-all flex items-center gap-1.5 ${
@@ -322,7 +322,7 @@ export const ArchivesView: React.FC = () => {
                   transition={{ duration: 0.15 }}
                   className="space-y-5"
                 >
-                  {/* TAB 1: Rapor STS & SAS Terarsip */}
+                  {/* TAB 1: Rapor STS & Daftar Nilai Terarsip */}
                   {activeTab === 'raport' && (
                     <div className="space-y-4">
                       {archivedAssessments.length === 0 ? (
@@ -399,8 +399,8 @@ export const ArchivesView: React.FC = () => {
 
                           {/* Student score matrix screen preview */}
                           {activeAssessment && (
-                            <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-                              <table className="w-full border-collapse text-left text-xs text-slate-800">
+                            <div className="border border-slate-200 rounded-2xl overflow-x-auto shadow-xs">
+                              <table className="w-full min-w-[640px] border-collapse text-left text-xs text-slate-800">
                                 <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
                                   <tr>
                                     <th className="py-2.5 px-3 w-12 text-center">No</th>
@@ -417,8 +417,8 @@ export const ArchivesView: React.FC = () => {
                                     return (
                                       <tr key={std.id} className="hover:bg-slate-50/50">
                                         <td className="py-2.5 px-3 text-center text-slate-400">{i + 1}</td>
-                                        <td className="py-2.5 px-3 font-semibold text-slate-900">{std.nama}</td>
-                                        <td className="py-2.5 px-3 font-mono text-slate-500">{std.nisn || '-'}</td>
+                                        <td className="py-2.5 px-3 font-semibold text-slate-900 break-words">{std.nama}</td>
+                                        <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{std.nisn || '-'}</td>
                                         <td className="py-2.5 px-3 text-center font-bold text-slate-900">
                                           {sub?.nilaiAkhir !== undefined ? sub.nilaiAkhir : '-'}
                                         </td>
@@ -433,7 +433,7 @@ export const ArchivesView: React.FC = () => {
                                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-400">Belum</span>
                                           )}
                                         </td>
-                                        <td className="py-2.5 px-3 text-slate-600 text-[10px] leading-relaxed truncate max-w-xs" title={sub?.capaianKompetensi}>
+                                        <td className="py-2.5 px-3 text-slate-600 text-[10px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-xs" title={sub?.capaianKompetensi}>
                                           {sub?.capaianKompetensi || '-'}
                                         </td>
                                       </tr>
@@ -554,16 +554,16 @@ export const ArchivesView: React.FC = () => {
                   Tindakan ini tidak dapat dibatalkan. Seluruh rekapitulasi nilai dan instrumen yang diarsipkan akan dihapus secara permanen.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setDeleteConfirmId(null)}
-                  className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+                  className="flex-1 min-w-0 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
                 >
                   Batal
                 </button>
                 <button
                   onClick={handleDeleteArchive}
-                  className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs"
+                  className="flex-1 min-w-0 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs"
                 >
                   Ya, Hapus Permanen
                 </button>

@@ -213,13 +213,13 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
 
               {/* Student Metadata Table */}
               <div className="border border-black p-4 text-xs grid grid-cols-1 sm:grid-cols-2 gap-6 leading-relaxed">
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0 break-words [overflow-wrap:anywhere]">
                   <div>Mata Pelajaran : <strong>{assessment.mataPelajaran}</strong></div>
                   <div>Hari / Tanggal : {assessment.hariTanggal || '-'}</div>
                   <div>Pukul : {assessment.pukul || '07.30 - 09.00 WIB'}</div>
                   <div>Waktu : {assessment.waktuMenit} Menit</div>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0 break-words [overflow-wrap:anywhere]">
                   <div>Nama Siswa : ..........................................</div>
                   <div>Kelas / Fase : <strong>{assessment.kelas} ({assessment.fase})</strong></div>
                   <div>Guru Pengampu : {assessment.guruPengampu}</div>
@@ -277,10 +277,10 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                                   )}
                                 </div>
                               )}
-                              <div className="space-y-1">
-                                <div className="flex items-start gap-2">
-                                  <span className="font-bold">{q.nomor}.</span>
-                                  <div className="flex-1">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <span className="font-bold shrink-0">{q.nomor}.</span>
+                                  <div className="flex-1 min-w-0">
                                     <FormattedQuestionText text={q.soal} />
                                     {q.gambarSoalUrl && (
                                       <div className="my-2">
@@ -293,15 +293,15 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                                     )}
                                   </div>
                                 </div>
-                                <div className="pl-5 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] mt-1">
+                                <div className="pl-5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] mt-1 min-w-0">
                                   {(['A', 'B', 'C', 'D', 'E'] as const).map((optKey) => {
                                     const val = (q.pilihan as any)?.[optKey];
                                     const optImg = q.pilihanGambarUrl?.[optKey];
                                     if (!val && !optImg) return null;
                                     return (
-                                      <div key={optKey} className="flex items-start gap-1.5">
-                                        <span className="font-bold">{optKey}.</span>
-                                        <div className="flex-1 space-y-1">
+                                      <div key={optKey} className="flex items-start gap-1.5 min-w-0">
+                                        <span className="font-bold shrink-0">{optKey}.</span>
+                                        <div className="flex-1 min-w-0 space-y-1 break-words [overflow-wrap:anywhere]">
                                           {val && <span>{renderInlineFormattedText(String(val), `opt-doc-${q.nomor}-${optKey}`)}</span>}
                                           {optImg && (
                                             <img
@@ -351,10 +351,10 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                                   </p>
                                 </div>
                               )}
-                              <div className="space-y-1">
-                                <div className="flex items-start gap-2">
-                                  <span className="font-bold">{q.nomor}.</span>
-                                  <div className="flex-1">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <span className="font-bold shrink-0">{q.nomor}.</span>
+                                  <div className="flex-1 min-w-0">
                                     <FormattedQuestionText text={q.soal} />
                                     {q.gambarSoalUrl && (
                                       <div className="my-2">
@@ -366,7 +366,7 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                                       </div>
                                     )}
                                   </div>
-                                  <span className="text-[10px] italic text-slate-500 font-sans">
+                                  <span className="text-[10px] italic text-slate-500 font-sans shrink-0">
                                     (Skor Maks: {q.skorMaks})
                                   </span>
                                 </div>
@@ -446,16 +446,16 @@ export const AssessmentDocumentPreviewModal: React.FC<AssessmentDocumentPreviewM
                         </div>
                         <span className="text-indigo-600">Skor Maksimal: {item.skorMaks}</span>
                       </div>
-                      <p className="text-slate-700 font-medium italic">"{item.soal}"</p>
-                      <div className="pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600">
+                      <p className="text-slate-700 font-medium italic break-words [overflow-wrap:anywhere]">"{item.soal}"</p>
+                      <div className="pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 min-w-0">
                         <strong className="text-slate-800">Rubrik / Indikator Jawaban Utama:</strong>
-                        <p className="mt-0.5 font-sans whitespace-pre-wrap">{item.kunciJawaban || 'Tanggapan sesuai konsep utama Pembelajaran Mendalam.'}</p>
+                        <p className="mt-0.5 font-sans whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{item.kunciJawaban || 'Tanggapan sesuai konsep utama Pembelajaran Mendalam.'}</p>
                       </div>
 
                       {(item.catatanKhususGuru || item.catatanJawaban) && (
-                        <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[10.5px] text-amber-900 space-y-0.5">
+                        <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[10.5px] text-amber-900 space-y-0.5 min-w-0">
                           <strong className="text-amber-950 font-bold block">Catatan Khusus Guru & Toleransi Penilaian:</strong>
-                          <p className="leading-snug">{item.catatanKhususGuru || item.catatanJawaban}</p>
+                          <p className="leading-snug whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{item.catatanKhususGuru || item.catatanJawaban}</p>
                         </div>
                       )}
                       {item.kunciGambarUrl && (

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Check, Delete, RotateCcw, Sparkles, ExternalLink, Info } from 'lucide-react';
+import { AutoResizeTextarea } from '../AutoResizeTextarea';
 
 /**
  * Unicode Lampung / Rejang Kaganga base glyphs & anak huruf diacritics
@@ -326,10 +327,10 @@ export const AksaraLampungPicker: React.FC<AksaraLampungPickerProps> = ({
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-4 text-xs flex-1 min-h-0">
+        <div className="p-4 overflow-y-auto space-y-4 text-xs flex-1 min-h-0 min-w-0">
           {/* Mode Selector + Compatibility Reference */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => handleModeSwitch('unicode')}
@@ -358,40 +359,40 @@ export const AksaraLampungPicker: React.FC<AksaraLampungPickerProps> = ({
               href="https://meizano.github.io/ketikAksaraLampung/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline shrink-0"
             >
               <span>Referensi KetikAksaraLampung</span>
               <ExternalLink className="w-3 h-3" />
             </a>
           </div>
 
-          <div className="flex items-start gap-2 text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <div className="flex items-start gap-2 text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 min-w-0">
             <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-            <span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
               Ketik teks Latin (mis. <em>&quot;tabik pun&quot;</em>, <em>&quot;lampung sai&quot;</em>) untuk transliterasi otomatis,
               atau klik tombol Induk Huruf &amp; Anak Huruf di bawah. Huruf besar/kecil pada Mode Font Word dijaga ketat.
             </span>
           </div>
 
           {/* Latin Transliteration Input */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block font-bold text-slate-700 mb-1">
                 Ketik Latin (Transliterasi Otomatis):
               </label>
-              <input
-                type="text"
+              <AutoResizeTextarea
+                minRows={2}
                 value={latinDraft}
                 onChange={(e) => handleLatinChange(e.target.value)}
                 placeholder="Contoh: tabik pun, lampung sai..."
-                className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-hidden focus:border-indigo-500"
+                className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-hidden focus:border-indigo-500"
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-bold text-slate-700">Hasil Aksara Lampung:</label>
-                <div className="flex items-center gap-1">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="font-bold text-slate-700 min-w-0">Hasil Aksara Lampung:</label>
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={handleBackspace}
@@ -414,12 +415,12 @@ export const AksaraLampungPicker: React.FC<AksaraLampungPickerProps> = ({
                   </button>
                 </div>
               </div>
-              <textarea
+              <AutoResizeTextarea
+                minRows={2}
                 value={aksaraDraft}
                 onChange={(e) => setAksaraDraft(e.target.value)}
-                rows={2}
                 placeholder="Hasil aksara tampil di sini..."
-                className="w-full p-2.5 rounded-xl border border-amber-300 bg-amber-50/40 text-base aksara-lampung focus:outline-hidden focus:border-amber-500"
+                className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-amber-300 bg-amber-50/40 text-base aksara-lampung focus:outline-hidden focus:border-amber-500"
               />
             </div>
           </div>

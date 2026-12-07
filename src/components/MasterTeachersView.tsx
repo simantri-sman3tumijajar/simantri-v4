@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
+import AutoResizeTextarea from './AutoResizeTextarea';
 import { downloadTeacherTemplateExcel } from '../utils/excelExport';
 import { formatMataPelajaran } from '../utils/subjectNormalization';
 import { normalizeTeacherSubjectList } from '../utils/subjectNormalization';
@@ -1322,7 +1323,7 @@ export const MasterTeachersView: React.FC = () => {
           {/* Search Box & View Mode Switcher (Bentuk Grid & List Detail) */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
             {/* Search Box */}
-            <div className="relative min-w-[220px] w-full sm:w-64">
+            <div className="relative min-w-0 sm:min-w-[220px] w-full sm:w-64">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -3365,13 +3366,13 @@ export const MasterTeachersView: React.FC = () => {
                               : 'hover:bg-slate-50 text-slate-700 border border-transparent'
                           }`}
                         >
-                          <div className="flex items-center gap-2 flex-1 pr-2">
+                          <div className="flex items-center gap-2 flex-1 min-w-0 pr-2">
                             {isBKSubj ? (
                               <HeartHandshake className="w-3.5 h-3.5 text-purple-600 shrink-0" />
                             ) : (
                               <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             )}
-                            <span>{subj}</span>
+                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{subj}</span>
                           </div>
                           <input
                             type="checkbox"
@@ -3794,10 +3795,10 @@ export const MasterTeachersView: React.FC = () => {
                 </div>
 
                 {/* Catatan Admin */}
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Catatan &amp; Instruksi Khusus (Opsional):</label>
-                  <textarea
-                    rows={2}
+                  <AutoResizeTextarea
+                    minRows={2}
                     value={cbtNotes}
                     onChange={(e) => setCbtNotes(e.target.value)}
                     placeholder="Contoh: Fokus pada soal penalaran HOTS dan konteks lokal Lampung..."

@@ -606,19 +606,19 @@ export const ExamSecurityManager: React.FC = () => {
               Jika ingin menentukan angka PIN khusus untuk pengawas ruang tertentu, masukkan 6 digit angka numerik di bawah ini:
             </p>
 
-            <form onSubmit={handleSaveManualPin} className="flex gap-2">
+            <form onSubmit={handleSaveManualPin} className="flex flex-wrap sm:flex-nowrap gap-2 min-w-0">
               <input
                 type="text"
                 maxLength={6}
                 value={manualPinInput}
                 onChange={(e) => setManualPinInput(e.target.value.replace(/\D/g, ''))}
                 placeholder="Misal: 739201"
-                className="flex-1 px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-indigo-600 focus:bg-white bg-white text-sm font-mono font-black tracking-widest text-slate-900 outline-hidden transition-all"
+                className="flex-1 min-w-0 px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-indigo-600 focus:bg-white bg-white text-sm font-mono font-black tracking-widest text-slate-900 outline-hidden transition-all"
               />
               <button
                 type="submit"
                 disabled={isUpdatingPin || manualPinInput.length !== 6}
-                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shrink-0"
               >
                 <Check className="w-4 h-4" />
                 <span>Simpan PIN</span>
@@ -752,15 +752,15 @@ export const ExamSecurityManager: React.FC = () => {
           </div>
 
           {/* Search Input & Class Filter */}
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-64">
+          <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+            <div className="relative flex-1 min-w-0 sm:w-64">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 placeholder="Cari siswa / kelas / perangkat..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:border-amber-500 outline-hidden transition-all"
+                className="w-full min-w-0 pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:border-amber-500 outline-hidden transition-all"
               />
             </div>
 

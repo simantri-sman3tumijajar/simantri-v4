@@ -656,22 +656,22 @@ export const RekapNilaiDashboardView: React.FC = () => {
 
         {/* Filter Controls */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 border-t border-slate-100">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari kelas atau mata pelajaran..."
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <select
               value={selectedClassFilter}
               onChange={(e) => setSelectedClassFilter(e.target.value)}
-              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 min-w-0"
             >
               <option value="ALL">Semua Kelas</option>
               {availableClasses.map((cls) => (
@@ -684,7 +684,7 @@ export const RekapNilaiDashboardView: React.FC = () => {
             <select
               value={selectedSubjectFilter}
               onChange={(e) => setSelectedSubjectFilter(e.target.value)}
-              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 max-w-[200px]"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 min-w-0 max-w-full sm:max-w-[200px]"
             >
               <option value="ALL">Semua Mapel</option>
               {availableSubjects.map((sbj) => (
@@ -747,15 +747,15 @@ export const RekapNilaiDashboardView: React.FC = () => {
                 return (
                   <div
                     key={sheet.id}
-                    className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20 transition-all flex flex-col justify-between space-y-4"
+                    className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20 transition-all flex flex-col justify-between space-y-4 min-w-0"
                   >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-0.5">
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="space-y-0.5 min-w-0 flex-1">
                           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">
                             Kelas {sheet.kelas} • {sheet.fase || 'Fase F'}
                           </span>
-                          <h4 className="font-black text-slate-900 text-sm leading-snug">
+                          <h4 className="font-black text-slate-900 text-sm leading-snug break-words [overflow-wrap:anywhere]">
                             {sheet.mataPelajaran}
                           </h4>
                         </div>
@@ -819,25 +819,25 @@ export const RekapNilaiDashboardView: React.FC = () => {
 
                     {/* Actions Buttons inside Card */}
                     <div className="pt-3 border-t border-slate-200 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-leger')}
-                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                          className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
                         >
                           {isAdmin ? 'Edit Nilai' : 'Input TP'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-erapor')}
-                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-blue-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                          className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-white hover:bg-blue-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
                         >
                           e-Rapor
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpenTargetSheet(sheet, 'rekap-nilai-olahranking')}
-                          className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-indigo-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
+                          className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-white hover:bg-indigo-600 hover:text-white border border-slate-300 text-slate-700 text-xs font-bold transition-all text-center cursor-pointer shadow-2xs"
                         >
                           Leger
                         </button>

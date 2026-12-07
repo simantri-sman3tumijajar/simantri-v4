@@ -24,6 +24,7 @@ import {
   AstsSubQuestion,
 } from '../../../types/astsEssay';
 import { FormattedQuestionText } from '../../FormattedQuestionText';
+import { AutoResizeTextarea } from '../../AutoResizeTextarea';
 import { LatexBuilderModal } from '../MathRenderer';
 import { AksaraLampungModal } from '../AksaraLampungModal';
 
@@ -786,14 +787,14 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                               </label>
                             </div>
                           </div>
-                          <textarea
-                            rows={3}
+                          <AutoResizeTextarea
+                            minRows={3}
                             value={item.questionHtml}
                             onChange={(e) =>
                               updateItem(item.id, (prev) => ({ ...prev, questionHtml: e.target.value }))
                             }
                             placeholder="Tulis butir soal essay di sini (mendukung $LaTeX$, <b>bold</b>, <i>italic</i>, dan Aksara Lampung)..."
-                            className="w-full p-3 rounded-xl border border-slate-300 bg-white font-normal focus:outline-hidden focus:border-slate-900"
+                            className="w-full min-w-0 p-3 rounded-xl border border-slate-300 bg-white font-normal focus:outline-hidden focus:border-slate-900"
                           />
                         </div>
 
@@ -865,8 +866,8 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                   </button>
                                 </div>
                               </div>
-                              <textarea
-                                rows={2}
+                              <AutoResizeTextarea
+                                minRows={2}
                                 value={sq.html}
                                 onChange={(e) =>
                                   updateItem(item.id, (prev) => ({
@@ -879,10 +880,10 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                   }))
                                 }
                                 placeholder={`Teks sub-soal ${sq.label}...`}
-                                className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-hidden focus:border-slate-900"
+                                className="w-full min-w-0 p-2.5 rounded-lg border border-slate-300 focus:outline-hidden focus:border-slate-900"
                               />
-                              <input
-                                type="text"
+                              <AutoResizeTextarea
+                                minRows={1}
                                 value={sq.answerHtml || ''}
                                 onChange={(e) =>
                                   updateItem(item.id, (prev) => ({
@@ -893,15 +894,15 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                   }))
                                 }
                                 placeholder={`Kunci jawaban sub-soal ${sq.label} (opsional)...`}
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 focus:outline-hidden focus:border-emerald-600"
+                                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 focus:outline-hidden focus:border-emerald-600"
                               />
                             </div>
                           ))}
                         </div>
 
                         {/* Answer Key & Rubric Editor */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          <div className="space-y-1.5">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
+                          <div className="space-y-1.5 min-w-0">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <label className="font-bold text-slate-800">Kunci Jawaban</label>
                               <div className="flex items-center gap-1">
@@ -936,8 +937,8 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                 </label>
                               </div>
                             </div>
-                            <textarea
-                              rows={3}
+                            <AutoResizeTextarea
+                              minRows={3}
                               value={item.answerKeyHtml}
                               onChange={(e) =>
                                 updateItem(item.id, (prev) => ({
@@ -946,16 +947,16 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                 }))
                               }
                               placeholder="Tulis kunci jawaban resmi..."
-                              className="w-full p-3 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:border-slate-900"
+                              className="w-full min-w-0 p-3 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:border-slate-900"
                             />
                           </div>
 
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 min-w-0">
                             <label className="font-bold text-slate-800 block">
                               Pedoman Penskoran &amp; Toleransi Jawaban
                             </label>
-                            <textarea
-                              rows={3}
+                            <AutoResizeTextarea
+                              minRows={3}
                               value={item.scoringRubric}
                               onChange={(e) =>
                                 updateItem(item.id, (prev) => ({
@@ -964,7 +965,7 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                                 }))
                               }
                               placeholder="Contoh: Menyebutkan 3 poin tepat = skor penuh; kurang 1 poin = setengah skor."
-                              className="w-full p-3 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:border-slate-900"
+                              className="w-full min-w-0 p-3 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:border-slate-900"
                             />
                           </div>
                         </div>
@@ -1005,9 +1006,9 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                         )}
                       </div>
                     ) : (
-                      <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs sm:text-sm">
+                      <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs sm:text-sm min-w-0">
                         {/* Left 7 cols: Question + Stimulus + Sub-questions */}
-                        <div className="lg:col-span-7 space-y-2.5">
+                        <div className="lg:col-span-7 space-y-2.5 min-w-0">
                           {stim && (
                             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                               {stim.instruksi && (
@@ -1100,12 +1101,12 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                         </div>
 
                         {/* Right 5 cols: Answer Key & Scoring Rubric */}
-                        <div className="lg:col-span-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                        <div className="lg:col-span-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs min-w-0">
                           <div className="font-bold text-slate-800">
                             Kunci Jawaban &amp; Pedoman Penskoran
                           </div>
                           {item.answerKeyHtml ? (
-                            <div className="text-slate-800 leading-relaxed">
+                            <div className="text-slate-800 leading-relaxed min-w-0">
                               <FormattedQuestionText text={item.answerKeyHtml} />
                             </div>
                           ) : (
@@ -1115,13 +1116,13 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                           )}
 
                           {item.subQuestions.some((sq) => sq.answerHtml) && (
-                            <div className="space-y-1 pt-1 border-t border-slate-200/80">
+                            <div className="space-y-1 pt-1 border-t border-slate-200/80 min-w-0">
                               {item.subQuestions
                                 .filter((sq) => sq.answerHtml)
                                 .map((sq) => (
-                                  <div key={sq.id} className="flex items-start gap-1.5">
-                                    <span className="font-bold text-slate-700">{sq.label}.</span>
-                                    <FormattedQuestionText text={sq.answerHtml || ''} />
+                                  <div key={sq.id} className="flex items-start gap-1.5 min-w-0">
+                                    <span className="font-bold text-slate-700 shrink-0">{sq.label}.</span>
+                                    <FormattedQuestionText text={sq.answerHtml || ''} className="flex-1 min-w-0" />
                                   </div>
                                 ))}
                             </div>
@@ -1140,7 +1141,7 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                             ))}
 
                           {item.scoringRubric && (
-                            <div className="pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600">
+                            <div className="pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 break-words [overflow-wrap:anywhere]">
                               <span className="font-semibold text-slate-700">Rubrik: </span>
                               {item.scoringRubric}
                             </div>

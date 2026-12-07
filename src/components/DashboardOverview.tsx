@@ -106,9 +106,9 @@ interface DimensionItemProps {
 }
 
 const DimensionItem = memo<DimensionItemProps>(({ label, progress, color }) => (
-  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
-    <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-1.5">
-      <span className="truncate pr-1">{label}</span>
+  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 min-w-0">
+    <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 mb-1.5 min-w-0">
+      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] pr-1">{label}</span>
       <span className="text-indigo-600 shrink-0">{progress}%</span>
     </div>
     <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
@@ -189,15 +189,17 @@ const AssessmentTableRow = memo<AssessmentTableRowProps>(({
           <ScanEye className="w-3.5 h-3.5" />
           <span>Pindai AI</span>
         </button>
-        <button
-          type="button"
-          onClick={() => onOpenRaport(id)}
-          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all duration-200"
-          title="Lihat Format Raport STS"
-        >
-          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Raport</span>
-        </button>
+        {jenis === 'ASTS' && (
+          <button
+            type="button"
+            onClick={() => onOpenRaport(id)}
+            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all duration-200"
+            title="Lihat Rapor Bayangan STS"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Rapor STS</span>
+          </button>
+        )}
       </div>
     </td>
   </tr>
@@ -707,9 +709,11 @@ export const DashboardOverview: React.FC = () => {
   }, [recentSavedItems, proofFilter]);
 
   const handleOpenRaport = useCallback((assessmentId: string) => {
+    const target = state?.assessments?.find((a) => a.id === assessmentId);
+    if (target && target.jenis !== 'ASTS') return;
     setSelectedAssessmentId(assessmentId);
     setCurrentView('raport-sts');
-  }, [setSelectedAssessmentId, setCurrentView]);
+  }, [state?.assessments, setSelectedAssessmentId, setCurrentView]);
 
   const handleOpenGrading = useCallback((assessmentId: string) => {
     setSelectedAssessmentId(assessmentId);
@@ -988,13 +992,13 @@ export const DashboardOverview: React.FC = () => {
                       </div>
 
                       {/* Real-time Activity Banner */}
-                      <div className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-indigo-50/90 border border-indigo-200/80 text-indigo-950 text-[11px] font-bold flex items-center justify-between gap-2 shadow-2xs">
-                        <div className="flex items-center gap-2 min-w-0">
+                      <div className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-indigo-50/90 border border-indigo-200/80 text-indigo-950 text-[11px] font-bold flex items-center justify-between gap-2 shadow-2xs min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span className="relative flex h-2 w-2 shrink-0">
                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
                             <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600"></span>
                           </span>
-                          <span className="truncate">{item.currentActivity}</span>
+                          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{item.currentActivity}</span>
                         </div>
                         {item.timeAgoText && (
                           <span className="text-[9px] font-mono font-medium text-indigo-600 bg-indigo-100/70 px-1.5 py-0.5 rounded shrink-0">
@@ -1004,11 +1008,11 @@ export const DashboardOverview: React.FC = () => {
                       </div>
 
                       {/* Subject Badges */}
-                      <div className="mt-2.5 flex flex-wrap gap-1">
+                      <div className="mt-2.5 flex flex-wrap gap-1 min-w-0">
                         {(t.mataPelajaran || []).slice(0, 2).map((m: string, idx: number) => (
                           <span
                             key={idx}
-                            className="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap truncate max-w-[140px]"
+                            className="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200 break-words [overflow-wrap:anywhere] max-w-full"
                             title={m}
                           >
                             {m}
@@ -1239,17 +1243,17 @@ export const DashboardOverview: React.FC = () => {
                     </span>
                   </div>
 
-                  <h4 className="mt-2.5 font-bold text-xs text-slate-900 line-clamp-1">
+                  <h4 className="mt-2.5 font-bold text-xs text-slate-900 break-words [overflow-wrap:anywhere]">
                     {fb.judul}
                   </h4>
-                  <p className="mt-1 text-[11px] text-slate-600 line-clamp-3 leading-relaxed">
+                  <p className="mt-1 text-[11px] text-slate-600 leading-relaxed break-words [overflow-wrap:anywhere]">
                     "{fb.pesan}"
                   </p>
                 </div>
 
-                <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-between">
-                  <div className="min-w-0">
-                    <p className="font-extrabold text-[10.5px] text-slate-900 truncate">
+                <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-extrabold text-[10.5px] text-slate-900 break-words [overflow-wrap:anywhere]">
                       {fb.teacherName}
                     </p>
                     <p className="text-[9.5px] text-slate-400 font-mono">
@@ -1397,14 +1401,14 @@ export const DashboardOverview: React.FC = () => {
                     </div>
 
                     {/* Student & Subject info */}
-                    <div className="space-y-1">
-                      <h4 className="font-bold text-xs text-slate-900 uppercase truncate">
+                    <div className="space-y-1 min-w-0">
+                      <h4 className="font-bold text-xs text-slate-900 uppercase break-words [overflow-wrap:anywhere]">
                         {sub.studentName || std?.nama || 'Peserta Didik'}
                       </h4>
-                      <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-700">Kelas {sub.kelas || asm.kelas}</span>
+                      <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-slate-700 shrink-0">Kelas {sub.kelas || asm.kelas}</span>
                         <span>•</span>
-                        <span className="truncate">{asm.mataPelajaran}</span>
+                        <span className="break-words [overflow-wrap:anywhere] min-w-0">{asm.mataPelajaran}</span>
                       </p>
                     </div>
 
@@ -1763,20 +1767,20 @@ export const DashboardOverview: React.FC = () => {
                                     )}
                                   </div>
 
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 min-w-0">
                                       <span
-                                        className={`font-black text-xs uppercase truncate ${
+                                        className={`font-black text-xs uppercase break-words [overflow-wrap:anywhere] ${
                                           isGold ? 'text-slate-900' : 'text-slate-800'
                                         }`}
                                       >
                                         {std.nama}
                                       </span>
                                     </div>
-                                    <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
-                                      <span>Absen {std.noUrut || '-'}</span>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 mt-0.5 min-w-0">
+                                      <span className="shrink-0">Absen {std.noUrut || '-'}</span>
                                       <span>•</span>
-                                      <span className="truncate">
+                                      <span className="break-words">
                                         {std.totalAssessments} Asesmen Diikuti
                                       </span>
                                     </div>
@@ -1798,7 +1802,7 @@ export const DashboardOverview: React.FC = () => {
                                     <span className="text-[9px] font-normal opacity-90">Rata²</span>
                                   </div>
                                   {std.bestSubject && std.bestSubject !== '-' && (
-                                    <div className="text-[9px] text-slate-500 mt-1 font-semibold truncate max-w-[100px]">
+                                    <div className="text-[9px] text-slate-500 mt-1 font-semibold break-words max-w-[120px] ml-auto">
                                       Max: {std.highestScore} ({std.bestSubject})
                                     </div>
                                   )}

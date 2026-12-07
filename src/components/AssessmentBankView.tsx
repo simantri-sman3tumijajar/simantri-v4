@@ -376,6 +376,11 @@ export const AssessmentBankView: React.FC = () => {
   };
 
   const handleOpenRaport = (asmId: string) => {
+    const target = state.assessments.find((a) => a.id === asmId);
+    if (target && target.jenis !== 'ASTS') {
+      showToast('Khusus ASTS', 'Rapor Bayangan hanya diperuntukkan bagi asesmen ASTS (Tengah Semester), bukan untuk ASAS atau ASAJ.', 'info');
+      return;
+    }
     setSelectedAssessmentId(asmId);
     setCurrentView('raport-sts');
   };
@@ -674,12 +679,12 @@ export const AssessmentBankView: React.FC = () => {
               return (
                 <div
                   key={asm.id}
-                  className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between gap-4"
+                  className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between gap-4 min-w-0"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-3 min-w-0">
                     {/* Metadata Line (No Static Pill Clutter) */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="font-bold text-indigo-700 tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                      <div className="font-bold text-indigo-700 tabular-nums min-w-0 break-words">
                         {asm.jenis === 'DSMART' ? "Simulasi D'SMART" : asm.jenis} · {asm.kelas} ({asm.fase})
                         {(!isASTS || comp.mcqTotal > 0) && (
                           <span className="text-slate-500 font-semibold">
@@ -689,7 +694,7 @@ export const AssessmentBankView: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums shrink-0">
                         {comp.isComplete ? (
                           <span className="inline-flex items-center gap-1 text-emerald-700">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -704,22 +709,22 @@ export const AssessmentBankView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div>
-                      <h3 className="font-bold text-base text-slate-900 leading-snug">{asm.mataPelajaran}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{asm.judul}</p>
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-base text-slate-900 leading-snug break-words [overflow-wrap:anywhere]">{asm.mataPelajaran}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-2 break-words [overflow-wrap:anywhere]">{asm.judul}</p>
                     </div>
 
                     {/* Details Block */}
-                    <div className="p-3.5 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-100 text-slate-600 tabular-nums">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Guru Pengampu</span>
-                        <span className="font-bold text-slate-800 text-right truncate">
+                    <div className="p-3.5 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-100 text-slate-600 tabular-nums min-w-0">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <span className="text-slate-500 shrink-0">Guru Pengampu</span>
+                        <span className="font-bold text-slate-800 text-right min-w-0 break-words [overflow-wrap:anywhere]">
                           {formatAcademicTitles(asm.guruPengampu)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Periode &amp; Butir Soal</span>
-                        <span className="font-semibold text-slate-700">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <span className="text-slate-500 shrink-0">Periode &amp; Butir Soal</span>
+                        <span className="font-semibold text-slate-700 text-right min-w-0 break-words">
                           T.P {asm.tahunAjaran} ({asm.semester}) ·{' '}
                           {comp.mcqTotal > 0 && comp.essayTotal > 0
                             ? `${comp.mcqTotal} PG + ${comp.essayTotal} Essay`
@@ -728,9 +733,9 @@ export const AssessmentBankView: React.FC = () => {
                             : `${comp.mcqTotal || asm.jumlahSoal || 0} PG`}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Hasil Koreksi</span>
-                        <span className="font-bold text-indigo-700">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <span className="text-slate-500 shrink-0">Hasil Koreksi</span>
+                        <span className="font-bold text-indigo-700 text-right min-w-0 break-words">
                           {subCount} Lembar Jawaban
                           {draftCount > 0 ? ` (${draftCount} draf)` : ''}
                         </span>
@@ -785,15 +790,17 @@ export const AssessmentBankView: React.FC = () => {
                           <span>Naskah .docx</span>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleOpenRaport(asm.id)}
-                          className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-semibold cursor-pointer"
-                          title="Buka Lembar Raport"
-                        >
-                          <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
-                          <span>{t('nav.raport', 'Raport')}</span>
-                        </button>
+                        {isASTS && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRaport(asm.id)}
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-semibold cursor-pointer"
+                            title="Buka Rapor Bayangan STS"
+                          >
+                            <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
+                            <span>{t('nav.raport', 'Rapor STS')}</span>
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1">
@@ -852,27 +859,27 @@ export const AssessmentBankView: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-slate-800"
           >
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Download className="w-5 h-5 text-indigo-300" />
-                <div>
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Download className="w-5 h-5 text-indigo-300 shrink-0" />
+                <div className="min-w-0">
                   <h4 className="font-bold text-sm">Download Template Soal Word (.docx)</h4>
-                  <p className="text-[11px] text-slate-300">Sudah memuat Kop Surat Resmi &amp; Petunjuk Standar Sekolah</p>
+                  <p className="text-[11px] text-slate-300 break-words">Sudah memuat Kop Surat Resmi &amp; Petunjuk Standar Sekolah</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsTemplateDocxOpen(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5 space-y-4 text-xs">
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="font-bold text-slate-700">Ukuran Kertas Template:</span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {(['F4', 'A4'] as const).map((sz) => (
                     <button
                       key={sz}
@@ -929,12 +936,12 @@ export const AssessmentBankView: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden text-slate-800"
           >
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <FileText className="w-5 h-5 text-sky-300" />
-                <div>
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <FileText className="w-5 h-5 text-sky-300 shrink-0" />
+                <div className="min-w-0 flex-1">
                   <h4 className="font-bold text-sm">Download Naskah Soal (.docx)</h4>
-                  <p className="text-[11px] text-slate-300 truncate max-w-[260px]">
+                  <p className="text-[11px] text-slate-300 break-words [overflow-wrap:anywhere]">
                     {wordExportTarget.mataPelajaran} · {wordExportTarget.kelas}
                   </p>
                 </div>
@@ -942,7 +949,7 @@ export const AssessmentBankView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setWordExportTarget(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

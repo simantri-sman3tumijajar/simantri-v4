@@ -110,12 +110,12 @@ export const InlineFormattedInput: React.FC<InlineFormattedInputProps> = ({
   };
 
   return (
-    <div className={`relative flex items-center gap-1 group ${className}`}>
+    <div className={`relative flex items-start gap-1.5 group w-full max-w-full min-w-0 ${className}`}>
       <div
         ref={editorRef}
         contentEditable
         role="textbox"
-        aria-multiline="false"
+        aria-multiline="true"
         dir={dir}
         data-placeholder={placeholder}
         onInput={handleInput}
@@ -131,13 +131,13 @@ export const InlineFormattedInput: React.FC<InlineFormattedInputProps> = ({
         onKeyUp={updateActiveStyles}
         onMouseUp={updateActiveStyles}
         onSelect={updateActiveStyles}
-        className="wysiwyg-editor flex-1 px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all overflow-x-auto whitespace-nowrap"
+        className="wysiwyg-editor flex-1 min-w-0 w-full max-w-full h-auto px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
         suppressContentEditableWarning
       />
 
       {/* Floating Quick Formatting Controls */}
       {showFormatButtons && (
-        <div className={`flex items-center gap-0.5 transition-opacity ${isFocused ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+        <div className={`flex items-center gap-0.5 shrink-0 pt-1 transition-opacity ${isFocused ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
           <button
             type="button"
             onMouseDown={(e) => {

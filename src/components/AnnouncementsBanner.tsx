@@ -272,11 +272,11 @@ export const AnnouncementsBanner: React.FC<AnnouncementsBannerProps> = ({
                   <div className="p-2.5 rounded-2xl bg-indigo-600/30 border border-indigo-500/40 text-indigo-400 shrink-0">
                     <Megaphone className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider">
                       {modalAnnouncement.kategori}
                     </span>
-                    <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+                    <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug break-words [overflow-wrap:anywhere]">
                       {modalAnnouncement.judul}
                     </h3>
                   </div>
@@ -291,21 +291,21 @@ export const AnnouncementsBanner: React.FC<AnnouncementsBannerProps> = ({
               </div>
 
               {/* Scrollable Body */}
-              <div className="p-5 sm:p-7 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <div className="p-5 sm:p-7 space-y-4 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
                 {/* Meta Info */}
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 bg-slate-950/50 p-3 rounded-2xl border border-slate-800">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <Clock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                    <span>Diterbitkan: {formatIndonesianDate(modalAnnouncement.createdAt)}</span>
+                    <span className="break-words">Diterbitkan: {formatIndonesianDate(modalAnnouncement.createdAt)}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 sm:ml-auto">
+                  <div className="flex items-center gap-1.5 sm:ml-auto min-w-0">
                     <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>{modalAnnouncement.penulis || 'Administrator SMAN 3 Tumijajar'}</span>
+                    <span className="break-words">{modalAnnouncement.penulis || 'Administrator SMAN 3 Tumijajar'}</span>
                   </div>
                 </div>
 
                 {/* Full Content */}
-                <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-line space-y-3">
+                <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] space-y-3">
                   {modalAnnouncement.isi}
                 </div>
               </div>

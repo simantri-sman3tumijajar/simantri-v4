@@ -596,13 +596,13 @@ export const AstsBankDashboard: React.FC = () => {
             return (
               <div
                 key={assessment.id}
-                className="p-5 rounded-2xl bg-white border border-slate-200 flex flex-col justify-between gap-4"
+                className="p-5 rounded-2xl bg-white border border-slate-200 flex flex-col justify-between gap-4 min-w-0"
               >
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 min-w-0">
                   {/* Quiet Metadata Kicker (Zero-Pill Rule) */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-slate-700">{bank.mataPelajaran}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="font-semibold text-slate-700 break-words [overflow-wrap:anywhere]">{bank.mataPelajaran}</span>
                       <span aria-hidden="true">·</span>
                       <span>Kelas {bank.kelas}</span>
                       <span aria-hidden="true">·</span>
@@ -612,19 +612,19 @@ export const AstsBankDashboard: React.FC = () => {
                     </div>
 
                     {isReady ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 shrink-0">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Siap Cetak</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 shrink-0">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         <span>Kunci Belum Lengkap</span>
                       </span>
                     )}
                   </div>
 
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug break-words [overflow-wrap:anywhere]">
                     {bank.title}
                   </h3>
 
@@ -746,17 +746,17 @@ export const AstsBankDashboard: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-slate-900"
           >
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div>
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <h4 className="font-bold text-sm">Pusat Cetak &amp; Export .docx Resmi</h4>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-slate-300 break-words">
                   Kop Surat SMAN 3 Tumijajar otomatis · Times New Roman #000000
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setExportModalBank(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

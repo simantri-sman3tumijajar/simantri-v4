@@ -38,6 +38,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import { useLanguage } from '../context/LanguageContext';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { formatMataPelajaran } from '../utils/subjectNormalization';
 
 interface KeyInsight {
@@ -769,7 +770,7 @@ export const AdminFeedbackManagementView: React.FC = () => {
               </div>
 
               {/* Modal Body (Scrollable) */}
-              <div className="space-y-4 overflow-y-auto pr-1 flex-1 min-h-0 overscroll-contain">
+              <div className="space-y-4 overflow-y-auto pr-1 flex-1 min-h-0 min-w-0 overscroll-contain">
                 {/* Source Feedbacks Indicator */}
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2">
                   <div className="flex items-center justify-between">
@@ -813,8 +814,8 @@ export const AdminFeedbackManagementView: React.FC = () => {
                       Bisa tempel chat WA, hasil rapat guru, atau catatan lisan
                     </span>
                   </label>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     value={manualUserNotes}
                     onChange={(e) => setManualUserNotes(e.target.value)}
                     placeholder="Contoh: Beberapa guru matematika meminta agar tampilan rumus LaTeX pada soal ASTS diperbesar. Guru bahasa Inggris meminta format tabel diperjelas saat diekspor ke Word."
@@ -966,14 +967,14 @@ export const AdminFeedbackManagementView: React.FC = () => {
                               <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                                 {item.stepNumber || idx + 1}
                               </span>
-                              <div className="flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-slate-900">{item.title}</span>
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{item.title}</span>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 shrink-0">
                                     {item.priority}
                                   </span>
                                 </div>
-                                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">
                                   {item.description}
                                 </p>
                               </div>
@@ -1043,9 +1044,9 @@ export const AdminFeedbackManagementView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
-                <div className="font-bold text-slate-800">{selectedFeedbackForReply.judul}</div>
-                <div className="text-slate-600 line-clamp-3 text-[11px] leading-relaxed">
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1 min-w-0">
+                <div className="font-bold text-slate-800 break-words [overflow-wrap:anywhere]">{selectedFeedbackForReply.judul}</div>
+                <div className="text-slate-600 text-[11px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                   "{selectedFeedbackForReply.pesan}"
                 </div>
               </div>
@@ -1081,8 +1082,8 @@ export const AdminFeedbackManagementView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">
                     Catatan Tindak Lanjut / Jawaban untuk Guru
                   </label>
-                  <textarea
-                    rows={4}
+                  <AutoResizeTextarea
+                    minRows={4}
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Tuliskan konfirmasi, pembaruan fitur yang telah disesuaikan, atau tanggapan apresiasi untuk guru terkait..."

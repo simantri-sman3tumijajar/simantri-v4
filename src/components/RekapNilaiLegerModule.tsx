@@ -70,6 +70,7 @@ import { formatMataPelajaran } from '../utils/subjectNormalization';
 import { isClassMatch, cleanCanonicalClass } from '../utils/classHelper';
 import { exportERaporSMAExcel, parseERaporSMATemplate, getColumnLetter } from '../utils/eraporExcelExport';
 import { TablePagination } from './TablePagination';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { downloadLegerExcelTemplate } from '../utils/legerTemplateGenerator';
 import {
   generateTab1NilaiRaportPDF,
@@ -3002,7 +3003,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       {isLocked && (
         <div className="p-4 bg-rose-50 border-2 border-rose-200 rounded-2xl flex items-center gap-3 text-rose-900 text-xs shadow-xs">
           <Lock className="w-5 h-5 text-rose-600 shrink-0" />
-          <div className="flex-1 font-semibold">
+          <div className="flex-1 min-w-0 font-semibold">
             <span className="font-bold block text-sm text-rose-950">Pengisian Nilai Sedang Dikunci oleh Administrator:</span>
             <span>{school.rekapNilaiLockReason || 'Modul Rekapitulasi Nilai & Leger Siswa saat ini sedang dikunci oleh Administrator.'}</span>
           </div>
@@ -3602,7 +3603,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
             {/* Baris Bawah: Pencarian Siswa & Impor File Excel */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-200/80">
-              <div className="relative flex-1 max-w-md">
+              <div className="relative flex-1 min-w-0 max-w-md">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
@@ -3786,7 +3787,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         true
                       )
                     }
-                    className="flex-1 min-w-[130px] p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-800 text-[10.5px] outline-none cursor-pointer disabled:opacity-50"
+                    className="flex-1 min-w-0 sm:min-w-[130px] p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-800 text-[10.5px] outline-none cursor-pointer disabled:opacity-50"
                     title="Pilih sumber data Portal Absensi untuk Rekap Nilai"
                   >
                     <option value="auto">
@@ -3881,7 +3882,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 flex-1">
+                  <div className="flex items-center gap-1 flex-1 min-w-0">
                     <span className="text-[10.5px] font-bold text-slate-600 shrink-0">KKM:</span>
                     <input
                       type="number"
@@ -3898,7 +3899,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       className="w-14 p-1 text-center bg-amber-50 border border-amber-300 rounded-lg font-black text-amber-950 outline-none disabled:opacity-40"
                     />
                   </div>
-                  <div className="flex items-center gap-1 flex-1">
+                  <div className="flex items-center gap-1 flex-1 min-w-0">
                     <span className="text-[10.5px] font-bold text-slate-600 shrink-0">Harapan:</span>
                     <input
                       type="number"
@@ -3951,7 +3952,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   </button>
                 </div>
                 {activeGuideLeger && (
-                  <p className="text-[10px] text-slate-500 truncate">
+                  <p className="text-[10px] text-slate-500 break-words [overflow-wrap:anywhere]">
                     Mapel Panduan: <strong className="text-slate-800">{activeGuideSubjectKey || 'Tidak ditemukan di sheet panduan'}</strong>
                   </p>
                 )}
@@ -4535,9 +4536,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           </div>
 
           {/* Capaian Tujuan Pembelajaran Textarea */}
-          <div className="space-y-1 text-xs">
+          <div className="space-y-1 text-xs min-w-0">
             <label className="font-black text-slate-800 uppercase block">CAPAIAN TUJUAN PEMBELAJARAN :</label>
-            <textarea
+            <AutoResizeTextarea
               disabled={isLocked}
               value={sheet.capaianPembelajaranText || ''}
               onChange={(e) => {
@@ -4545,7 +4546,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 setSheet(updated);
                 saveGradeRecapSheet(updated);
               }}
-              rows={2}
+              minRows={2}
               className="w-full p-2.5 bg-amber-100 border border-amber-300 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed disabled:opacity-50"
               placeholder='Contoh: "12.1 Peserta didik mampu mewujudkan peran sebagai pembawa damai sejahtera..."'
             />
@@ -4568,7 +4569,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             </p>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-2 flex-1 max-w-md">
+              <div className="flex items-center gap-2 flex-1 min-w-0 max-w-md">
                 <span className="font-bold text-slate-700 shrink-0">Gaya Narasi:</span>
                 <select
                   value={competencyStyle}
@@ -4725,7 +4726,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
                             <td className="p-2 border border-slate-200 bg-indigo-50/30">
                               <div className="space-y-1">
-                                <textarea
+                                <AutoResizeTextarea
                                   disabled={isLockedOrFinal}
                                   value={r.manualCompetencyDesc ?? generatedDesc}
                                   onChange={(e) => {
@@ -4737,7 +4738,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                                     setSheet(updated);
                                     triggerDebouncedAutosave(updated);
                                   }}
-                                  rows={2}
+                                  minRows={2}
                                   className="w-full p-1.5 bg-white border border-indigo-200 rounded-lg text-[11px] font-medium text-slate-800 leading-snug outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
                                 />
                                 {hasManualOverride && (
@@ -4824,7 +4825,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           </span>
                         </td>
                         <td className="p-2 align-top bg-amber-50/40">
-                          <textarea
+                          <AutoResizeTextarea
                             maxLength={100}
                             disabled={isLockedOrFinal}
                             value={tp.description}
@@ -4841,7 +4842,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                               setSheet(updated);
                               saveGradeRecapSheet(updated);
                             }}
-                            rows={2}
+                            minRows={2}
                             className="w-full p-2 bg-amber-100 border border-amber-300 rounded-xl text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-50"
                             placeholder={`Deskripsi ${tp.code} diawali huruf kecil (maks. 100 karakter)...`}
                           />
@@ -5141,7 +5142,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           </span>
                         </div>
 
-                        <textarea
+                        <AutoResizeTextarea
                           maxLength={100}
                           disabled={isLockedOrFinal}
                           value={tp.description || ''}
@@ -5158,7 +5159,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                             setSheet(updated);
                             saveGradeRecapSheet(updated);
                           }}
-                          rows={2}
+                          minRows={2}
                           className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
                           placeholder={`Deskripsi kompetensi ${tp.code} (maksimal 100 karakter)...`}
                         />
@@ -5228,7 +5229,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
             {/* Baris Bawah: Pencarian Siswa & Keterangan Kaidah */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-200/80">
-              <div className="relative flex-1 max-w-sm">
+              <div className="relative flex-1 min-w-0 max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
@@ -6150,7 +6151,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Zap className="w-5 h-5 text-indigo-600 shrink-0" />
-                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Sinkronisasi Nilai Asesmen SiMantri</h3>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base break-words [overflow-wrap:anywhere]">Sinkronisasi Nilai Asesmen SiMantri</h3>
                 </div>
                 <button onClick={() => setIsSyncModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
@@ -6338,7 +6339,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Edit3 className="w-5 h-5 text-purple-600 shrink-0" />
-                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Alat Bantu Penginputan Nilai Manual</h3>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base break-words [overflow-wrap:anywhere]">Alat Bantu Penginputan Nilai Manual</h3>
                 </div>
                 <button onClick={() => setIsManualBatchModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
@@ -6382,13 +6383,13 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       </select>
                     </div>
 
-                    <div className="space-y-1 sm:col-span-2">
+                    <div className="space-y-1 sm:col-span-2 min-w-0">
                       <label className="font-bold text-slate-700 block">Tempel Teks Nilai:</label>
-                      <textarea
+                      <AutoResizeTextarea
                         value={pasteExcelText}
                         onChange={(e) => setPasteExcelText(e.target.value)}
                         placeholder="Contoh:&#10;80&#10;85&#10;90&#10;78"
-                        rows={3}
+                        minRows={3}
                         className="w-full p-2 bg-white border border-purple-300 rounded-xl font-mono text-xs text-slate-900 outline-none focus:ring-2 focus:ring-purple-500"
                       />
                     </div>
@@ -6513,7 +6514,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Sliders className="w-5 h-5 text-amber-600 shrink-0" />
-                  <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">Pengaturan Bobot, Absen, Katrol &amp; KKTP</h3>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base break-words [overflow-wrap:anywhere]">Pengaturan Bobot, Absen, Katrol &amp; KKTP</h3>
                 </div>
                 <button onClick={() => setIsWeightModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <X className="w-5 h-5" />
@@ -6832,7 +6833,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setERaporModalTab('export')}
-                    className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`flex-1 min-w-0 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
                       eRaporModalTab === 'export'
                         ? 'bg-white text-blue-900 shadow-xs font-black'
                         : 'text-slate-600 hover:text-slate-900'
@@ -6845,7 +6846,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setERaporModalTab('import')}
-                    className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`flex-1 min-w-0 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
                       eRaporModalTab === 'import'
                         ? 'bg-white text-indigo-900 shadow-xs font-black'
                         : 'text-slate-600 hover:text-slate-900'
@@ -6983,9 +6984,9 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           Baris 4 (id_tp), Baris 5 (Deskripsi ≤100), Col B-D, TR, OP
                         </strong>
                       </div>
-                      <div className="p-2 bg-white rounded-xl border border-slate-200">
+                      <div className="p-2 bg-white rounded-xl border border-slate-200 min-w-0">
                         <span className="text-slate-500 block">UUID Rombel / Mapel:</span>
-                        <strong className="text-slate-900 truncate block" title={sheet.eraporMetadata?.rombelPembelajaranId || 'Otomatis'}>
+                        <strong className="text-slate-900 break-words [overflow-wrap:anywhere] block" title={sheet.eraporMetadata?.rombelPembelajaranId || 'Otomatis'}>
                           {sheet.eraporMetadata?.rombelPembelajaranId ? 'Tersinkron' : 'Default SiMantri'}
                         </strong>
                       </div>
@@ -7354,14 +7355,14 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="relative flex-1 min-w-[180px]">
+                  <div className="relative flex-1 min-w-0 sm:min-w-[180px]">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={adminMgrSearch}
                       onChange={(e) => setAdminMgrSearch(e.target.value)}
                       placeholder="Cari mapel, kelas, guru, atau tahun ajaran..."
-                      className="w-full pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full min-w-0 pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                   <select
@@ -7377,7 +7378,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                   <select
                     value={adminMgrSubject}
                     onChange={(e) => setAdminMgrSubject(e.target.value)}
-                    className="p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold outline-none max-w-[190px]"
+                    className="p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold outline-none max-w-full sm:max-w-[190px]"
                   >
                     <option value="ALL">Semua Mapel</option>
                     {availableSubjects.map((sbj) => (

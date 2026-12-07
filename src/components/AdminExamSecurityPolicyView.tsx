@@ -301,7 +301,7 @@ export const AdminExamSecurityPolicyView: React.FC = () => {
                     onChange={(e) =>
                       setPolicy((p) => ({ ...p, maxStrikesBeforeLock: Number(e.target.value) }))
                     }
-                    className="flex-1 accent-indigo-600"
+                    className="flex-1 min-w-0 accent-indigo-600"
                   />
                   <span className="w-12 text-center py-1 px-2 rounded-lg bg-indigo-50 font-bold text-indigo-700 text-sm">
                     {policy.maxStrikesBeforeLock}x
@@ -325,7 +325,7 @@ export const AdminExamSecurityPolicyView: React.FC = () => {
                     onChange={(e) =>
                       setPolicy((p) => ({ ...p, maxStrikesPermanentBlock: Number(e.target.value) }))
                     }
-                    className="flex-1 accent-red-600"
+                    className="flex-1 min-w-0 accent-red-600"
                   />
                   <span className="w-12 text-center py-1 px-2 rounded-lg bg-red-50 font-bold text-red-700 text-sm">
                     {policy.maxStrikesPermanentBlock}x
@@ -735,7 +735,7 @@ export const AdminExamSecurityPolicyView: React.FC = () => {
                     placeholder="Contoh: 192.168.1."
                     value={newIpPrefix}
                     onChange={(e) => setNewIpPrefix(e.target.value)}
-                    className="flex-1 p-2 rounded-xl border border-slate-200 text-xs font-mono"
+                    className="flex-1 min-w-0 p-2 rounded-xl border border-slate-200 text-xs font-mono"
                   />
                   <button
                     onClick={handleAddIpPrefix}

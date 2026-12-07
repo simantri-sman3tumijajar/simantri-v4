@@ -598,7 +598,7 @@ export async function exportASASSoalWord(assessment: Assessment, schoolInfo: Sch
   triggerDownload(blob, `LEMBAR_SOAL_ASAS_${assessment.kelas}_${assessment.mataPelajaran.replace(/\s+/g, '_')}.doc`);
 }
 
-// 3. Export Nilai Raport STS / SAS ke Microsoft Word (Standar F4 Indonesia)
+// 3. Export Nilai Raport STS (or Daftar Nilai for non-ASTS) ke Microsoft Word (Standar F4 Indonesia)
 export async function exportRaportToWord(
   assessment: Assessment,
   schoolInfo: SchoolInfo,
@@ -640,7 +640,7 @@ export async function exportRaportToWord(
     <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
     <head>
       <meta charset="utf-8">
-      <title>Nilai Raport ${assessment.jenis} - ${assessment.mataPelajaran}</title>
+      <title>${assessment.jenis === 'ASTS' ? 'Nilai Raport' : 'Daftar Nilai'} ${assessment.jenis} - ${assessment.mataPelajaran}</title>
       <!--[if gte mso 9]>
       <xml>
         <w:WordDocument>
@@ -701,7 +701,7 @@ export async function exportRaportToWord(
       <div class="Section1">
         <div style="text-align: center; margin-bottom: 12pt; word-wrap: break-word; overflow-wrap: break-word;">
           <div style="font-size: 12pt; font-weight: bold; text-transform: uppercase;">
-            NILAI RAPORT ${assessment.jenis} KELAS ${targetClass}
+            ${assessment.jenis === 'ASTS' ? 'NILAI RAPORT' : 'DAFTAR NILAI'} ${assessment.jenis} KELAS ${targetClass}
           </div>
           <div style="font-size: 12pt; font-weight: bold; text-transform: uppercase;">
             SEMESTER ${getSemesterNumber(targetClass, assessment.semester)} (${assessment.semester.toUpperCase()}) TAHUN AJARAN ${assessment.tahunAjaran}
@@ -767,7 +767,8 @@ export async function exportRaportToWord(
   });
   const safeClassWord = targetClass.replace(/[\s\/\\]+/g, '_');
   const safeMapelWord = assessment.mataPelajaran.replace(/[\s\/\\]+/g, '_');
-  triggerDownload(blob, `NILAI_RAPORT_${assessment.jenis}_KELAS_${safeClassWord}_${safeMapelWord}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.doc`);
+  const wordPrefix = assessment.jenis === 'ASTS' ? 'NILAI_RAPORT' : 'DAFTAR_NILAI';
+  triggerDownload(blob, `${wordPrefix}_${assessment.jenis}_KELAS_${safeClassWord}_${safeMapelWord}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.doc`);
 }
 
 // 4. Export Authentic Proof (Cetak Bukti Otentik) Word Document

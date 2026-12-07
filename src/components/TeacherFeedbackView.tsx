@@ -19,6 +19,7 @@ import {
   History,
 } from 'lucide-react';
 import { formatMataPelajaran } from '../utils/subjectNormalization';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 const CATEGORIES: TeacherFeedback['kategori'][] = [
   'Saran Pengembangan',
@@ -205,27 +206,27 @@ export const TeacherFeedbackView: React.FC<TeacherFeedbackViewProps> = ({ initia
               <div className="w-7 h-7 rounded-xl bg-cyan-500 text-slate-950 font-black flex items-center justify-center shrink-0 text-xs">
                 1
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="font-bold text-white">Tulis Masukan</div>
-                <div className="text-[11px] text-slate-300 truncate">Pilih kategori &amp; uraikan detailnya</div>
+                <div className="text-[11px] text-slate-300 break-words [overflow-wrap:anywhere]">Pilih kategori &amp; uraikan detailnya</div>
               </div>
             </div>
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
               <div className="w-7 h-7 rounded-xl bg-indigo-400 text-slate-950 font-black flex items-center justify-center shrink-0">
                 <BellRing className="w-3.5 h-3.5" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="font-bold text-white">Terkirim Otomatis ke Admin</div>
-                <div className="text-[11px] text-slate-300 truncate">Masuk ke Pusat Aspirasi &amp; Lonceng Admin</div>
+                <div className="text-[11px] text-slate-300 break-words [overflow-wrap:anywhere]">Masuk ke Pusat Aspirasi &amp; Lonceng Admin</div>
               </div>
             </div>
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
               <div className="w-7 h-7 rounded-xl bg-emerald-400 text-slate-950 font-black flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-3.5 h-3.5" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="font-bold text-white">Pantau Tindak Lanjut</div>
-                <div className="text-[11px] text-slate-300 truncate">Notifikasi &amp; catatan respon langsung</div>
+                <div className="text-[11px] text-slate-300 break-words [overflow-wrap:anywhere]">Notifikasi &amp; catatan respon langsung</div>
               </div>
             </div>
           </div>
@@ -237,26 +238,26 @@ export const TeacherFeedbackView: React.FC<TeacherFeedbackViewProps> = ({ initia
         <button
           type="button"
           onClick={() => handleTabSwitch('form')}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          className={`flex-1 min-w-0 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
             activeTab === 'form'
               ? 'bg-indigo-600 text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <MessageSquarePlus className="w-4 h-4" />
-          <span>Formulir Masukan</span>
+          <MessageSquarePlus className="w-4 h-4 shrink-0" />
+          <span className="truncate">Formulir Masukan</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabSwitch('riwayat')}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          className={`flex-1 min-w-0 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
             activeTab === 'riwayat'
               ? 'bg-indigo-600 text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <History className="w-4 h-4" />
-          <span>Riwayat ({myFeedbacks.length})</span>
+          <History className="w-4 h-4 shrink-0" />
+          <span className="truncate">Riwayat ({myFeedbacks.length})</span>
         </button>
       </div>
 
@@ -290,17 +291,17 @@ export const TeacherFeedbackView: React.FC<TeacherFeedbackViewProps> = ({ initia
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             {/* User Details Preview */}
             <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
                   <User className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-900 truncate">{liveUser?.nama || currentUser.nama}</div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{liveUser?.nama || currentUser.nama}</div>
+                  <div className="text-[11px] text-slate-500 break-words [overflow-wrap:anywhere]">
                     NIP: {liveUser?.nip || currentUser.nip || '-'} • {resolvedSenderRole}
                   </div>
                   {(liveUser?.mataPelajaran || currentUser.mataPelajaran) && (
-                    <div className="text-[10.5px] text-indigo-700 font-semibold truncate">
+                    <div className="text-[10.5px] text-indigo-700 font-semibold break-words [overflow-wrap:anywhere]">
                       Pengampu: {formatMataPelajaran(liveUser?.mataPelajaran || currentUser.mataPelajaran)}
                     </div>
                   )}
@@ -398,9 +399,9 @@ export const TeacherFeedbackView: React.FC<TeacherFeedbackViewProps> = ({ initia
                   <span>{charCount} Karakter</span>
                 </div>
               </div>
-              <textarea
+              <AutoResizeTextarea
                 required
-                rows={7}
+                minRows={6}
                 value={pesan}
                 onChange={(e) => setPesan(e.target.value)}
                 placeholder="Tuliskan saran, usulan fitur, atau detail kendala yang Anda alami (menu apa, kelas/mapel mana, dan harapan perbaikan). Administrator akan langsung menerima notifikasi dari masukan ini..."

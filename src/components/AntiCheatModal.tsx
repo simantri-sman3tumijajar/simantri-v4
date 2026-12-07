@@ -150,41 +150,41 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
           {/* Pulsing red badge */}
           <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-rose-600/15 rounded-full blur-3xl pointer-events-none" />
 
-          <div className="flex flex-col items-center text-center space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
-            <div className="w-20 h-20 rounded-3xl bg-rose-600/25 border-2 border-rose-500 flex items-center justify-center shadow-lg shadow-rose-600/30 animate-bounce">
+          <div className="flex flex-col items-center text-center space-y-4 flex-1 min-w-0 min-h-0 w-full overflow-y-auto overscroll-contain pr-0.5">
+            <div className="w-20 h-20 rounded-3xl bg-rose-600/25 border-2 border-rose-500 flex items-center justify-center shadow-lg shadow-rose-600/30 animate-bounce shrink-0">
               <ShieldX className="w-10 h-10 text-rose-300" />
             </div>
 
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-600 text-white shadow-md">
-              <UserX className="w-4 h-4" />
+              <UserX className="w-4 h-4 shrink-0" />
               <span>Hard Lock &bull; Terblokir Otomatis</span>
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-black text-rose-200 tracking-tight leading-snug">
+            <h2 className="text-xl sm:text-2xl font-black text-rose-200 tracking-tight leading-snug break-words">
               AKSES UJIAN &amp; LOGIN ANDA DIBLOKIR OTOMATIS
             </h2>
 
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-medium">
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-medium break-words">
               Anda telah melanggar aturan keamanan ujian sebanyak <strong>2x3 kali (Total 6 Pelanggaran)</strong>. Sesuai protokol integritas asesmen, sesi pengerjaan dihentikan dan akun ujian Anda dikunci permanen.
             </p>
 
             {/* Student Data Card */}
-            <div className="w-full bg-slate-900/90 border border-rose-900/60 rounded-2xl p-4 text-left space-y-2 text-xs">
-              <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                <span className="text-slate-400 font-bold">Nama Peserta:</span>
-                <span className="font-black text-white uppercase">{studentName}</span>
+            <div className="w-full min-w-0 bg-slate-900/90 border border-rose-900/60 rounded-2xl p-4 text-left space-y-2 text-xs">
+              <div className="flex justify-between items-start gap-2 border-b border-slate-800 pb-2 min-w-0">
+                <span className="text-slate-400 font-bold shrink-0">Nama Peserta:</span>
+                <span className="font-black text-white uppercase text-right min-w-0 break-words [overflow-wrap:anywhere]">{studentName}</span>
               </div>
-              <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                <span className="text-slate-400 font-bold">Kelas / Rombel:</span>
-                <span className="font-black text-amber-300">{studentClass}</span>
+              <div className="flex justify-between items-start gap-2 border-b border-slate-800 pb-2 min-w-0">
+                <span className="text-slate-400 font-bold shrink-0">Kelas / Rombel:</span>
+                <span className="font-black text-amber-300 text-right min-w-0 break-words">{studentClass}</span>
               </div>
               {nisn && (
-                <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                  <span className="text-slate-400 font-bold">NISN:</span>
-                  <span className="font-mono font-bold text-slate-200">{nisn}</span>
+                <div className="flex justify-between items-start gap-2 border-b border-slate-800 pb-2 min-w-0">
+                  <span className="text-slate-400 font-bold shrink-0">NISN:</span>
+                  <span className="font-mono font-bold text-slate-200 text-right break-all">{nisn}</span>
                 </div>
               )}
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-slate-400 font-bold">Status Keamanan:</span>
                 <span className="px-2 py-0.5 rounded-md font-black bg-rose-500/20 text-rose-400 border border-rose-500/30">
                   BLOCKED_PERMANENT (6 Strikes)
@@ -252,7 +252,7 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="p-4 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="p-4 sm:p-6 space-y-4 flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain">
             {!isEnteringPin ? (
               // Initial State: Notification + Button to turn off siren & open PIN form
               <div className="space-y-4 text-center">
@@ -349,9 +349,9 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmittingPin || pinDigits.some((d) => !d)}
-                    className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 disabled:opacity-50 text-white font-black text-xs shadow-lg shadow-emerald-600/25 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                    className="flex-1 min-w-0 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 disabled:opacity-50 text-white font-black text-xs shadow-lg shadow-emerald-600/25 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{isSubmittingPin ? 'Memverifikasi...' : 'Buka Kunci Ujian'}</span>
                   </button>
                 </div>
@@ -406,17 +406,17 @@ export const AntiCheatModal: React.FC<AntiCheatModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="p-4 sm:p-5 space-y-3.5 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="p-4 sm:p-5 space-y-3.5 text-xs flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain">
             <div
-              className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+              className={`p-3.5 rounded-2xl border text-xs space-y-1.5 min-w-0 ${
                 isCycle2
                   ? 'bg-rose-50 border-rose-200 text-rose-950'
                   : 'bg-amber-50 border-amber-200 text-amber-950'
               }`}
             >
-              <div className="font-black text-xs flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <span>{warningData.reason}</span>
+              <div className="font-black text-xs flex items-start gap-1.5 min-w-0">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{warningData.reason}</span>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-700">
                 {warningData.detail}

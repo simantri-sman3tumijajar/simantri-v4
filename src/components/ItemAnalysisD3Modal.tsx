@@ -485,7 +485,7 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
           </div>
 
           {/* Modal Body */}
-          <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 min-h-0 overscroll-contain bg-slate-50/50">
+          <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 min-w-0 min-h-0 overscroll-contain bg-slate-50/50">
             {/* Interactive Filter Metric Badges */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {/* Total Submissions */}
@@ -604,7 +604,7 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
             {/* Main Content Layout: Left Chart Column + Right Interactive Question Pedagogy Inspection Card */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left Column: D3 Charts (7 Cols) */}
-              <div className="lg:col-span-7 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+              <div className="lg:col-span-7 min-w-0 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                   <div>
                     <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
@@ -675,7 +675,7 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
               </div>
 
               {/* Right Column: In-Depth Question Pedagogy Inspection Card (5 Cols) */}
-              <div className="lg:col-span-5 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+              <div className="lg:col-span-5 min-w-0 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
                     <Lightbulb className="w-4 h-4 text-amber-500" />
@@ -708,7 +708,7 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
                           {selectedItem.totalStudents} Siswa Menjawab
                         </span>
                       </div>
-                      <p className="text-xs font-bold text-slate-800 line-clamp-3 leading-relaxed mt-1">
+                      <p className="text-xs font-bold text-slate-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed mt-1">
                         {activeQuestionDetail?.soal}
                       </p>
                     </div>
@@ -861,8 +861,8 @@ export const ItemAnalysisD3Modal: React.FC<ItemAnalysisD3ModalProps> = ({
                 </div>
 
                 {/* Filters */}
-                <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-                  <div className="relative flex-1 sm:w-48">
+                <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto min-w-0">
+                  <div className="relative flex-1 min-w-0 sm:w-48">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
                     <input
                       type="text"

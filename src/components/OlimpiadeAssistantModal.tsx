@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Award, FileText, LayoutGrid, Sparkles, Copy, Check, Download, Send, X, Shield, Medal } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import jsPDF from 'jspdf';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface OlimpiadeAssistantModalProps {
   isOpen: boolean;
@@ -237,50 +238,50 @@ Berikut adalah standar operasional prosedur (SOP) dan pemetaan menu navigasi adm
     <div className="fixed inset-0 z-50 flex justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto overscroll-contain">
       <div className="bg-white rounded-3xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)]">
         {/* Header */}
-        <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-indigo-800 p-5 sm:p-6 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20">
+        <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-indigo-800 p-5 sm:p-6 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shrink-0">
               <Medal className="w-6 h-6 text-amber-300 animate-bounce" />
             </div>
-            <div>
-              <h2 className="text-xl font-extrabold tracking-tight">AI Specialist Olimpiade & OSN</h2>
-              <p className="text-xs text-amber-100 font-medium">
+            <div className="min-w-0">
+              <h2 className="text-xl font-extrabold tracking-tight break-words">AI Specialist Olimpiade & OSN</h2>
+              <p className="text-xs text-amber-100 font-medium break-words">
                 Penyusun Piagam Penghargaan, Pengumuman Resmi Juara & Struktur Menu Olimpiade
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
+            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain text-slate-800">
+        <div className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain text-slate-800">
           {/* Controls Form */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">Jenis Kompetisi</label>
               <select
                 value={jenisKompetisi}
                 onChange={(e) => setJenisKompetisi(e.target.value as any)}
-                className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500"
+                className="w-full min-w-0 p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="Seleksi OSN">Seleksi OSN (Olimpiade Sains Nasional)</option>
                 <option value="Olimpiade Internal Sekolah">Olimpiade Internal Sekolah</option>
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">Nama Acara / Rangkaian</label>
-              <input
-                type="text"
+              <AutoResizeTextarea
+                minRows={1}
                 value={namaAcara}
                 onChange={(e) => setNamaAcara(e.target.value)}
                 placeholder="Contoh: Dalam Rangka Seleksi OSN-K 2026"
-                className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500"
+                className="w-full max-w-full min-w-0 p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
@@ -399,14 +400,14 @@ Berikut adalah standar operasional prosedur (SOP) dan pemetaan menu navigasi adm
 
           {/* Result Output Preview */}
           {generatedResult && (
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-indigo-600" />
-                  Pratinjau Hasil Dokumen Resmi Olimpiade:
+            <div className="space-y-3 pt-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+                  <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Pratinjau Hasil Dokumen Resmi Olimpiade:</span>
                 </span>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleCopy}
@@ -438,11 +439,11 @@ Berikut adalah standar operasional prosedur (SOP) dan pemetaan menu navigasi adm
                 </div>
               </div>
 
-              <textarea
+              <AutoResizeTextarea
                 value={generatedResult}
                 onChange={(e) => setGeneratedResult(e.target.value)}
-                rows={12}
-                className="w-full p-4 bg-slate-900 text-slate-100 font-mono text-xs rounded-2xl border border-slate-800 focus:ring-2 focus:ring-amber-400 focus:outline-hidden leading-relaxed"
+                minRows={12}
+                className="w-full max-w-full min-w-0 p-4 bg-slate-900 text-slate-100 font-mono text-xs rounded-2xl border border-slate-800 focus:ring-2 focus:ring-amber-400 focus:outline-hidden leading-relaxed"
               />
             </div>
           )}

@@ -6,7 +6,7 @@ import { formatAcademicTitles } from './kktpHelper';
 import { getCorrectionDateFormatted } from './dateUtils';
 import { getAssessmentClassesList, cleanCanonicalClass, getSemesterNumber } from './classHelper';
 
-// Helper to build a styled ExcelJS workbook for Raport STS / SAS
+// Helper to build a styled ExcelJS workbook for Raport STS (or Daftar Nilai for non-ASTS)
 async function createStyledRaportWorkbook(
   assessment: Assessment,
   schoolInfo: SchoolInfo,
@@ -46,7 +46,8 @@ async function createStyledRaportWorkbook(
     const studentsToRender = classStudents.length > 0 ? classStudents : (classesList.length === 1 ? allStudentsInClass : []);
     if (studentsToRender.length === 0) continue;
 
-    const sheetName = `Raport_${assessment.jenis}_${clsName}`.replace(/[\\\/\?\*\[\]]/g, '_').substring(0, 30);
+    const isASTS = assessment.jenis === 'ASTS';
+    const sheetName = `${isASTS ? 'Raport' : 'Nilai'}_${assessment.jenis}_${clsName}`.replace(/[\\\/\?\*\[\]]/g, '_').substring(0, 30);
     const ws = workbook.addWorksheet(sheetName, {
       pageSetup: { paperSize: 9, orientation: 'portrait' }, // A4/F4
     });
@@ -62,7 +63,11 @@ async function createStyledRaportWorkbook(
     const semNum = getSemesterNumber(clsName, assessment.semester);
 
     // Row 1: Document Title Header
-    const r1 = ws.addRow([`LAPORAN HASIL ASESMEN FORMATIF DAN SUMATIF (RAPOR STS)`]);
+    const r1 = ws.addRow([
+      isASTS
+        ? `LAPORAN HASIL ASESMEN FORMATIF DAN SUMATIF (RAPOR BAYANGAN STS)`
+        : `LAPORAN REKAPITULASI HASIL ASESMEN (${assessment.jenis})`,
+    ]);
     ws.mergeCells('A1:D1');
     r1.height = 22;
     r1.getCell(1).font = { name: FONT_NAME, size: 13, bold: true };
@@ -76,7 +81,11 @@ async function createStyledRaportWorkbook(
     r2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
     // Row 3: Assessment Jenis, Kelas, Semester & Academic Year
-    const r3 = ws.addRow([`NILAI RAPORT ${assessment.jenis} KELAS ${clsName} SEMESTER ${semNum} T.A ${assessment.tahunAjaran}`]);
+    const r3 = ws.addRow([
+      isASTS
+        ? `NILAI RAPORT ${assessment.jenis} KELAS ${clsName} SEMESTER ${semNum} T.A ${assessment.tahunAjaran}`
+        : `DAFTAR NILAI ${assessment.jenis} KELAS ${clsName} SEMESTER ${semNum} T.A ${assessment.tahunAjaran}`,
+    ]);
     ws.mergeCells('A3:D3');
     r3.height = 20;
     r3.getCell(1).font = { name: FONT_NAME, size: 11, bold: true };
@@ -216,7 +225,7 @@ async function createStyledRaportWorkbook(
   return workbook;
 }
 
-// 1. Export Nilai Raport STS / SAS to Excel (ExcelJS with Times New Roman & exact formatting)
+// 1. Export Nilai Raport STS (or Daftar Nilai for non-ASTS) to Excel (ExcelJS with Times New Roman & exact formatting)
 export async function exportRaportToExcel(
   assessment: Assessment,
   schoolInfo: SchoolInfo,
@@ -229,7 +238,8 @@ export async function exportRaportToExcel(
     : (allStudentsInClass[0]?.kelas || assessment.kelas);
   const safeClass = targetClass.replace(/[\s\/\\]+/g, '_');
   const safeMapel = (assessment.mataPelajaran || 'MAPEL').replace(/[\s\/\\]+/g, '_');
-  const fileName = `NILAI_RAPORT_${assessment.jenis}_KELAS_${safeClass}_${safeMapel}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.xlsx`;
+  const filePrefix = assessment.jenis === 'ASTS' ? 'NILAI_RAPORT' : 'DAFTAR_NILAI';
+  const fileName = `${filePrefix}_${assessment.jenis}_KELAS_${safeClass}_${safeMapel}_TA_${assessment.tahunAjaran.replace(/\//g, '-')}.xlsx`;
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

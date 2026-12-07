@@ -812,7 +812,7 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
       </header>
 
       {/* Main One-Question Container (DOM Isolated + Canvas Question Text) */}
-      <main className="flex-1 max-w-2xl w-full mx-auto p-4 flex flex-col justify-between">
+      <main className="flex-1 min-w-0 max-w-2xl w-full mx-auto p-4 flex flex-col justify-between">
         {activeQuestion ? (
           <div className="space-y-4">
             {/* Question Progress, Per-Question Timer & Category */}
@@ -939,9 +939,9 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
           <button
             onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
             disabled={currentIndex === 0 || isExamFrozen}
-            className="flex-1 py-3 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-sm"
+            className="flex-1 min-w-0 py-3 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-sm"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4 shrink-0" />
             <span>Sebelumnya</span>
           </button>
 
@@ -949,18 +949,18 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
             <button
               disabled={isExamFrozen}
               onClick={() => setCurrentIndex((prev) => Math.min(randomizedExam.length - 1, prev + 1))}
-              className="flex-1 py-3 px-4 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-md shadow-indigo-600/20"
+              className="flex-1 min-w-0 py-3 px-4 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-md shadow-indigo-600/20"
             >
               <span>Berikutnya</span>
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           ) : (
             <button
               disabled={isExamFrozen}
               onClick={() => onFinishExam?.(answers)}
-              className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-md shadow-emerald-600/20"
+              className="flex-1 min-w-0 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-98 shadow-md shadow-emerald-600/20"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Kumpulkan Ujian</span>
             </button>
           )}
@@ -1056,7 +1056,7 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
                 </button>
               </div>
 
-              <div className="text-xs space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-xs space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">
                 <p>
                   <strong>Status GPS:</strong> {geofenceStatus}
                 </p>
@@ -1071,7 +1071,7 @@ export const CbtMobileSecureExamContainer: React.FC<CbtMobileSecureExamContainer
                 </p>
               </div>
 
-              <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto space-y-2 pr-1">
+              <div className="flex-1 min-w-0 min-h-0 overscroll-contain overflow-y-auto space-y-2 pr-1">
                 {violationLogs.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-8">
                     Belum ada insiden pelanggaran tercatat.

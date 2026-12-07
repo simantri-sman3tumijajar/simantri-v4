@@ -172,28 +172,28 @@ export const ExamAttendanceView: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveSection('attendance')}
-          className={`flex-1 min-w-[200px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[200px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeSection === 'attendance'
               ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <FileText className="w-4 h-4" />
-          <span>Daftar Hadir &amp; Presensi Siswa (Cetak F4/A4)</span>
+          <FileText className="w-4 h-4 shrink-0" />
+          <span className="break-words">Daftar Hadir &amp; Presensi Siswa (Cetak F4/A4)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSection('live_proctor')}
-          className={`flex-1 min-w-[200px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[200px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeSection === 'live_proctor'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Activity className="w-4 h-4 text-emerald-400 animate-pulse" />
-          <span>Live Sensor Pengawas (Anti-Cheat &amp; Pelanggaran)</span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900">
+          <Activity className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
+          <span className="break-words">Live Sensor Pengawas (Anti-Cheat &amp; Pelanggaran)</span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 shrink-0">
             Real-Time
           </span>
         </button>
@@ -266,32 +266,32 @@ export const ExamAttendanceView: React.FC = () => {
       <div className="print:hidden bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4 text-xs">
         {/* Toggle Format: DSMART F4 Landscape vs REGULAR A4 */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="font-black text-slate-700">Pilihan Format Dokumen:</span>
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-black text-slate-700 shrink-0">Pilihan Format Dokumen:</span>
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl min-w-0 max-w-full">
               <button
                 type="button"
                 onClick={() => setFormatMode('DSMART_F4')}
-                className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer flex items-center gap-1.5 min-w-0 ${
                   formatMode === 'DSMART_F4'
                     ? 'bg-teal-700 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>DAFTAR HADIR DSMART ASSESMENT (F4 Landscape)</span>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="break-words text-left">DAFTAR HADIR DSMART ASSESMENT (F4 Landscape)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setFormatMode('REGULAR_A4')}
-                className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer flex items-center gap-1.5 min-w-0 ${
                   formatMode === 'REGULAR_A4'
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Format Reguler CBT (A4 Portrait)</span>
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span className="break-words text-left">Format Reguler CBT (A4 Portrait)</span>
               </button>
             </div>
           </div>
@@ -343,36 +343,36 @@ export const ExamAttendanceView: React.FC = () => {
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">Hari &amp; Tanggal Ujian:</label>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5 min-w-0">
               <input
                 type="text"
                 value={examDay}
                 onChange={(e) => setExamDay(e.target.value)}
                 placeholder="Senin"
-                className="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
+                className="w-20 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
               />
               <input
                 type="text"
                 value={examDate}
                 onChange={(e) => setExamDate(e.target.value)}
                 placeholder="14"
-                className="w-14 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
+                className="w-14 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
               />
               <input
                 type="text"
                 value={examMonth}
                 onChange={(e) => setExamMonth(e.target.value)}
                 placeholder="September"
-                className="w-24 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
+                className="w-24 min-w-0 flex-1 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
               />
               <input
                 type="text"
                 value={examYear}
                 onChange={(e) => setExamYear(e.target.value)}
                 placeholder="2026"
-                className="w-16 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
+                className="w-16 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-center"
               />
             </div>
           </div>
@@ -380,58 +380,58 @@ export const ExamAttendanceView: React.FC = () => {
 
         {/* Pengawas & Proktor Signatories */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">ID Pengawas CBT:</label>
             <input
               type="text"
               value={pengawasId}
               onChange={(e) => setPengawasId(e.target.value)}
               placeholder="Contoh: PGW-12-26-001"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-amber-900 font-mono text-xs uppercase"
+              className="w-full min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-amber-900 font-mono text-xs uppercase"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">Nama Pengawas Ruang:</label>
             <input
               type="text"
               value={pengawasName}
               onChange={(e) => setPengawasName(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
+              className="w-full min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">NIP Pengawas:</label>
             <input
               type="text"
               value={pengawasNip}
               onChange={(e) => setPengawasNip(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 font-mono text-xs"
+              className="w-full min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 font-mono text-xs"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">Nama Proktor Ruang:</label>
             <input
               type="text"
               value={proktorName}
               onChange={(e) => setProktorName(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
+              className="w-full min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block font-bold text-slate-700 mb-1">NIP Proktor &amp; Lokasi:</label>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap sm:flex-nowrap gap-1.5 min-w-0">
               <input
                 type="text"
                 value={proktorNip}
                 onChange={(e) => setProktorNip(e.target.value)}
-                className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 font-mono text-xs"
+                className="w-full min-w-0 flex-1 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 font-mono text-xs"
               />
               <input
                 type="text"
                 value={examLocation}
                 onChange={(e) => setExamLocation(e.target.value)}
                 placeholder="Tulang Bawang Barat"
-                className="w-40 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
+                className="w-full sm:w-32 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs"
               />
             </div>
           </div>
@@ -469,7 +469,7 @@ export const ExamAttendanceView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="text-center flex-1 space-y-0.5">
+                  <div className="text-center flex-1 min-w-0 space-y-0.5">
                     <h2 className="text-base sm:text-lg font-black uppercase text-slate-950 tracking-wider leading-tight">
                       DAFTAR HADIR
                     </h2>
@@ -616,7 +616,7 @@ export const ExamAttendanceView: React.FC = () => {
               alt="Logo Provinsi"
               className="h-16 w-auto object-contain"
             />
-            <div className="text-center flex-1 space-y-0.5">
+            <div className="text-center flex-1 min-w-0 space-y-0.5">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 {school.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG'}
               </p>

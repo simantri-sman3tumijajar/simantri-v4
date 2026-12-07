@@ -909,7 +909,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                             <td className="py-2.5 px-3 font-mono text-slate-600">
                               {st.nisn || '-'}
                             </td>
-                            <td className="py-2.5 px-3 font-extrabold text-slate-900 truncate max-w-[200px]" title={st.studentName}>
+                            <td className="py-2.5 px-3 font-extrabold text-slate-900 max-w-[220px] break-words [overflow-wrap:anywhere]" title={st.studentName}>
                               {st.studentName}
                             </td>
                             <td className="py-2.5 px-3">
@@ -999,7 +999,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                 </button>
               </div>
 
-              <form onSubmit={handleSaveRoom} className="space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
+              <form onSubmit={handleSaveRoom} className="space-y-4 text-xs flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Kode Ruang (2 Digit):</label>
@@ -1160,7 +1160,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
               </div>
 
               {/* Candidates List with Checklist */}
-              <div className="border border-slate-200 rounded-2xl flex-1 min-h-0 max-h-64 overflow-y-auto overscroll-contain divide-y divide-slate-100 text-xs">
+              <div className="border border-slate-200 rounded-2xl flex-1 min-w-0 min-h-0 max-h-64 overflow-y-auto overscroll-contain divide-y divide-slate-100 text-xs">
                 {candidatesToAdd.length === 0 ? (
                   <div className="p-6 text-center text-slate-400 font-bold">
                     Tidak ada siswa yang tersedia di kelas {selectedClassToAdd} (semua sudah masuk ruangan).
@@ -1171,11 +1171,11 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                     return (
                       <label
                         key={s.id}
-                        className={`p-2.5 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition-colors ${
+                        className={`p-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 cursor-pointer transition-colors min-w-0 ${
                           isChecked ? 'bg-indigo-50/60' : ''
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <input
                             type="checkbox"
                             checked={isChecked}
@@ -1186,10 +1186,10 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                                 setSelectedStudentIdsToAdd((prev) => prev.filter((id) => id !== s.id));
                               }
                             }}
-                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 shrink-0"
                           />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">{s.nama}</strong>
+                          <div className="min-w-0 flex-1">
+                            <strong className="text-slate-900 block font-bold break-words [overflow-wrap:anywhere]">{s.nama}</strong>
                             <span className="text-[10px] text-slate-400 font-mono">NISN: {s.nisn || '-'}</span>
                           </div>
                         </div>
@@ -1279,7 +1279,7 @@ export const ExamMultiClassRoomsView: React.FC<ExamMultiClassRoomsViewProps> = (
                 </button>
               </div>
 
-              <form onSubmit={handleSaveStudentManualAlloc} className="space-y-3 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
+              <form onSubmit={handleSaveStudentManualAlloc} className="space-y-3 text-xs flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">
                     Nomor Peserta Ujian:

@@ -27,6 +27,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { useApp } from '../context/AppContext';
 import {
   ExamBroadcast,
@@ -399,29 +400,29 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
         <button
           type="button"
           onClick={() => setActiveSubTab('broadcast')}
-          className={`flex-1 min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeSubTab === 'broadcast'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Radio className="w-4 h-4" />
-          <span>1. Kirim Pengumuman &amp; Broadcast</span>
+          <Radio className="w-4 h-4 shrink-0" />
+          <span className="break-words">1. Kirim Pengumuman &amp; Broadcast</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('incident')}
-          className={`flex-1 min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeSubTab === 'incident'
               ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <ShieldAlert className="w-4 h-4" />
-          <span>2. Kontrol Insiden, Timer &amp; Susulan</span>
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span className="break-words">2. Kontrol Insiden, Timer &amp; Susulan</span>
           {selectedStudentsList.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white text-rose-950 font-black">
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white text-rose-950 font-black shrink-0">
               {selectedStudentsList.length}
             </span>
           )}
@@ -430,16 +431,16 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
         <button
           type="button"
           onClick={() => setActiveSubTab('bap_recap')}
-          className={`flex-1 min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeSubTab === 'bap_recap'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <FileText className="w-4 h-4" />
-          <span>3. Rekapitulasi Berita Acara (BAP)</span>
+          <FileText className="w-4 h-4 shrink-0" />
+          <span className="break-words">3. Rekapitulasi Berita Acara (BAP)</span>
           {bapIncidentItems.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 text-emerald-950 font-black">
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 text-emerald-950 font-black shrink-0">
               {bapIncidentItems.length} Sesi
             </span>
           )}
@@ -552,9 +553,9 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
 
               {/* Conditional Target Options */}
               {targetType === 'EXAM_TYPE' && (
-                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center gap-3">
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center gap-3 min-w-0">
                   <span className="text-xs font-extrabold text-indigo-950">Pilih Jenis Ujian:</span>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => setTargetExamType('CBT_UMUM')}
@@ -582,7 +583,7 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
               )}
 
               {targetType === 'SESSION' && (
-                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 min-w-0">
                   <label className="block text-xs font-extrabold text-indigo-950 mb-1">
                     Nama / Kata Kunci Sesi:
                   </label>
@@ -591,13 +592,13 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                     value={targetSession}
                     onChange={(e) => setTargetSession(e.target.value)}
                     placeholder="Contoh: Sesi 1, Sesi 2, atau Fase F"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                   />
                 </div>
               )}
 
               {targetType === 'ROOM' && (
-                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 min-w-0">
                   <label className="block text-xs font-extrabold text-indigo-950 mb-1">
                     Nama / Kata Kunci Ruang:
                   </label>
@@ -606,32 +607,35 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                     value={targetRoom}
                     onChange={(e) => setTargetRoom(e.target.value)}
                     placeholder="Contoh: Ruang 01, Lab Komputer, atau Ruang CBT 2"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                   />
                 </div>
               )}
 
               {/* Title & Message */}
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-extrabold text-slate-800 mb-1">
                   Judul Pengumuman:
                 </label>
-                <input
-                  type="text"
+                <AutoResizeTextarea
+                  minRows={1}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault();
+                  }}
                   placeholder="Contoh: Kendala Server Sedang Ditangani / Tambahan Waktu 15 Menit"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                   required
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-extrabold text-slate-800 mb-1">
                   Isi Pesan Siaran (Akan Dibaca Peserta):
                 </label>
-                <textarea
-                  rows={4}
+                <AutoResizeTextarea
+                  minRows={4}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Tuliskan instruksi jelas kepada peserta..."
@@ -812,15 +816,18 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
 
           {/* Action Control Box (Emergency Bar) */}
           <div className="p-4 sm:p-5 rounded-2xl bg-rose-50/80 border-2 border-rose-300 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 min-w-0">
               <div className="flex-1 min-w-0">
                 <label className="block text-xs font-black text-rose-950 mb-1">
                   Keterangan Kendala Teknis (Otomatis Masuk Berita Acara BAP):
                 </label>
-                <input
-                  type="text"
+                <AutoResizeTextarea
+                  minRows={1}
                   value={incidentReasonText}
                   onChange={(e) => setIncidentReasonText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault();
+                  }}
                   placeholder="Contoh: Gangguan jaringan Wi-Fi sekolah / Server error 500"
                   className="w-full px-3.5 py-2 rounded-xl border border-rose-300 text-xs font-bold bg-white text-slate-900 focus:ring-2 focus:ring-rose-500 focus:outline-hidden"
                 />
@@ -836,7 +843,7 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                   className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs shadow-md shadow-rose-600/25 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
                   title="Ubah status ke SUSULAN_KENDALA_TEKNIS, bekukan waktu & jawaban, catat ke BAP"
                 >
-                  <UserX className="w-4 h-4" />
+                  <UserX className="w-4 h-4 shrink-0" />
                   <span>Tandai Kendala &amp; Alihkan ke Susulan ({selectedStudentsList.length})</span>
                 </button>
 
@@ -847,7 +854,7 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                   onClick={() => handleExtendExamTime(10)}
                   className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40"
                 >
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>+10 Menit</span>
                 </button>
 
@@ -858,7 +865,7 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                   onClick={() => handleExtendExamTime(15)}
                   className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40"
                 >
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>+15 Menit</span>
                 </button>
               </div>
@@ -866,15 +873,15 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
           </div>
 
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex-1 min-w-[200px] relative">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px] relative">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={incidentSearchQuery}
                 onChange={(e) => setIncidentSearchQuery(e.target.value)}
                 placeholder="Cari nama peserta atau kelas..."
-                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                className="w-full min-w-0 pl-9 pr-4 py-2 rounded-xl border border-slate-300 text-xs bg-white"
               />
             </div>
 

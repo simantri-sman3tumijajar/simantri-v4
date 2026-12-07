@@ -127,45 +127,45 @@ export const DSMartGuideAndSimulatorModal: React.FC<DSMartGuideAndSimulatorModal
           <button
             type="button"
             onClick={() => setActiveTab('SECURITY_AND_CARD')}
-            className={`flex-1 min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-0 sm:min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 text-center ${
               activeTab === 'SECURITY_AND_CARD'
                 ? 'bg-white text-emerald-950 shadow-xs font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ShieldAlert className="w-4 h-4 text-emerald-600" />
+            <ShieldAlert className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>1. Keamanan Ujian &amp; Kartu Login</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('FINAL_RESULT')}
-            className={`flex-1 min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-0 sm:min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 text-center ${
               activeTab === 'FINAL_RESULT'
                 ? 'bg-white text-emerald-950 shadow-xs font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Smartphone className="w-4 h-4 text-emerald-600" />
+            <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>2. Panduan Hasil Akhir (Mobile Siswa)</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('ATTENDANCE_F4')}
-            className={`flex-1 min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-0 sm:min-w-[160px] py-2 px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 text-center ${
               activeTab === 'ATTENDANCE_F4'
                 ? 'bg-white text-emerald-950 shadow-xs font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Printer className="w-4 h-4 text-emerald-600" />
+            <Printer className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>3. Daftar Hadir F4 Landscape</span>
           </button>
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1 min-h-0 overscroll-contain text-slate-800">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1 min-h-0 min-w-0 overscroll-contain text-slate-800">
           {/* ======================================================== */}
           {/* TAB 1: PROTOKOL KEAMANAN UJIAN & KARTU PESERTA DSMART    */}
           {/* ======================================================== */}

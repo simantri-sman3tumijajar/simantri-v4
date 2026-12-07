@@ -324,9 +324,9 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
               <Monitor className="w-3.5 h-3.5 text-indigo-600" />
               <span>LIVE DEVICE MONITOR &bull; MANAJEMEN UNIT LAB</span>
             </div>
-            <h3 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-              <span>Monitoring Real-Time Chromebook &amp; Laptop</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 font-mono">
+            <h3 className="text-xl font-black text-slate-900 tracking-tight flex flex-wrap items-center gap-2 min-w-0">
+              <span className="min-w-0 break-words">Monitoring Real-Time Chromebook &amp; Laptop</span>
+              <span className="text-xs px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 font-mono max-w-full break-words [overflow-wrap:anywhere]">
                 {roomName}
               </span>
             </h3>
@@ -402,69 +402,69 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
         {/* 4 Real-Time Metrics Counters */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Card 1: Kuota Terdaftar */}
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1 min-w-0">
             <div className="flex items-center justify-between text-slate-500 text-xs font-bold">
               <span>Total Kuota Unit</span>
-              <Monitor className="w-4 h-4 text-slate-400" />
+              <Monitor className="w-4 h-4 text-slate-400 shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-2 flex-wrap">
               <span className="text-2xl sm:text-3xl font-black text-slate-900 font-mono">
                 {metrics.totalQuota}
               </span>
               <span className="text-xs text-slate-500 font-bold">Unit Terdaftar</span>
             </div>
-            <p className="text-[10px] text-slate-500 truncate">
+            <p className="text-[10px] text-slate-500 break-words [overflow-wrap:anywhere]">
               Workstation {unitPrefix}01 - {unitPrefix}{String(totalQuota).padStart(2, '0')}
             </p>
           </div>
 
           {/* Card 2: Sedang Digunakan (Aktif) */}
-          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-1 min-w-0">
             <div className="flex items-center justify-between text-emerald-700 text-xs font-bold">
               <span>Sedang Digunakan</span>
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-2 flex-wrap">
               <span className="text-2xl sm:text-3xl font-black text-emerald-800 font-mono">
                 {metrics.activeCount}
               </span>
               <span className="text-xs text-emerald-700 font-bold">/ {metrics.totalQuota} Unit</span>
             </div>
-            <p className="text-[10px] text-emerald-700 font-semibold truncate">
+            <p className="text-[10px] text-emerald-700 font-semibold break-words">
               🟢 Sedang Login &amp; Mengerjakan
             </p>
           </div>
 
           {/* Card 3: Peringatan Fokus */}
-          <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-1">
+          <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-1 min-w-0">
             <div className="flex items-center justify-between text-rose-700 text-xs font-bold">
               <span>Peringatan Fokus / Layar</span>
-              <AlertTriangle className="w-4 h-4 text-rose-500 animate-pulse" />
+              <AlertTriangle className="w-4 h-4 text-rose-500 animate-pulse shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-2 flex-wrap">
               <span className="text-2xl sm:text-3xl font-black text-rose-800 font-mono">
                 {metrics.warningCount}
               </span>
               <span className="text-xs text-rose-700 font-bold">Unit Perhatian</span>
             </div>
-            <p className="text-[10px] text-rose-700 font-semibold truncate">
+            <p className="text-[10px] text-rose-700 font-semibold break-words">
               🔴 Keluar Fullscreen / Ganti Tab
             </p>
           </div>
 
           {/* Card 4: Tersedia / Standby */}
-          <div className="p-4 rounded-2xl bg-slate-100/90 border border-slate-200 space-y-1">
+          <div className="p-4 rounded-2xl bg-slate-100/90 border border-slate-200 space-y-1 min-w-0">
             <div className="flex items-center justify-between text-slate-600 text-xs font-bold">
               <span>Tersedia (Standby)</span>
-              <CheckCircle2 className="w-4 h-4 text-slate-500" />
+              <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-2 flex-wrap">
               <span className="text-2xl sm:text-3xl font-black text-slate-800 font-mono">
                 {metrics.standbyCount + metrics.completedCount}
               </span>
               <span className="text-xs text-slate-600 font-bold">Unit Siap Pakai</span>
             </div>
-            <p className="text-[10px] text-slate-600 font-semibold truncate">
+            <p className="text-[10px] text-slate-600 font-semibold break-words">
               ⚪ {metrics.completedCount > 0 ? `${metrics.completedCount} Baru Selesai & Rotasi` : 'Di Halaman Login'}
             </p>
           </div>
@@ -614,14 +614,14 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
                   <span className="text-[10px] text-slate-400 mt-0.5 block">Shared Client Mode</span>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="font-bold text-slate-700 block mb-1">Nama Ruang Laboratorium:</label>
                   <input
                     type="text"
                     value={roomName}
                     onChange={(e) => setRoomName(e.target.value)}
                     placeholder="Lab CBT Utama"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">Lokasi fisik ruang ujian</span>
                 </div>
@@ -801,19 +801,19 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
               onClick={(e) => e.stopPropagation()}
               className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 text-slate-800 cursor-default my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
-                <div className="flex items-center gap-2.5">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 shrink-0 min-w-0">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
                     <Monitor className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 className="font-black text-base text-slate-900 leading-tight flex items-center gap-2">
-                      <span>Workstation {selectedUnitDetail.unitId}</span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-100 text-slate-700">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-black text-base text-slate-900 leading-tight flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="break-words">Workstation {selectedUnitDetail.unitId}</span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-100 text-slate-700 max-w-full break-words [overflow-wrap:anywhere]">
                         {roomName}
                       </span>
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 break-words">
                       Shared Client Kiosk Mode &bull; {deviceType === 'chromebook' ? 'Google Chromebook Lab' : 'Laptop Sekolah'}
                     </p>
                   </div>
@@ -821,31 +821,31 @@ export const LiveDeviceWorkstationMonitor: React.FC<LiveDeviceWorkstationMonitor
                 <button
                   type="button"
                   onClick={() => setSelectedUnitDetail(null)}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer text-xs"
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer text-xs shrink-0"
                 >
                   ✕
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
+              <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
               {/* Status details */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500 font-bold">Status Workstation:</span>
-                  <span className="font-mono font-black text-slate-900 uppercase">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs min-w-0">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 min-w-0">
+                  <span className="text-slate-500 font-bold shrink-0">Status Workstation:</span>
+                  <span className="font-mono font-black text-slate-900 uppercase break-words text-right min-w-0">
                     {selectedUnitDetail.status}
                   </span>
                 </div>
 
                 {selectedUnitDetail.studentName ? (
                   <>
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500 font-bold">Siswa Aktif:</span>
-                      <strong className="text-slate-950 font-bold">{selectedUnitDetail.studentName}</strong>
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2 min-w-0">
+                      <span className="text-slate-500 font-bold shrink-0">Siswa Aktif:</span>
+                      <strong className="text-slate-950 font-bold text-right min-w-0 break-words [overflow-wrap:anywhere]">{selectedUnitDetail.studentName}</strong>
                     </div>
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500 font-bold">Kelas / Rombel:</span>
-                      <span className="font-bold text-indigo-700">{selectedUnitDetail.studentClass || 'Kelas XII'}</span>
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2 min-w-0">
+                      <span className="text-slate-500 font-bold shrink-0">Kelas / Rombel:</span>
+                      <span className="font-bold text-indigo-700 text-right min-w-0 break-words">{selectedUnitDetail.studentClass || 'Kelas XII'}</span>
                     </div>
                     <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                       <span className="text-slate-500 font-bold">Sesi Ujian:</span>

@@ -72,6 +72,22 @@ export const CbtCanvasQuestionRenderer: React.FC<CbtCanvasQuestionRendererProps>
       const paragraphs = normalizedText.split(/\r?\n/);
       const lines: string[] = [];
 
+      const breakLongWord = (word: string): string[] => {
+        const chunks: string[] = [];
+        let part = '';
+        for (const ch of Array.from(word)) {
+          const next = part + ch;
+          if (ctx.measureText(next).width > maxTextWidth && part) {
+            chunks.push(part);
+            part = ch;
+          } else {
+            part = next;
+          }
+        }
+        if (part) chunks.push(part);
+        return chunks;
+      };
+
       for (const para of paragraphs) {
         const words = para.split(/\s+/).filter(Boolean);
         if (words.length === 0) {
@@ -80,6 +96,18 @@ export const CbtCanvasQuestionRenderer: React.FC<CbtCanvasQuestionRendererProps>
         }
         let currentLine = '';
         for (const word of words) {
+          if (ctx.measureText(word).width > maxTextWidth) {
+            if (currentLine) {
+              lines.push(currentLine);
+              currentLine = '';
+            }
+            const wordChunks = breakLongWord(word);
+            for (let c = 0; c < wordChunks.length - 1; c++) {
+              lines.push(wordChunks[c]);
+            }
+            currentLine = wordChunks[wordChunks.length - 1] || '';
+            continue;
+          }
           const testLine = currentLine ? `${currentLine} ${word}` : word;
           if (ctx.measureText(testLine).width > maxTextWidth && currentLine) {
             lines.push(currentLine);

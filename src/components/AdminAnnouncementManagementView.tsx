@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OlimpiadeAssistantModal } from './OlimpiadeAssistantModal';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 export const AdminAnnouncementManagementView: React.FC = () => {
   const { state, saveAnnouncement, deleteAnnouncement, toggleAnnouncementPin, toggleAnnouncementActive, showToast } = useApp();
@@ -259,7 +260,7 @@ export const AdminAnnouncementManagementView: React.FC = () => {
       <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           {/* Search Bar */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -371,9 +372,9 @@ export const AdminAnnouncementManagementView: React.FC = () => {
                   </div>
 
                   {/* Title & Preview */}
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">{item.judul}</h3>
-                    <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{item.judul}</h3>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed break-words [overflow-wrap:anywhere] line-clamp-3">
                       {item.isi}
                     </p>
                   </div>
@@ -467,11 +468,11 @@ export const AdminAnnouncementManagementView: React.FC = () => {
                   <div className="p-2.5 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0">
                     <Megaphone className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 break-words">
                       {editingAnnouncement ? 'Edit Pengumuman Sekolah' : 'Buat Pengumuman Baru'}
                     </h3>
-                    <p className="text-xs text-slate-500 truncate">
+                    <p className="text-xs text-slate-500 break-words">
                       Isi rincian pengumuman yang akan ditampilkan di dashboard.
                     </p>
                   </div>
@@ -486,7 +487,7 @@ export const AdminAnnouncementManagementView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="p-5 sm:p-7 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <form onSubmit={handleSubmit} className="p-5 sm:p-7 space-y-4 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
                 {/* Judul */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -561,9 +562,9 @@ export const AdminAnnouncementManagementView: React.FC = () => {
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
                     Isi Pengumuman Lengkap <span className="text-rose-500">*</span>
                   </label>
-                  <textarea
+                  <AutoResizeTextarea
                     required
-                    rows={4}
+                    minRows={4}
                     value={formData.isi}
                     onChange={(e) => setFormData({ ...formData, isi: e.target.value })}
                     placeholder="Tuliskan rincian pengumuman, jadwal ujian, atau petunjuk selengkapnya di sini..."

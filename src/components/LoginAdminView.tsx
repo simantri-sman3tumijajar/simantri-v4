@@ -294,7 +294,7 @@ export const LoginAdminView: React.FC = () => {
         />
       </div>
 
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center relative z-10">
+      <div className="w-full max-w-md mx-auto flex-1 min-w-0 flex flex-col justify-center relative z-10">
         {/* Top Back to Main Gateway Button */}
         <div className="flex justify-start mb-4">
           <button

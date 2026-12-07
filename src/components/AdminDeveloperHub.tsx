@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { AIStudioPromptItem } from '../types';
 import { DEFAULT_AISTUDIO_PROMPTS } from '../data/defaultAIStudioPrompts';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import {
   Terminal,
   Copy,
@@ -565,8 +566,8 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                     Terakhir diperbarui: {selectedPrompt?.updatedAt || '12 Oktober 2026'}
                   </span>
                 </div>
-                <textarea
-                  rows={14}
+                <AutoResizeTextarea
+                  minRows={10}
                   value={editInstruction}
                   onChange={(e) => setEditInstruction(e.target.value)}
                   className="w-full font-mono text-xs p-4 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none leading-relaxed shadow-inner"
@@ -949,10 +950,10 @@ Halo Peserta Didik SMAN 3 Tumijajar!
             <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <span className="text-xs font-bold text-slate-900 block">
-                  Preview Nilai Rapor Sisipan (STS &amp; ASAS)
+                  Preview Nilai Rapor Bayangan (ASTS / STS)
                 </span>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Akses melihat salinan rapor bayangan hasil pengoreksian otomatis AI Vision &amp; validasi guru.
+                  Akses melihat salinan rapor bayangan ASTS (Tengah Semester) hasil pengoreksian otomatis AI Vision &amp; validasi guru.
                 </p>
                 <span className="inline-block mt-2 px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-900">
                   Otentikasi NISN
@@ -983,8 +984,8 @@ Halo Peserta Didik SMAN 3 Tumijajar!
             <label className="block text-xs font-bold text-slate-800">
               Input Pertanyaan / Latihan / Jawaban Siswa
             </label>
-            <textarea
-              rows={3}
+            <AutoResizeTextarea
+              minRows={3}
               value={testInput}
               onChange={(e) => setTestInput(e.target.value)}
               className="w-full text-xs p-3.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -1096,7 +1097,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setIsUploadSTSModalOpen(true)}
                 className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-sky-500 hover:from-indigo-600 hover:to-sky-600 text-white font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ring-1 ring-sky-300"
-                title="Unggah dan sinkronkan nilai rapor STS, SAS, formatif, atau SLM ke Daftar Nilai"
+                title="Unggah dan sinkronkan nilai Rapor STS, formatif, atau SLM ke Daftar Nilai"
               >
                 <UploadCloud className="w-4 h-4 text-sky-200" />
                 <span>Upload Nilai Rapor &amp; Asesmen</span>
@@ -1220,9 +1221,9 @@ Halo Peserta Didik SMAN 3 Tumijajar!
               className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden"
             >
               <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <Bot className="w-5 h-5 text-indigo-600 shrink-0" />
-                  <h3 className="font-bold text-sm sm:text-base text-slate-900 truncate">Tambah Prompt System Instruction Baru</h3>
+                  <h3 className="font-bold text-sm sm:text-base text-slate-900 break-words">Tambah Prompt System Instruction Baru</h3>
                 </div>
                 <button
                   onClick={() => setIsAddPromptModalOpen(false)}
@@ -1232,7 +1233,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                 </button>
               </div>
 
-              <form onSubmit={handleCreateNewPrompt} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <form onSubmit={handleCreateNewPrompt} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Nama Prompt / Modul
@@ -1279,8 +1280,8 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     System Instructions (Instruksi Sistem AI)
                   </label>
-                  <textarea
-                    rows={6}
+                  <AutoResizeTextarea
+                    minRows={5}
                     required
                     placeholder="Tuliskan instruksi peran, aturan, serta format respon AI..."
                     value={newPromptInstruction}

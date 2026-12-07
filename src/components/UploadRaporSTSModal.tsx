@@ -28,7 +28,7 @@ import confetti from 'canvas-confetti';
 import { generateBloomDeepLearningCK } from '../utils/capaianKompetensi';
 import { getKKTPKategori } from '../utils/kktpHelper';
 
-export type AssessmentUploadType = 'ASTS' | 'ASAS' | 'FORMATIF' | 'SLM';
+export type AssessmentUploadType = 'ASTS' | 'FORMATIF' | 'SLM';
 
 interface ParsedGradeRow {
   no?: number;
@@ -70,16 +70,6 @@ const ASSESSMENT_TYPES: Array<{
     icon: Award,
     colorClass: 'text-indigo-600 bg-indigo-50 border-indigo-200',
     activeColorClass: 'bg-indigo-600 text-white shadow-indigo-600/30',
-  },
-  {
-    id: 'ASAS',
-    label: 'Rapor SAS / SAT (Akhir Semester)',
-    shortLabel: 'Rapor SAS',
-    badge: 'Akhir Semester',
-    description: 'Nilai Asesmen Sumatif Akhir Semester (ASAS / SAT) penentu rapor penuh.',
-    icon: BookmarkCheck,
-    colorClass: 'text-sky-600 bg-sky-50 border-sky-200',
-    activeColorClass: 'bg-sky-600 text-white shadow-sky-600/30',
   },
   {
     id: 'FORMATIF',
@@ -423,7 +413,7 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
     setIsSaving(true);
 
     try {
-      const mappedJenis: 'ASTS' | 'ASAS' = targetJenis === 'ASAS' ? 'ASAS' : 'ASTS';
+      const mappedJenis: 'ASTS' = 'ASTS';
 
       // Find if an assessment already exists for this subject, class, school year, semester, and assessment type
       const existingAsm = state.assessments.find(
@@ -579,29 +569,29 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
         className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] my-auto"
       >
         {/* Header Modal */}
-        <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shadow-sm shrink-0">
               <UploadCloud className="w-6 h-6" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-extrabold text-base sm:text-lg tracking-tight">
+                <h3 className="font-extrabold text-base sm:text-lg tracking-tight break-words">
                   Upload &amp; Impor Nilai Asesmen &amp; Rapor
                 </h3>
                 <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   Sinkron Otomatis ke Daftar Nilai
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Mendukung Rapor STS (Tengah Semester), Rapor SAS (Akhir Semester), Formatif Harian, dan Lingkup Materi.
+              <p className="text-xs text-slate-300 mt-0.5 break-words">
+                Mendukung Rapor Bayangan STS (Tengah Semester), Formatif Harian, dan Lingkup Materi.
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             title="Tutup Modal"
           >
             <X className="w-5 h-5" />
@@ -609,14 +599,14 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1 min-h-0 overscroll-contain scrollbar-thin">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1 min-h-0 min-w-0 overscroll-contain scrollbar-thin">
           {/* Assessment Type Selector Bar */}
           <div>
             <label className="block text-xs font-black text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-indigo-600" />
               <span>1. Pilih Kategori &amp; Jenis Nilai yang Akan Diunggah:</span>
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {ASSESSMENT_TYPES.map((type) => {
                 const isSelected = targetJenis === type.id;
                 const Icon = type.icon;
@@ -839,13 +829,13 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
               </div>
 
               {/* Table Toolbar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <FileText className="w-4 h-4 text-indigo-600" />
+                    <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
                     <span>Pratinjau Data Nilai ({parsedRows.length} Siswa)</span>
                   </span>
-                  <label className="flex items-center gap-1 text-[11px] font-bold text-slate-600 cursor-pointer select-none ml-2">
+                  <label className="flex items-center gap-1 text-[11px] font-bold text-slate-600 cursor-pointer select-none sm:ml-2">
                     <input
                       type="checkbox"
                       checked={autoGenerateCK}
@@ -856,20 +846,20 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
                   </label>
                 </div>
 
-                <div className="relative max-w-xs w-full">
+                <div className="relative sm:max-w-xs w-full min-w-0">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchPreview}
                     onChange={(e) => setSearchPreview(e.target.value)}
                     placeholder="Cari siswa di pratinjau..."
-                    className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 outline-none"
+                    className="w-full min-w-0 pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
               </div>
 
               {/* Scrollable Table */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white max-h-72 overflow-y-auto">
+              <div className="border border-slate-200 rounded-2xl overflow-auto bg-white max-h-72 max-w-full">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-700 font-bold z-10">
                     <tr>

@@ -10,6 +10,7 @@ import { webrtcSession } from '../utils/webrtcManager';
 import { STUDENT_LOCK_PRESETS } from '../utils/studentPortalLockHelper';
 import { Loader2 } from 'lucide-react';
 import { APP_VERSION_BADGE } from '../constants/version';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 interface SchoolSettingsModalProps {
   isOpen: boolean;
@@ -55,16 +56,14 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
   const [qrPreview, setQrPreview] = useState<string>('/assets/aistudio/qrcode_418827645_7ba7937bdf054b28b6338ffef90d2af0_6687b52d.png');
   const [saving, setSaving] = useState(false);
 
-  // Independent verification states for each of the 4 Google Drive links
+  // Independent verification states for each of the 3 Google Drive links
   const [verifSoalSTS, setVerifSoalSTS] = useState<DriveLinkVerificationResult | null>(null);
   const [verifSoalSAS, setVerifSoalSAS] = useState<DriveLinkVerificationResult | null>(null);
   const [verifRaporSTS, setVerifRaporSTS] = useState<DriveLinkVerificationResult | null>(null);
-  const [verifRaporSAS, setVerifRaporSAS] = useState<DriveLinkVerificationResult | null>(null);
 
   const [loadingSoalSTS, setLoadingSoalSTS] = useState(false);
   const [loadingSoalSAS, setLoadingSoalSAS] = useState(false);
   const [loadingRaporSTS, setLoadingRaporSTS] = useState(false);
-  const [loadingRaporSAS, setLoadingRaporSAS] = useState(false);
 
   useEffect(() => {
     if (isOpen && state?.schoolInfo) {
@@ -86,9 +85,6 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
       }
       if (state.schoolInfo.driveRaporUrlSTS) {
         verifyGoogleDriveLink(state.schoolInfo.driveRaporUrlSTS).then(setVerifRaporSTS);
-      }
-      if (state.schoolInfo.driveRaporUrlSAS) {
-        verifyGoogleDriveLink(state.schoolInfo.driveRaporUrlSAS).then(setVerifRaporSAS);
       }
     }
   }, [isOpen]);
@@ -332,12 +328,12 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block font-bold text-slate-800 mb-1 text-[11px]">
                 Rincian Deskripsi / Pesan Penjelasan untuk Siswa:
               </label>
-              <textarea
-                rows={2}
+              <AutoResizeTextarea
+                minRows={2}
                 value={formData.studentPortalLockReason || 'Ruang ujian hanya dibuka sesuai jadwal mata pelajaran dan sesi yang berlangsung.'}
                 onChange={(e) => setFormData({ ...formData, studentPortalLockReason: e.target.value })}
                 placeholder="Tuliskan pesan penjelasan untuk siswa..."
@@ -1044,7 +1040,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                 </div>
 
                 {/* Upload & Actions */}
-                <div className="flex-1 space-y-2 text-center sm:text-left">
+                <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl border border-indigo-200 cursor-pointer font-bold text-xs transition-all active:scale-95">
                       <Upload className="w-3.5 h-3.5" />
@@ -1124,7 +1120,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                   />
                 </div>
 
-                <div className="flex-1 space-y-2 text-center sm:text-left">
+                <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="flex items-center gap-2 px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-xl border border-sky-200 cursor-pointer font-bold text-xs transition-all active:scale-95">
                       <Upload className="w-3.5 h-3.5" />
@@ -1154,12 +1150,12 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
             </div>
           </div>
 
-          {/* Section 4c: Integrasi Link Google Drive & Form (4 Link Terpisah) */}
+          {/* Section 4c: Integrasi Link Google Drive & Form (3 Link Terpisah) */}
           <div className="p-4 bg-gradient-to-r from-indigo-50/80 via-purple-50/60 to-slate-50 rounded-2xl border border-indigo-200 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-900 flex items-center gap-2">
                 <FolderOpen className="w-4 h-4 text-indigo-600" />
-                Integrasi Tautan Google Drive / Google Form (4 Link Terpisah)
+                Integrasi Tautan Google Drive / Google Form (3 Link Terpisah)
               </h4>
               <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-full border border-indigo-200">
                 100% Terpisah & Terverifikasi
@@ -1192,7 +1188,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                 ) : null}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="url"
                   placeholder="https://drive.google.com/drive/folders/... (Link ASTS)"
@@ -1202,7 +1198,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                     if (!val.trim()) setVerifSoalSTS(null);
                     setFormData((prev) => ({ ...prev, driveSoalUrlSTS: val }));
                   }}
-                  className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                  className="flex-1 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                 />
                 <button
                   type="button"
@@ -1252,7 +1248,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                 ) : null}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="url"
                   placeholder="https://drive.google.com/drive/folders/... (Link ASAS)"
@@ -1262,7 +1258,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                     if (!val.trim()) setVerifSoalSAS(null);
                     setFormData((prev) => ({ ...prev, driveSoalUrlSAS: val }));
                   }}
-                  className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                  className="flex-1 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                 />
                 <button
                   type="button"
@@ -1295,7 +1291,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
               <div className="flex items-center justify-between">
                 <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                  3. Link Google Drive / Form — Rapor STS (Tengah Semester)
+                  3. Link Google Drive / Form — Rapor Bayangan STS (Tengah Semester)
                 </label>
                 {loadingRaporSTS ? (
                   <span className="text-[10px] text-amber-700 font-bold flex items-center gap-1">
@@ -1312,7 +1308,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                 ) : null}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="url"
                   placeholder="https://drive.google.com/drive/folders/... (Link Rapor STS)"
@@ -1322,7 +1318,7 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
                     if (!val.trim()) setVerifRaporSTS(null);
                     setFormData((prev) => ({ ...prev, driveRaporUrlSTS: val }));
                   }}
-                  className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                  className="flex-1 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                 />
                 <button
                   type="button"
@@ -1346,66 +1342,6 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
               {verifRaporSTS?.message && (
                 <p className={`text-[10px] font-medium ${verifRaporSTS.isPublic ? 'text-emerald-700' : 'text-amber-800'}`}>
                   {verifRaporSTS.message}
-                </p>
-              )}
-            </div>
-
-            {/* 4. Link Rapor SAS */}
-            <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                  4. Link Google Drive / Form — Rapor SAS (Akhir Semester)
-                </label>
-                {loadingRaporSAS ? (
-                  <span className="text-[10px] text-amber-700 font-bold flex items-center gap-1">
-                    <RefreshCw className="w-3 h-3 animate-spin" /> Memeriksa...
-                  </span>
-                ) : verifRaporSAS?.isPublic ? (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Terverifikasi Publik
-                  </span>
-                ) : verifRaporSAS?.url ? (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3 text-amber-600" /> Status Minta Akses
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://drive.google.com/drive/folders/... (Link Rapor SAS)"
-                  value={formData.driveRaporUrlSAS || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (!val.trim()) setVerifRaporSAS(null);
-                    setFormData((prev) => ({ ...prev, driveRaporUrlSAS: val }));
-                  }}
-                  className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const u = formData.driveRaporUrlSAS || '';
-                    if (!u.trim()) {
-                      setVerifRaporSAS(null);
-                      return;
-                    }
-                    setLoadingRaporSAS(true);
-                    const res = await verifyGoogleDriveLink(u);
-                    setVerifRaporSAS(res);
-                    setLoadingRaporSAS(false);
-                  }}
-                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg text-[11px] flex items-center gap-1 shadow-xs cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Cek Rapor SAS</span>
-                </button>
-              </div>
-              {verifRaporSAS?.message && (
-                <p className={`text-[10px] font-medium ${verifRaporSAS.isPublic ? 'text-emerald-700' : 'text-amber-800'}`}>
-                  {verifRaporSAS.message}
                 </p>
               )}
             </div>
@@ -1469,12 +1405,12 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
             </div>
 
             {formData.maintenanceMode && (
-              <div className="space-y-3 pt-3.5 border-t border-slate-800 mb-4">
+              <div className="space-y-3 pt-3.5 border-t border-slate-800 mb-4 min-w-0">
                 <label className="block text-xs font-black text-amber-300">
                   Pesan Pemberitahuan Untuk Guru Mapel, Operator, &amp; Kepala Sekolah:
                 </label>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   value={formData.maintenanceMessage || ''}
                   onChange={(e) => setFormData({ ...formData, maintenanceMessage: e.target.value })}
                   placeholder="Ketik pesan pengumuman pemeliharaan sistem..."

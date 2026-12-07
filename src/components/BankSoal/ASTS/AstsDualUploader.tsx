@@ -140,11 +140,11 @@ export const AstsDualUploader: React.FC<AstsDualUploaderProps> = ({
                 }`}
               >
                 <FileText className="w-4 h-4 shrink-0 text-slate-700" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold whitespace-nowrap">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold break-words">
                     Mode 1: 1 File Terpadu (.docx)
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-slate-500 break-words">
                     Soal Essay + Kunci Jawaban dalam satu file
                   </div>
                 </div>
@@ -163,11 +163,11 @@ export const AstsDualUploader: React.FC<AstsDualUploaderProps> = ({
                 }`}
               >
                 <Files className="w-4 h-4 shrink-0 text-slate-700" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold whitespace-nowrap">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold break-words">
                     Mode 2: Upload Terpisah (2 File .docx)
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-slate-500 break-words">
                     File Naskah Soal + File Kunci / Pedoman Skor
                   </div>
                 </div>

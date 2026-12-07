@@ -624,7 +624,7 @@ const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     'assessment.item_max_score': '满分分值',
 
     // Official Raport
-    'raport.title': '打印正式 STS 与 SAS 成绩单',
+    'raport.title': '打印正式 STS 期中成绩单',
     'raport.subtitle': '符合官方标准F4/Folio规格的完整正式成绩单。',
     'raport.preview_title': '成绩单版面预览',
     'raport.student_list': '在册学生名单',
@@ -828,7 +828,7 @@ const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     'assessment.item_max_score': 'الدرجة القصوى',
 
     // Official Raport
-    'raport.title': 'طباعة بطاقات درجات STS و SAS الرسمية',
+    'raport.title': 'طباعة بطاقات درجات منتصف الفصل (STS) الرسمية',
     'raport.subtitle': 'تنسيق قياسي رسمي بحجم F4/Folio معتمد مع الترويسة والتوقيعات الرسمية.',
     'raport.preview_title': 'معاينة ورقة بطاقة الدرجات',
     'raport.student_list': 'قائمة الطلاب المقيدين',

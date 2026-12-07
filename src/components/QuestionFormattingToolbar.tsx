@@ -432,7 +432,7 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
   const computedMinHeight = minHeight || `${Math.max(rows * 24, 68)}px`;
 
   return (
-    <div ref={containerRef} className={`w-full rounded-2xl border border-slate-300 bg-white shadow-2xs transition-all focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 ${className}`}>
+    <div ref={containerRef} className={`w-full max-w-full min-w-0 rounded-2xl border border-slate-300 bg-white shadow-2xs transition-all focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 ${className}`}>
       {/* 1. TOP WYSIWYG TOOLBAR */}
       <div className="flex flex-wrap items-center justify-between gap-1 p-1.5 sm:p-2 bg-gradient-to-r from-slate-50 via-indigo-50/20 to-slate-50 border-b border-slate-200 rounded-t-2xl select-none">
         {/* Left Toolbar Actions */}
@@ -903,7 +903,7 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
         onKeyUp={updateActiveStyles}
         onMouseUp={updateActiveStyles}
         onSelect={updateActiveStyles}
-        className="wysiwyg-editor w-full p-3 rounded-b-2xl bg-white text-xs font-medium text-slate-900 focus:outline-none leading-relaxed overflow-y-auto selection:bg-indigo-500 selection:text-white"
+        className="wysiwyg-editor w-full max-w-full min-w-0 p-3 rounded-b-2xl bg-white text-xs font-medium text-slate-900 focus:outline-none leading-relaxed overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] selection:bg-indigo-500 selection:text-white"
         style={{
           minHeight: computedMinHeight,
           maxHeight,
@@ -913,12 +913,12 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
 
       {/* 3. OPTIONAL LIVE PREVIEW DISPLAY */}
       {showPreview && (
-        <div className="p-3 bg-slate-50 border-t border-slate-200 rounded-b-2xl">
-          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">
+        <div className="p-3 bg-slate-50 border-t border-slate-200 rounded-b-2xl min-w-0 max-w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">
             <span>Pratinjau Hasil Tampilan Soal Siswa &amp; Cetak:</span>
             <span className="text-indigo-600 font-semibold lowercase">wysiwyg + katex + aksara</span>
           </div>
-          <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed shadow-2xs">
+          <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed shadow-2xs min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
             <FormattedQuestionText text={value || 'Belum ada teks butir soal.'} />
           </div>
         </div>

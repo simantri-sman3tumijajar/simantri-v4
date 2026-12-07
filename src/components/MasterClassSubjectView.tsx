@@ -1320,11 +1320,11 @@ export const MasterClassSubjectView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="p-3 bg-slate-50 rounded-2xl text-xs space-y-1 my-3 border border-slate-100">
+                  <div className="p-3 bg-slate-50 rounded-2xl text-xs space-y-1 my-3 border border-slate-100 min-w-0">
                     <div className="text-[10px] text-slate-400 font-semibold uppercase">Wali Kelas:</div>
-                    <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <div className="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
                       <Users className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                      <span className="truncate">{cls.waliKelas || 'Belum Dipilih'}</span>
+                      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{cls.waliKelas || 'Belum Dipilih'}</span>
                     </div>
                   </div>
                 </div>
@@ -2067,11 +2067,11 @@ export const MasterClassSubjectView: React.FC = () => {
                                                       );
                                                       setEditingSubject({ ...editingSubject, guruAssignments: updatedAssignments });
                                                     }}
-                                                    className="accent-indigo-600 rounded w-3.5 h-3.5 cursor-pointer"
+                                                    className="accent-indigo-600 rounded w-3.5 h-3.5 cursor-pointer shrink-0"
                                                   />
-                                                  <span className="text-slate-800 text-[11px] truncate max-w-[180px]">{student.nama}</span>
+                                                  <span className="text-slate-800 text-[11px] min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{student.nama}</span>
                                                 </div>
-                                                <span className="text-[10px] text-slate-400 font-mono">
+                                                <span className="text-[10px] text-slate-400 font-mono shrink-0">
                                                   {student.kelas} ({student.agama || '-'})
                                                 </span>
                                               </label>
@@ -2239,9 +2239,9 @@ export const MasterClassSubjectView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
                 {/* Scrollable Body */}
-                <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1 min-h-0 overscroll-contain">
+                <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1 min-h-0 min-w-0 overscroll-contain">
                   {/* KKTP Batch Config */}
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                     <div className="flex items-center justify-between">

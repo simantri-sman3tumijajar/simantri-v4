@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import katex from 'katex';
 import { Sigma, X, Check } from 'lucide-react';
+import AutoResizeTextarea from '../AutoResizeTextarea';
 
 interface MathRendererProps {
   latex: string;
@@ -175,17 +176,17 @@ export const LatexBuilderModal: React.FC<LatexBuilderModalProps> = ({
                 key={snip.label}
                 type="button"
                 onClick={() => setLatexInput((prev) => (prev ? `${prev} ${snip.latex}` : snip.latex))}
-                className="p-2 text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 transition-colors cursor-pointer"
+                className="p-2 text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 transition-colors cursor-pointer min-w-0"
               >
-                <div className="font-bold text-[11px] text-slate-800 truncate">{snip.label}</div>
-                <div className="text-[10px] font-mono text-indigo-700 truncate mt-0.5">{snip.preview}</div>
+                <div className="font-bold text-[11px] text-slate-800 break-words [overflow-wrap:anywhere]">{snip.label}</div>
+                <div className="text-[10px] font-mono text-indigo-700 break-words [overflow-wrap:anywhere] mt-0.5">{snip.preview}</div>
               </button>
             ))}
           </div>
 
           {/* Input */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <label className="font-bold text-slate-700">Kode LaTeX (Otomatis dikonversi ke MS Word Equation saat Export)</label>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
                 <input
@@ -197,21 +198,21 @@ export const LatexBuilderModal: React.FC<LatexBuilderModalProps> = ({
                 <span>Baris Terpisah (Display)</span>
               </label>
             </div>
-            <textarea
+            <AutoResizeTextarea
               value={latexInput}
               onChange={(e) => setLatexInput(e.target.value)}
-              rows={2}
+              minRows={2}
               placeholder="Contoh: \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"
-              className="w-full p-2.5 rounded-xl border border-slate-300 font-mono text-xs focus:outline-hidden focus:border-indigo-500"
+              className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-300 font-mono text-xs focus:outline-hidden focus:border-indigo-500"
             />
           </div>
 
           {/* Live KaTeX Preview */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 min-h-[54px] flex flex-col justify-center">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 min-h-[54px] flex flex-col justify-center min-w-0 overflow-x-auto">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
               Pratinjau KaTeX:
             </span>
-            <div className="text-sm text-slate-900">
+            <div className="text-sm text-slate-900 max-w-full break-words [overflow-wrap:anywhere]">
               {latexInput.trim() ? (
                 <MathRenderer
                   latex={latexInput.replace(/^\$\$|\$\$$/g, '').replace(/^\$|\$$/g, '')}

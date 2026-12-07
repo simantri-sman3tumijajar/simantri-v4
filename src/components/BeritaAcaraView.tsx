@@ -41,6 +41,7 @@ import { exportBeritaAcaraPDF } from '../utils/pdfExport';
 import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
 import { parseExamFileClient, parseBeritaAcaraTextDeterministic } from '../utils/examDocumentParser';
 import { AIProgressBar, ProgressStep } from './AIProgressBar';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 const BERITA_ACARA_STEPS: ProgressStep[] = [
   { title: 'Membaca Berkas & Foto', description: 'Menyiapkan dokumen Word, PDF, atau lembar foto Berita Acara' },
@@ -1304,9 +1305,9 @@ export const BeritaAcaraView: React.FC = () => {
                           <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white">
                             {formData.daftarSiswaDetail.map((s, idx) => (
                               <div key={idx} className="p-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50 transition-colors">
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
                                   <span className="font-bold text-slate-400 w-5 text-right shrink-0">{s.no || idx + 1}.</span>
-                                  <span className="font-bold text-slate-800 truncate max-w-[140px]">{s.nama}</span>
+                                  <span className="font-bold text-slate-800 min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{s.nama}</span>
                                   <div className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
                                     <span className="hidden sm:inline">No. Peserta:</span>
                                     <input
@@ -1365,13 +1366,13 @@ export const BeritaAcaraView: React.FC = () => {
                       <div className="pt-3 border-t border-slate-200 space-y-2">
                         <label className="block font-bold text-slate-700 text-[11px]">Daftar Rincian Siswa Tidak Hadir (Jika Ada):</label>
                         
-                        <div className="flex gap-2">
+                        <div className="flex flex-col sm:flex-row gap-2">
                           <input
                             type="text"
                             value={absentInput.nama}
                             onChange={(e) => setAbsentInput({ ...absentInput, nama: e.target.value })}
                             placeholder="Nama Lengkap Siswa"
-                            className="flex-1 p-2 border border-slate-200 rounded-lg text-xs"
+                            className="flex-1 min-w-0 p-2 border border-slate-200 rounded-lg text-xs"
                           />
                           <select
                             value={absentInput.alasan}
@@ -1417,10 +1418,10 @@ export const BeritaAcaraView: React.FC = () => {
                     </div>
 
                     {/* Notes & Incidents */}
-                    <div>
+                    <div className="min-w-0">
                       <label className="block font-bold text-slate-700 mb-1">Catatan Kejadian Khusus Selama Asesmen</label>
-                      <textarea
-                        rows={3}
+                      <AutoResizeTextarea
+                        minRows={3}
                         value={formData.catatanKejadianKhusus || ''}
                         onChange={(e) => setFormData({ ...formData, catatanKejadianKhusus: e.target.value })}
                         className="w-full p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -1649,18 +1650,18 @@ export const BeritaAcaraView: React.FC = () => {
             >
               {/* Modal Header */}
               <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-900/50 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-xl bg-indigo-600/80 text-white flex items-center justify-center shrink-0 border border-indigo-400/30">
                     <FileCheck className="w-5 h-5 text-indigo-300" />
                   </div>
-                  <div className="truncate">
-                    <h3 className="font-extrabold text-sm sm:text-base text-white flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-extrabold text-sm sm:text-base text-white flex flex-wrap items-center gap-2">
                       <span>Preview Laporan Berita Acara Resmi</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
                         {previewItem.assessmentType}
                       </span>
                     </h3>
-                    <p className="text-xs text-indigo-200/80 truncate">
+                    <p className="text-xs text-indigo-200/80 break-words [overflow-wrap:anywhere]">
                       {previewItem.mataPelajaran} • {previewItem.kelasRuang} • {previewItem.hariTanggal}
                     </p>
                   </div>
@@ -1678,7 +1679,7 @@ export const BeritaAcaraView: React.FC = () => {
               </div>
 
               {/* Modal Content - Official Document Paper View */}
-              <div className="p-4 sm:p-8 overflow-y-auto flex-1 min-h-0 overscroll-contain bg-slate-200/60 font-sans">
+              <div className="p-4 sm:p-8 overflow-y-auto flex-1 min-h-0 min-w-0 overscroll-contain bg-slate-200/60 font-sans">
                 <div className="bg-white rounded-xl shadow-lg border border-slate-300 p-6 sm:p-10 max-w-3xl mx-auto space-y-6 text-slate-900 text-sm leading-relaxed font-sans">
                   
                   {/* Kop Surat SMAN 3 Tumijajar */}
@@ -1688,7 +1689,7 @@ export const BeritaAcaraView: React.FC = () => {
                       alt="Logo Provinsi"
                       className="w-19 h-20 object-fill shrink-0 scale-x-110"
                     />
-                    <div className="text-center flex-1 space-y-0.5 font-sans">
+                    <div className="text-center flex-1 min-w-0 space-y-0.5 font-sans">
                       <h4 className="font-bold text-xs uppercase tracking-wide text-slate-800">
                         {state.schoolInfo.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG'}
                       </h4>

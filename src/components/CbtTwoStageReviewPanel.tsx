@@ -35,6 +35,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { getScoreDiagnosis } from '../utils/litnumRealtimeHelper';
 import { isClassMatch } from '../utils/classHelper';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface CbtTwoStageReviewPanelProps {
   embedded?: boolean;
@@ -657,9 +658,9 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
               className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full p-4 sm:p-6 text-slate-800 cursor-default space-y-4 sm:space-y-5 my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
-              <div className="flex items-start justify-between border-b border-slate-100 pb-4 shrink-0">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4 shrink-0 min-w-0">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black uppercase ${
                         reviewModalItem.status === 'draft'
@@ -673,8 +674,8 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
                       Kelas {reviewModalItem.kelas}
                     </span>
                   </div>
-                  <h3 className="text-lg font-black text-slate-900">{reviewModalItem.studentName}</h3>
-                  <p className="text-xs text-slate-500">
+                  <h3 className="text-lg font-black text-slate-900 break-words [overflow-wrap:anywhere]">{reviewModalItem.studentName}</h3>
+                  <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]">
                     {reviewModalItem.subjectOrDomain} &bull; {reviewModalItem.examTitle}
                   </p>
                 </div>
@@ -682,14 +683,14 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setReviewModalItem(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* Modal Scrollable Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
                 {/* Score Summary Box */}
                 <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-900 text-white">
                   <div className="text-center border-r border-slate-800">
@@ -712,16 +713,16 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
 
                 {/* Sensor & Activity Logs */}
                 {reviewModalItem.activityLogs && reviewModalItem.activityLogs.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-2">
+                  <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-2 min-w-0">
                     <div className="flex items-center gap-2 text-xs font-black text-rose-950">
-                      <ShieldAlert className="w-4 h-4 text-rose-600" />
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
                       <span>Log Sensor Pengawasan &amp; Integritas ({reviewModalItem.activityLogs.length} Catatan):</span>
                     </div>
                     <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
                       {reviewModalItem.activityLogs.map((log, lIdx) => (
-                        <div key={lIdx} className="text-[11px] text-rose-900 flex items-start justify-between font-mono">
-                          <span>&bull; {log.action} - {log.detail}</span>
-                          <span className="text-slate-400 text-[10px]">{log.timestamp.substring(11, 19)}</span>
+                        <div key={lIdx} className="text-[11px] text-rose-900 flex items-start justify-between gap-2 font-mono min-w-0">
+                          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">&bull; {log.action} - {log.detail}</span>
+                          <span className="text-slate-400 text-[10px] shrink-0">{log.timestamp.substring(11, 19)}</span>
                         </div>
                       ))}
                     </div>
@@ -730,29 +731,29 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
 
                 {/* Lembar Jawab Detail (if student answers exist) */}
                 {reviewModalItem.answers && reviewModalItem.answers.length > 0 && (
-                  <div className="space-y-2">
+                  <div className="space-y-2 min-w-0">
                     <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                      <FileCheck2 className="w-4 h-4 text-indigo-600" />
+                      <FileCheck2 className="w-4 h-4 text-indigo-600 shrink-0" />
                       <span>Detail Lembar Jawaban Siswa</span>
                     </h4>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {reviewModalItem.answers.map((ans, aIdx) => (
                         <div
                           key={aIdx}
-                          className={`p-2.5 rounded-xl border text-xs font-mono flex items-center justify-between ${
+                          className={`p-2.5 rounded-xl border text-xs font-mono flex items-start justify-between gap-1.5 min-w-0 ${
                             ans.benar
                               ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
                               : 'bg-rose-50 border-rose-200 text-rose-950'
                           }`}
                         >
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <span className="font-extrabold block">No. {ans.nomor || aIdx + 1}</span>
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-slate-500 block break-words [overflow-wrap:anywhere]">
                               Jawab: <strong>{ans.jawabanSiswa || '-'}</strong>
                             </span>
                           </div>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
                               ans.benar ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
                             }`}
                           >
@@ -765,17 +766,17 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
                 )}
 
                 {/* Reviewer Notes Textarea */}
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <div className="space-y-1.5 pt-2 border-t border-slate-100 min-w-0">
                   <label className="block text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-                    <Save className="w-3.5 h-3.5 text-indigo-600" />
+                    <Save className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     <span>Catatan Tinjauan Penilai ({reviewerRoleName.toUpperCase()}):</span>
                   </label>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     value={reviewNoteInput}
                     onChange={(e) => setReviewNoteInput(e.target.value)}
                     placeholder="Tuliskan catatan verifikasi, rekomendasi remedial, atau catatan pengawasan di sini..."
-                    className="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                    className="w-full max-w-full min-w-0 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -909,12 +910,12 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
               </label>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
                 <button
                   type="button"
                   disabled={isFinalizing}
                   onClick={() => setCriticalModalOpen(false)}
-                  className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs cursor-pointer transition-all disabled:opacity-50"
+                  className="flex-1 min-w-0 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs cursor-pointer transition-all disabled:opacity-50"
                 >
                   Batal &amp; Periksa Kembali
                 </button>
@@ -923,7 +924,7 @@ export const CbtTwoStageReviewPanel: React.FC<CbtTwoStageReviewPanelProps> = ({
                   type="button"
                   disabled={!isAgreementChecked || isFinalizing}
                   onClick={handleExecuteFinalize}
-                  className={`flex-1 py-3 rounded-2xl font-black text-xs shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`flex-1 min-w-0 py-3 rounded-2xl font-black text-xs shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     isAgreementChecked && !isFinalizing
                       ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-emerald-600/30 active:scale-95'
                       : 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'

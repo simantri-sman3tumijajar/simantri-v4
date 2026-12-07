@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { TeacherExamAssignment } from '../types';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 export const ExamAssignmentsView: React.FC = () => {
   const {
@@ -226,14 +227,14 @@ export const ExamAssignmentsView: React.FC = () => {
             </select>
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-64 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Cari guru atau mata pelajaran..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
         </div>
@@ -374,9 +375,9 @@ export const ExamAssignmentsView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveAssignment} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-h-0 overscroll-contain">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <form onSubmit={handleSaveAssignment} className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-w-0 min-h-0 overscroll-contain">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Guru Pengampu:</label>
                     <select
@@ -520,10 +521,10 @@ export const ExamAssignmentsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Catatan Khusus / Kisi-kisi:</label>
-                  <textarea
-                    rows={2}
+                  <AutoResizeTextarea
+                    minRows={2}
                     placeholder="Contoh: Soal berorientasi Deep Learning & HOTS, 5 opsi pilihan ganda..."
                     value={assignForm.notes}
                     onChange={(e) => setAssignForm({ ...assignForm, notes: e.target.value })}

@@ -31,6 +31,7 @@ import { DriveRedirectModal } from './DriveRedirectModal';
 import { AuthenticProofModal } from './AuthenticProofModal';
 import { UploadRaporSTSModal } from './UploadRaporSTSModal';
 import { PaginationControls } from './PaginationControls';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { FolderOpen, ExternalLink, ShieldCheck, UploadCloud } from 'lucide-react';
 
 export const RaportSTSView: React.FC = () => {
@@ -84,9 +85,8 @@ export const RaportSTSView: React.FC = () => {
       return assignedSubjects.includes(a.mataPelajaran.toLowerCase().trim());
     });
 
-    // Khusus untuk Rapor STS (Rapor Bayangan): Prioritaskan dan saring asesmen ASTS / STS
-    const stsOnly = periodAssessments.filter((a) => a.jenis === 'ASTS');
-    return stsOnly.length > 0 ? stsOnly : periodAssessments;
+    // Khusus untuk Rapor STS (Rapor Bayangan): Hanya untuk asesmen ASTS / STS saja (tidak untuk ASAS / ASAJ)
+    return periodAssessments.filter((a) => a.jenis === 'ASTS');
   }, [state.assessments, state.schoolInfo, isAdmin, assignedSubjects]);
 
   const flattenedOptions = useMemo(() => {
@@ -224,8 +224,10 @@ export const RaportSTSView: React.FC = () => {
     return (
       <div className="p-12 text-center bg-white rounded-3xl border border-slate-200">
         <FileSpreadsheet className="w-12 h-12 text-slate-400 mx-auto mb-3" />
-        <h3 className="font-bold text-base text-slate-800">Pilih Modul Asesmen</h3>
-        <p className="text-xs text-slate-500 mt-1">Belum ada modul asesmen yang dipilih untuk ditampilkan dalam raport.</p>
+        <h3 className="font-bold text-base text-slate-800">Belum Ada Modul ASTS untuk Rapor Bayangan</h3>
+        <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+          Rapor Bayangan (Rapor Sisipan STS) hanya diperuntukkan bagi asesmen <strong>ASTS (Tengah Semester)</strong> dan tidak berlaku untuk ASAS maupun ASAJ.
+        </p>
       </div>
     );
   }
@@ -260,22 +262,22 @@ export const RaportSTSView: React.FC = () => {
               whileTap={{ scale: 0.97 }}
               onClick={() => setIsUploadSTSModalOpen(true)}
               className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-sky-600 hover:from-indigo-700 hover:to-sky-700 text-white font-extrabold text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer ring-1 ring-indigo-400"
-              title="Unggah file Excel nilai rapor STS, SAS, formatif, atau SLM dan langsung sinkronkan ke Daftar Nilai & Rapor"
+              title="Unggah file Excel nilai Rapor Bayangan STS, formatif, atau SLM dan langsung sinkronkan ke Daftar Nilai & Rapor STS"
             >
               <UploadCloud className="w-4 h-4 text-sky-200" />
-              <span>Upload Daftar Nilai &amp; Rapor</span>
+              <span>Upload Nilai Rapor STS</span>
             </motion.button>
           </div>
         </div>
 
         {/* Structured 2nd Tier Action Buttons (Tersusun Rapi di Bawah) */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
-          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+          <div className="flex items-center gap-2 flex-1 min-w-0 sm:min-w-[240px]">
             <span className="text-xs font-bold text-slate-600 shrink-0">Pilih Modul:</span>
             <select
               value={activeOption?.key || ''}
               onChange={(e) => setSelectedOptionKey(e.target.value)}
-              className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden w-full max-w-sm"
+              className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden w-full min-w-0 max-w-sm"
             >
               {flattenedOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -298,7 +300,7 @@ export const RaportSTSView: React.FC = () => {
               title="Buka Folder Google Drive Raport di Tab Baru"
             >
               <FolderOpen className="w-4 h-4 text-indigo-600" />
-              <span>Folder Drive {activeAssessment?.jenis || 'STS'}</span>
+              <span>Folder Drive STS</span>
               <ExternalLink className="w-3.5 h-3.5 text-indigo-600" />
             </motion.button>
 
@@ -504,16 +506,16 @@ export const RaportSTSView: React.FC = () => {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 text-slate-800 my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-y-auto"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full min-w-0 p-6 text-slate-800 my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-y-auto"
             >
-              <h3 className="font-bold text-base text-slate-900 mb-1">
+              <h3 className="font-bold text-base text-slate-900 mb-1 break-words [overflow-wrap:anywhere]">
                 Ubah Nilai & Capaian Raport: {editingSub.studentName}
               </h3>
               <p className="text-xs text-slate-500 mb-4">
                 Penyesuaian capaian kompetensi sesuai dengan kaidah Pembelajaran Mendalam untuk buku raport
               </p>
 
-              <div className="space-y-4 text-xs">
+              <div className="space-y-4 text-xs min-w-0">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Nilai Akhir (0 - 100)</label>
                   <input
@@ -528,8 +530,8 @@ export const RaportSTSView: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <label className="block font-semibold text-slate-700">
                       Narasi Capaian Kompetensi (Kaidah Taksonomi Bloom & KKTP)
                     </label>
@@ -544,7 +546,7 @@ export const RaportSTSView: React.FC = () => {
                         setEditingSub({ ...editingSub, capaianKompetensi: generated });
                         showToast('Format Sesuai KKTP', 'Narasi diperbarui dengan formula awalan resmi KKTP tanpa nama.', 'info');
                       }}
-                      className="inline-flex items-center gap-1 text-[10px] text-indigo-600 font-bold hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] text-indigo-600 font-bold hover:underline cursor-pointer shrink-0"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>Format Otomatis Sesuai KKTP</span>
@@ -553,7 +555,7 @@ export const RaportSTSView: React.FC = () => {
                   {(() => {
                     const kktpData = getKKTPKategori(editingSub.nilaiAkhir);
                     return (
-                      <div className="mb-2 p-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] flex items-center justify-between gap-2">
+                      <div className="mb-2 p-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
                         <span className="text-slate-600">
                           Rentang KKTP: <strong className="text-slate-900">{kktpData.rentang} ({kktpData.kategori})</strong>
                         </span>
@@ -563,8 +565,8 @@ export const RaportSTSView: React.FC = () => {
                       </div>
                     );
                   })()}
-                  <textarea
-                    rows={4}
+                  <AutoResizeTextarea
+                    minRows={4}
                     value={editingSub.capaianKompetensi}
                     onChange={(e) => {
                       const sanitized = sanitizeCapaianKompetensi(
@@ -604,17 +606,9 @@ export const RaportSTSView: React.FC = () => {
       {/* Google Drive Redirect & Guide Modal */}
       <DriveRedirectModal
         isOpen={isDriveModalOpen}
-        url={
-          activeAssessment?.jenis === 'ASAS'
-            ? state.schoolInfo?.driveRaporUrlSAS || ''
-            : state.schoolInfo?.driveRaporUrlSTS || ''
-        }
-        title={
-          activeAssessment?.jenis === 'ASAS'
-            ? 'Folder Raport & Nilai Siswa ASAS (Akhir Semester)'
-            : 'Folder Raport & Nilai Siswa STS (Tengah Semester)'
-        }
-        menuName={activeAssessment?.jenis === 'ASAS' ? 'Rapor SAS' : 'Rapor STS'}
+        url={state.schoolInfo?.driveRaporUrlSTS || ''}
+        title="Folder Raport & Nilai Siswa STS (Tengah Semester)"
+        menuName="Rapor STS"
         onClose={() => setIsDriveModalOpen(false)}
       />
 

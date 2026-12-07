@@ -1407,14 +1407,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
             title="Buka Beranda / Dasbor Utama SiMantri"
           >
-            <div className="flex items-center gap-2.5">
-              <LayoutDashboard className={`w-4 h-4 ${currentView === 'dashboard' ? 'text-white' : 'text-sky-400'}`} />
-              <span>Beranda / Dasbor Utama</span>
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <LayoutDashboard className={`w-4 h-4 shrink-0 ${currentView === 'dashboard' ? 'text-white' : 'text-sky-400'}`} />
+              <span className="truncate">Beranda / Dasbor Utama</span>
             </div>
             {currentView === 'dashboard' ? (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             )}
           </button>
         )}
@@ -1430,9 +1430,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleCategory(cat.key)}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-extrabold text-slate-200 hover:bg-slate-800 transition-all cursor-pointer group"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-extrabold text-slate-200 hover:bg-slate-800 transition-all cursor-pointer group min-w-0"
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <CatIcon className="w-4 h-4 text-sky-400 group-hover:text-sky-300 transition-colors shrink-0" />
                   <span className="truncate">{cat.title}</span>
                 </div>
@@ -1507,14 +1507,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* 5. Footer Navigasi: Ganti Modul & Keluar Akun Nyata */}
       <div className="p-3 bg-slate-950 border-t border-slate-800 space-y-2 shrink-0">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 min-w-0">
           {/* Tombol Ganti Modul Cepat */}
           <button
             onClick={handleGoToPortal}
-            className="flex-1 py-1.5 px-2.5 rounded-xl bg-slate-850 hover:bg-slate-800 text-slate-300 hover:text-white text-[11px] font-bold border border-slate-700/80 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            className="flex-1 min-w-0 py-1.5 px-2.5 rounded-xl bg-slate-850 hover:bg-slate-800 text-slate-300 hover:text-white text-[11px] font-bold border border-slate-700/80 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Portal Modul</span>
+            <ArrowLeft className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="truncate">Portal Modul</span>
           </button>
 
           {/* Tombol Keluar Akun Resmi */}
@@ -1525,11 +1525,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }
               onCloseMobile();
             }}
-            className="flex-1 py-1.5 px-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-200 text-[11px] font-bold border border-rose-800/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            className="flex-1 min-w-0 py-1.5 px-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-200 text-[11px] font-bold border border-rose-800/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             title="Keluar dari Akun SiMantri"
           >
-            <LogOut className="w-3.5 h-3.5 text-rose-400" />
-            <span>Keluar Akun</span>
+            <LogOut className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="truncate">Keluar Akun</span>
           </button>
         </div>
 

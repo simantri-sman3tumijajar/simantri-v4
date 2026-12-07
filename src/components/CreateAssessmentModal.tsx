@@ -42,6 +42,7 @@ import { FormulaArabicHelper } from './FormulaArabicHelper';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { InlineFormattedInput } from './InlineFormattedInput';
 import { DynamicQuestionEditor } from './DynamicQuestionEditor';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { getSubjectKktpForClass, getGradeLevelFromClass } from '../utils/kktpHelper';
 import { optimizeDocumentForAI } from '../utils/imageCompressor';
 import { analyzeEssayFlexibility, generateTeacherNotesAndTolerance } from '../utils/essayTypeDetector';
@@ -1686,8 +1687,8 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6 text-xs overscroll-contain">
+        <form onSubmit={handleSave} className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-6 text-xs overscroll-contain">
             {/* Draft Notification Banner */}
           {hasSavedDraft && (
             <div className="p-4 bg-amber-50 border border-amber-200 text-amber-950 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
@@ -2755,8 +2756,8 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                 <div className="space-y-3">
                   {readingPassages.map((pas, pIdx) => (
                     <div key={pas.id || pIdx} className="p-3.5 bg-white rounded-xl border border-amber-300 space-y-2.5 relative">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex flex-wrap items-center gap-2 flex-1 w-full sm:w-auto sm:min-w-[220px] min-w-0">
+                      <div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 flex-1 w-full sm:w-auto min-w-0">
                           <input
                             type="text"
                             value={pas.judul || ''}
@@ -2766,7 +2767,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                               setReadingPassages(updated);
                             }}
                             placeholder="Judul Wacana Paragraf (Opsional)..."
-                            className="p-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-xs font-bold text-amber-900 flex-1 min-w-[160px] focus:bg-white"
+                            className="p-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-xs font-bold text-amber-900 flex-1 min-w-0 sm:min-w-[160px] focus:bg-white"
                           />
                           <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
                             <span>Untuk Soal No.</span>
@@ -2818,7 +2819,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                           compact
                         />
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
                           <input
                             type="text"
                             value={pas.sumber || ''}
@@ -2828,7 +2829,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                               setReadingPassages(updated);
                             }}
                             placeholder="Sumber bacaan (opsional, mis. Adapted from: ...)"
-                            className="flex-1 min-w-[200px] px-2.5 py-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-[11px] text-slate-700"
+                            className="flex-1 min-w-0 sm:min-w-[200px] px-2.5 py-1.5 bg-amber-50/40 border border-amber-200 rounded-lg text-[11px] text-slate-700"
                           />
                           {pas.gambarUrl ? (
                             <div className="flex items-center gap-2">
@@ -3153,8 +3154,8 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                             </span>
                           </div>
                         </div>
-                        <textarea
-                          rows={2.5}
+                        <AutoResizeTextarea
+                          minRows={3}
                           dir="auto"
                           value={item.catatanKhususGuru || item.catatanJawaban || ''}
                           onChange={(e) => {
@@ -3164,7 +3165,7 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                             setEssayRubrik(updated);
                           }}
                           placeholder="Catatan khusus guru untuk disandingkan dengan kunci jawaban utama (misal: beri toleransi jika siswa menjelaskan dengan kalimat sendiri, sebutkan contoh lain yang relevan, atau toleransi typo ringan)..."
-                          className="w-full p-2.5 bg-amber-50/40 border border-amber-200 rounded-xl font-sans text-xs focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+                          className="w-full min-w-0 p-2.5 bg-amber-50/40 border border-amber-200 rounded-xl font-sans text-xs focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
                         />
                       </div>
 
@@ -3287,12 +3288,12 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
                           </div>
                         </div>
                       </div>
-                      <input
-                        type="text"
+                      <AutoResizeTextarea
+                        minRows={1}
                         value={kunciJawabanMaster}
                         onChange={(e) => syncMasterKeyToMcq(e.target.value)}
                         placeholder="Ketik / tempel deret kunci jawaban, contoh: ABCDEABCDE..."
-                        className="w-full px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl font-mono font-black text-sm tracking-[0.2em] uppercase text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                        className="w-full min-w-0 px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl font-mono font-black text-sm tracking-[0.2em] uppercase text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500 break-all"
                       />
                       <p className="text-[10.5px] text-amber-900">
                         Spasi, tanda baca, dan huruf non A–E dibersihkan otomatis. Jumlah butir soal otomatis menyesuaikan panjang kunci master ini.

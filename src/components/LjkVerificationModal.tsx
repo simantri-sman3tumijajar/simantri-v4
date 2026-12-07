@@ -146,10 +146,10 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               <ScanEye className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-white truncate">
+              <h3 className="text-sm sm:text-base font-bold text-white break-words">
                 Verifikasi Cepat Hasil Scan LJK (OMR Digital)
               </h3>
-              <p className="text-xs text-slate-300 truncate">
+              <p className="text-xs text-slate-300 break-words [overflow-wrap:anywhere]">
                 {scan.catatan_kualitas_gambar || 'Periksa identitas & bulatan kuning sebelum menyimpan nilai'}
                 {scan.usedModel ? ` · Model: ${scan.usedModel}` : ''}
               </p>
@@ -195,11 +195,11 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 bg-slate-50">
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 bg-slate-50">
           {/* 1. Identity Header + Photo Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left: Identity & Student Fuzzy Matching (8 cols) */}
-            <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
+            <div className="lg:col-span-8 min-w-0 bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <span className="text-[11px] font-semibold text-slate-500 block">
@@ -292,13 +292,13 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                           key={cand.student.id}
                           type="button"
                           onClick={() => onChangeStudent(scan.id, cand.student.id)}
-                          className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                          className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer min-w-0 ${
                             active
                               ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                               : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'
                           }`}
                         >
-                          <div className="text-xs font-bold truncate">{cand.student.nama}</div>
+                          <div className="text-xs font-bold break-words [overflow-wrap:anywhere]">{cand.student.nama}</div>
                           <div
                             className={`text-[10px] mt-0.5 tabular-nums ${
                               active ? 'text-indigo-100' : 'text-slate-500'
@@ -315,7 +315,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
             </div>
 
             {/* Right: LJK Photo Thumbnail (4 cols) */}
-            <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 flex flex-col justify-between gap-2">
+            <div className="lg:col-span-4 min-w-0 bg-white rounded-2xl border border-slate-200 p-3 flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700">Pratinjau Foto LJK</span>
                 <button
@@ -573,7 +573,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               type="button"
               disabled={!scan.selectedStudentId || isSaving}
               onClick={() => onSaveAndNext(scan.id, false)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50 flex-1 sm:flex-initial"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50 flex-1 min-w-0 sm:flex-initial"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Save className="w-4 h-4 shrink-0" />}
               <span>Simpan &amp; Tutup</span>
@@ -583,7 +583,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               type="button"
               disabled={!scan.selectedStudentId || isSaving}
               onClick={() => onSaveAndNext(scan.id, true)}
-              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50 flex-1 sm:flex-initial text-center"
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50 flex-1 min-w-0 sm:flex-initial text-center"
             >
               {isSaving ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />

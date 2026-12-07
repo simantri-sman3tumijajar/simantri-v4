@@ -641,10 +641,10 @@ export const ItemAnalysisView: React.FC = () => {
             </label>
 
             {activeAssessment && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-semibold text-slate-800 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-indigo-600" />
-                  <strong>{formatAcademicTitles(activeAssessment.guruPengampu)}</strong>
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                <span className="font-semibold text-slate-800 flex items-center gap-1 min-w-0">
+                  <Users className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <strong className="break-words">{formatAcademicTitles(activeAssessment.guruPengampu)}</strong>
                 </span>
                 <span>•</span>
                 <span>Kelas <strong>{activeAssessment.kelas}</strong></span>
@@ -751,14 +751,14 @@ export const ItemAnalysisView: React.FC = () => {
               </span>
               <Layers className="w-4 h-4 text-slate-600" />
             </div>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="flex-1 text-center py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-xs" title="Soal Ideal / Diterima">
+            <div className="flex flex-wrap items-center gap-2 mt-1 min-w-0">
+              <span className="flex-1 min-w-0 text-center py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-xs" title="Soal Ideal / Diterima">
                 {analysis.countIdeal} Ideal
               </span>
-              <span className="flex-1 text-center py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs" title="Soal Perlu Direvisi">
+              <span className="flex-1 min-w-0 text-center py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs" title="Soal Perlu Direvisi">
                 {analysis.countRevise} Revisi
               </span>
-              <span className="flex-1 text-center py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs" title="Soal Dibuang / Diganti">
+              <span className="flex-1 min-w-0 text-center py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs" title="Soal Dibuang / Diganti">
                 {analysis.countDiscard} Ganti
               </span>
             </div>
@@ -916,7 +916,7 @@ export const ItemAnalysisView: React.FC = () => {
                               {item.questionType}
                             </span>
                           </td>
-                          <td className="py-3 px-3 font-mono font-bold text-indigo-600 truncate max-w-[80px]">
+                          <td className="py-3 px-3 font-mono font-bold text-indigo-600 max-w-[140px] break-words [overflow-wrap:anywhere]">
                             {item.answerKey}
                           </td>
                           <td className="py-3 px-3 text-center">
@@ -1352,7 +1352,7 @@ export const ItemAnalysisView: React.FC = () => {
                   return (
                     <tr key={sub.id || idx} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 text-center font-bold text-slate-600">{idx + 1}</td>
-                      <td className="py-2.5 px-4 font-semibold text-slate-900 truncate max-w-[180px]">
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 min-w-[140px] max-w-[220px] break-words [overflow-wrap:anywhere]">
                         {sub.studentName}
                       </td>
                       <td className="py-2.5 px-3 text-center font-extrabold text-indigo-700">

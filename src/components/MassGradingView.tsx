@@ -54,6 +54,7 @@ import { TeacherPenaltyModal } from './TeacherPenaltyModal';
 import { PaperMcqDualModePanel } from './PaperMcqDualModePanel';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { FormattedQuestionText } from './FormattedQuestionText';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { ensureAuthenticProofSubmission } from '../utils/authenticProofHelper';
 import { webrtcSession, WebRtcStatus, ScannerChannelStates } from '../utils/webrtcManager';
 import {
@@ -145,7 +146,7 @@ const StudentListItem = memo<StudentListItemProps>(({
             <span className="text-[10px] font-bold text-slate-400 w-4">
               {student.noUrut || index + 1}.
             </span>
-            <h4 className="text-xs font-bold text-slate-900 truncate">
+            <h4 className="text-xs font-bold text-slate-900 min-w-0 break-words [overflow-wrap:anywhere]">
               {student.nama}
             </h4>
           </div>
@@ -1909,9 +1910,13 @@ export const MassGradingView: React.FC = () => {
 
     if (successCount > 0) {
       confetti({ particleCount: 70, spread: 70, origin: { y: 0.6 } });
+      const targetDesc =
+        activeAssessment.jenis === 'ASTS'
+          ? 'Rapor Bayangan STS dan Daftar Nilai'
+          : `Daftar Nilai & Rekap ${activeAssessment.jenis}`;
       showToast(
-        'Koreksi Massal Selesai & Rapor Terkirim!',
-        `${successCount} siswa berhasil dinilai secara massal. Nilai akhir beserta Capaian Kompetensi otomatis terkirim dan disimpan langsung ke Nilai Raport STS/SAS.`,
+        activeAssessment.jenis === 'ASTS' ? 'Koreksi Massal Selesai & Rapor Terkirim!' : 'Koreksi Massal Selesai & Nilai Tersimpan!',
+        `${successCount} siswa berhasil dinilai secara massal. Nilai akhir beserta Capaian Kompetensi otomatis terkirim dan disimpan langsung ke ${targetDesc}.`,
         'success'
       );
     } else if (!batchCancelRef.current) {
@@ -2818,13 +2823,15 @@ export const MassGradingView: React.FC = () => {
             ))}
           </select>
 
-          <button
-            onClick={() => setCurrentView('raport-sts')}
-            className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200 transition-colors cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            <span className="hidden sm:inline">Rapor Bayangan STS</span>
-          </button>
+          {activeAssessment.jenis === 'ASTS' && (
+            <button
+              onClick={() => setCurrentView('raport-sts')}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200 transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+              <span className="hidden sm:inline">Rapor Bayangan STS</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -3134,14 +3141,14 @@ export const MassGradingView: React.FC = () => {
 
           {/* Search Box & Quick Checklist Controls */}
           <div className="p-3 border-b border-slate-100 space-y-2">
-            <div className="relative">
+            <div className="relative min-w-0">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchStudent}
                 onChange={(e) => setSearchStudent(e.target.value)}
                 placeholder="Cari nama atau NISN siswa..."
-                className="w-full pl-8 pr-3 py-1.5 bg-slate-100 border-none rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                className="w-full min-w-0 pl-8 pr-3 py-1.5 bg-slate-100 border-none rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
               />
             </div>
 
@@ -3336,15 +3343,16 @@ export const MassGradingView: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-indigo-900 font-bold">Kunci Master:</span>
-                        <input
-                          type="text"
+                    <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+                      <div className="flex items-start gap-1.5 min-w-0 w-full sm:w-auto">
+                        <span className="text-[11px] text-indigo-900 font-bold shrink-0 pt-1.5">Kunci Master:</span>
+                        <AutoResizeTextarea
+                          minRows={1}
                           value={tempAsasKeyInput || activeMasterKeyString}
                           onChange={(e) => setTempAsasKeyInput(sanitizeMasterKeySequence(e.target.value))}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
                           placeholder="Ketik urutan A-E (Contoh: ABCDEABCDE...)"
-                          className="w-48 sm:w-64 p-1.5 bg-white border border-indigo-300 rounded-xl font-mono font-extrabold text-xs uppercase tracking-widest text-indigo-950 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                          className="w-full sm:w-64 min-w-0 p-1.5 bg-white border border-indigo-300 rounded-xl font-mono font-extrabold text-xs uppercase tracking-widest text-indigo-950 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden break-all"
                         />
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -3632,16 +3640,16 @@ export const MassGradingView: React.FC = () => {
                       type="button"
                       onClick={() => handleRunASASCorrection('single')}
                       disabled={isGrading || !selectedStudent}
-                      className="flex-1 min-w-[200px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs shadow-md shadow-emerald-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
+                      className="flex-1 min-w-0 sm:min-w-[200px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs shadow-md shadow-emerald-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
                     >
                       {isGrading ? (
                         <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                           <span>Mengevaluasi Jawaban Siswa...</span>
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-200 shrink-0" />
                           <span>Koreksi Siswa Ini ({selectedStudent?.nama || 'Siswa'})</span>
                         </>
                       )}
@@ -3653,9 +3661,9 @@ export const MassGradingView: React.FC = () => {
                         type="button"
                         onClick={() => handleRunASASCorrection('selected')}
                         disabled={isGrading}
-                        className="flex-1 min-w-[200px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 text-white font-extrabold text-xs shadow-md shadow-sky-600/30 transition-all cursor-pointer hover:scale-102 animate-pulse disabled:opacity-50"
+                        className="flex-1 min-w-0 sm:min-w-[200px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 text-white font-extrabold text-xs shadow-md shadow-sky-600/30 transition-all cursor-pointer hover:scale-102 animate-pulse disabled:opacity-50"
                       >
-                        <CheckSquare className="w-4 h-4 text-sky-200" />
+                        <CheckSquare className="w-4 h-4 text-sky-200 shrink-0" />
                         <span>Koreksi {selectedStudentIdsForBatch.size} Siswa Terpilih</span>
                       </button>
                     )}
@@ -3665,9 +3673,9 @@ export const MassGradingView: React.FC = () => {
                       type="button"
                       onClick={() => handleRunASASCorrection('class')}
                       disabled={isGrading}
-                      className="flex-1 min-w-[220px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-extrabold text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
+                      className="flex-1 min-w-0 sm:min-w-[220px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-extrabold text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
                     >
-                      <Users className="w-4 h-4 text-indigo-200" />
+                      <Users className="w-4 h-4 text-indigo-200 shrink-0" />
                       <span>Koreksi 1 Kelas Sekaligus ({classStudents.length} Siswa)</span>
                     </button>
 
@@ -3677,10 +3685,10 @@ export const MassGradingView: React.FC = () => {
                         type="button"
                         onClick={() => handleRunASASCorrection('all-classes')}
                         disabled={isGrading}
-                        className="flex-1 min-w-[220px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white font-extrabold text-xs shadow-md shadow-purple-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
+                        className="flex-1 min-w-0 sm:min-w-[220px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white font-extrabold text-xs shadow-md shadow-purple-600/30 transition-all cursor-pointer hover:scale-102 disabled:opacity-50"
                         title={`Koreksi seluruh siswa pada rombel: ${activeAssessmentClasses.join(', ')}`}
                       >
-                        <Layers className="w-4 h-4 text-purple-200" />
+                        <Layers className="w-4 h-4 text-purple-200 shrink-0" />
                         <span>Koreksi Semua Kelas yang Diajar ({allStudentsInAllClasses.length} Siswa)</span>
                       </button>
                     )}
@@ -3792,12 +3800,13 @@ export const MassGradingView: React.FC = () => {
                                 <div className="text-[10px] text-slate-400">NISN: {std.nisn || '-'}</div>
                               </td>
                               <td className="p-3">
-                                <input
-                                  type="text"
+                                <AutoResizeTextarea
+                                  minRows={1}
                                   value={rawSeq}
                                   onChange={(e) => handleSetStudentAnswerString(std.id, e.target.value)}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
                                   placeholder={`Ketik ${totalKeyLen} huruf (ABDCE..., - atau X)`}
-                                  className={`w-full px-2.5 py-1.5 rounded-lg border font-mono text-xs font-extrabold uppercase tracking-wider text-slate-900 bg-white focus:outline-hidden focus:ring-2 ${
+                                  className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg border font-mono text-xs font-extrabold uppercase tracking-wider text-slate-900 bg-white focus:outline-hidden focus:ring-2 break-all ${
                                     isMismatch
                                       ? 'border-amber-400 focus:ring-amber-400/40 bg-amber-50/40'
                                       : isExactMatch
@@ -4048,11 +4057,11 @@ export const MassGradingView: React.FC = () => {
                               Nilai: {existingSubmission.nilaiAkhir}
                             </span>
                           </div>
-                          <p className="text-xs text-emerald-800 font-medium mt-0.5 flex items-center gap-1.5">
-                            <span className={`inline-block w-2 h-2 rounded-full ${existingSubmission.tuntas ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                          <p className="text-xs text-emerald-800 font-medium mt-0.5 flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className={`inline-block w-2 h-2 rounded-full shrink-0 ${existingSubmission.tuntas ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             <span>{existingSubmission.tuntas ? 'Tuntas Standar KKTP' : 'Perlu Bimbingan / Remidi'}</span>
                             <span className="text-emerald-400">•</span>
-                            <span className="text-slate-600 truncate">{existingSubmission.statusKoreksi}</span>
+                            <span className="text-slate-600 break-words [overflow-wrap:anywhere]">{existingSubmission.statusKoreksi}</span>
                           </p>
                         </div>
                       </div>
@@ -4061,7 +4070,16 @@ export const MassGradingView: React.FC = () => {
                         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         <div>
                           <span className="font-bold text-emerald-900 block mb-0.5">Optimalisasi Kapasitas Penyimpanan:</span>
-                          Berkas foto lembar jawaban dari kamera HP telah dibersihkan secara otomatis setelah proses penilaian selesai, untuk mencegah memori penuh dan memastikan sistem tetap berjalan cepat tanpa error. Seluruh rincian jawaban, skor butir, dan capaian kompetensi siswa telah tersimpan permanen di <strong>Rapor Bayangan</strong> dan <strong>Daftar Nilai</strong>.
+                          Berkas foto lembar jawaban dari kamera HP telah dibersihkan secara otomatis setelah proses penilaian selesai, untuk mencegah memori penuh dan memastikan sistem tetap berjalan cepat tanpa error. Seluruh rincian jawaban, skor butir, dan capaian kompetensi siswa telah tersimpan permanen di{' '}
+                          {activeAssessment.jenis === 'ASTS' ? (
+                            <>
+                              <strong>Rapor Bayangan STS</strong> dan <strong>Daftar Nilai</strong>.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Daftar Nilai</strong> dan <strong>Rekap {activeAssessment.jenis}</strong>.
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -4468,8 +4486,8 @@ export const MassGradingView: React.FC = () => {
                     <span>Format Ulang Sesuai KKTP</span>
                   </button>
                 </div>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   value={gradingResult.capaianKompetensi || ''}
                   onChange={(e) => {
                     const sanitizedInput = sanitizeCapaianKompetensi(
@@ -4686,16 +4704,16 @@ export const MassGradingView: React.FC = () => {
                           )}
 
                           {/* Transkripsi Tulisan Tangan Siswa Hasil AI Vision */}
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
-                                <ScanEye className="w-3.5 h-3.5 text-indigo-600" />
-                                <span>{t('grading.transcription_title', 'Jawaban Siswa (Transkripsi Gemini AI Vision Ultra-Tinggi)')}:</span>
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
+                                <ScanEye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span className="break-words">{t('grading.transcription_title', 'Jawaban Siswa (Transkripsi Gemini AI Vision Ultra-Tinggi)')}:</span>
                               </span>
-                              <span className="text-[10px] text-slate-400 italic">{t('grading.transcription_editable', 'Dapat dicek dan diedit manual')}</span>
+                              <span className="text-[10px] text-slate-400 italic shrink-0">{t('grading.transcription_editable', 'Dapat dicek dan diedit manual')}</span>
                             </div>
-                            <textarea
-                              rows={2}
+                            <AutoResizeTextarea
+                              minRows={2}
                               value={itm.jawabanSiswa || ''}
                               onChange={(e) => handleItemAnswerTextChange(itm.nomor, e.target.value)}
                               placeholder="Transkripsi tulisan tangan siswa dari foto scan..."
@@ -4704,11 +4722,11 @@ export const MassGradingView: React.FC = () => {
                           </div>
 
                           {/* Alasan / Justifikasi Pemberian Skor */}
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
-                                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                                <span>{t('grading.reason_title', 'Alasan Pemberian Skor (Justifikasi & Umpan Balik Akademis)')}:</span>
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
+                                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                <span className="break-words">{t('grading.reason_title', 'Alasan Pemberian Skor (Justifikasi & Umpan Balik Akademis)')}:</span>
                               </span>
                               <button
                                 type="button"
@@ -4723,13 +4741,13 @@ export const MassGradingView: React.FC = () => {
                                   );
                                   handleItemFeedbackChange(itm.nomor, autoReason);
                                 }}
-                                className="text-[10px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 transition-colors cursor-pointer"
+                                className="text-[10px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 transition-colors cursor-pointer shrink-0"
                               >
                                 {t('grading.regenerate_reason', 'Regenerate Alasan Otomatis')}
                               </button>
                             </div>
-                            <textarea
-                              rows={2}
+                            <AutoResizeTextarea
+                              minRows={2}
                               value={itm.feedback || ''}
                               onChange={(e) => handleItemFeedbackChange(itm.nomor, e.target.value)}
                               placeholder="Alasan justifikasi skor guru..."
@@ -4862,7 +4880,7 @@ export const MassGradingView: React.FC = () => {
                             <span className="text-slate-400 font-mono text-[10px] w-5">
                               {std.noUrut || idx + 1}.
                             </span>
-                            <span className="truncate text-slate-900 font-medium">
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-900 font-medium">
                               {std.nama}
                             </span>
                           </div>
@@ -5173,12 +5191,12 @@ export const MassGradingView: React.FC = () => {
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5 pt-1">
                         {['A', 'B', 'C', 'D', 'E'].map((optKey) => (
-                          <div key={optKey} className="flex items-center gap-1 bg-white p-1.5 rounded-xl border border-slate-200">
-                            <span className="font-black text-indigo-700 text-[10px] w-3 text-center">{optKey}</span>
-                            <input
-                              type="text"
+                          <div key={optKey} className="flex items-start gap-1 bg-white p-1.5 rounded-xl border border-slate-200 min-w-0">
+                            <span className="font-black text-indigo-700 text-[10px] w-4 text-center shrink-0 pt-1">{optKey}</span>
+                            <AutoResizeTextarea
+                              minRows={1}
                               value={(q.pilihan as any)?.[optKey] || ''}
                               onChange={(e) => {
                                 const newOptionVal = e.target.value;
@@ -5196,7 +5214,7 @@ export const MassGradingView: React.FC = () => {
                                 }
                               }}
                               placeholder={`Opsi ${optKey}`}
-                              className="w-full p-1 text-[11px] font-semibold text-slate-800 bg-transparent focus:outline-hidden"
+                              className="flex-1 min-w-0 w-full p-1 text-[11px] font-semibold text-slate-800 bg-transparent focus:outline-hidden"
                             />
                           </div>
                         ))}

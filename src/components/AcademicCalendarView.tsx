@@ -10,6 +10,7 @@ import {
   isDateInRange,
 } from '../data/defaultCalendarEvents';
 import { exportAcademicCalendarPDF } from '../utils/pdfExport';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import {
   CalendarDays,
   FileDown,
@@ -712,7 +713,7 @@ export const AcademicCalendarView: React.FC = () => {
                 </div>
 
                 {/* Date Grid Cells */}
-                <div className="p-2 space-y-1 flex-1">
+                <div className="p-2 space-y-1 flex-1 min-w-0">
                   {month.weeks.map((week, wIdx) => (
                     <div key={wIdx} className="grid grid-cols-7 gap-1">
                       {week.map((dayCell, dIdx) => {
@@ -1336,7 +1337,7 @@ export const AcademicCalendarView: React.FC = () => {
                       className="w-14 h-14 object-contain"
                     />
                   )}
-                  <div className="flex-1 px-4">
+                  <div className="flex-1 min-w-0 px-4">
                     <h2 className="text-xs sm:text-sm font-bold tracking-wide uppercase">
                       {school.provinsiText || 'PEMERINTAH PROVINSI LAMPUNG'}
                     </h2>
@@ -1521,9 +1522,9 @@ export const AcademicCalendarView: React.FC = () => {
             >
               {/* Modal Header */}
               <div className="px-5 sm:px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <CalendarDays className="w-5 h-5 text-indigo-400 shrink-0" />
-                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight truncate">
+                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight break-words">
                     {editingEvent
                       ? `Edit Agenda: ${editingEvent.title}`
                       : isAdminOrOperator
@@ -1540,7 +1541,7 @@ export const AcademicCalendarView: React.FC = () => {
               </div>
 
               {/* Modal Form */}
-              <form onSubmit={handleSaveForm} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <form onSubmit={handleSaveForm} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
                 {/* Tingkat Agenda (Only for Admin/Operator) */}
                 {isAdminOrOperator && (
                   <div>
@@ -1680,8 +1681,8 @@ export const AcademicCalendarView: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Deskripsi / Petunjuk Pelaksanaan</label>
-                  <textarea
-                    rows={2}
+                  <AutoResizeTextarea
+                    minRows={2}
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
                     placeholder="Tuliskan keterangan detail persiapan atau instruksi..."
@@ -1740,11 +1741,11 @@ export const AcademicCalendarView: React.FC = () => {
                   <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-bold shrink-0">
                     <Settings className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-extrabold text-sm sm:text-base tracking-tight truncate">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-extrabold text-sm sm:text-base tracking-tight break-words">
                       Kelola &amp; Edit Kalender Pendidikan SMAN 3 Tumijajar
                     </h3>
-                    <p className="text-xs text-slate-400 truncate">
+                    <p className="text-xs text-slate-400 break-words">
                       Pengaturan Tahun Pelajaran, Semester, dan Pembaruan Jadwal Resmi Sekolah
                     </p>
                   </div>
@@ -1790,7 +1791,7 @@ export const AcademicCalendarView: React.FC = () => {
               </div>
 
               {/* Modal Body */}
-              <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 min-h-0">
+              <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 min-h-0 min-w-0">
                 {manageTab === 'settings' && (
                   <div className="space-y-6">
                     {/* Panel 1: Konfigurasi Tahun Pelajaran Aktif */}
@@ -1910,9 +1911,9 @@ export const AcademicCalendarView: React.FC = () => {
                         .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
                         .map((ev, idx) => (
                           <div key={ev.id} className="p-3 bg-white hover:bg-slate-50 flex items-center justify-between gap-3 text-xs">
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-slate-900 truncate">{ev.title}</span>
+                            <div className="space-y-0.5 min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{ev.title}</span>
                                 <span className="text-[10px] text-slate-500 shrink-0 font-medium">
                                   ({ev.semester})
                                 </span>

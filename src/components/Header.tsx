@@ -121,7 +121,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="px-2 py-0.5 rounded-md bg-white text-rose-950 font-black text-[10px] uppercase tracking-wider shrink-0 shadow-2xs">
               PENGUMUMAN MENDESAK
             </span>
-            <span className="truncate text-white font-bold">
+            <span className="text-white font-bold break-words [overflow-wrap:anywhere] line-clamp-2">
               {flashBroadcasts[0].judul} &mdash; {flashBroadcasts[0].isi}
             </span>
           </div>
@@ -393,10 +393,10 @@ export const Header: React.FC<HeaderProps> = ({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <h4 className="text-xs font-bold text-slate-900 truncate">
+                            <h4 className="text-xs font-bold text-slate-900 break-words [overflow-wrap:anywhere]">
                               {currentUser.nama}
                             </h4>
-                            <p className="text-[11px] text-slate-500 truncate">
+                            <p className="text-[11px] text-slate-500 break-words [overflow-wrap:anywhere]">
                               @{currentUser.username} {currentUser.nip ? `• NIP: ${currentUser.nip}` : ''}
                             </p>
                             <span

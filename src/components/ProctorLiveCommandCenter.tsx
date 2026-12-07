@@ -37,6 +37,7 @@ import {
 } from '../types/cbtCommandCenter';
 import { CbtViolationLog } from '../types/cbtSecurity';
 import { upsertStoreRecord, subscribeStoreRecord } from '../utils/localRealtimeStore';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 export const ProctorLiveCommandCenter: React.FC = () => {
   const { state, currentUser, showToast } = useApp();
@@ -644,9 +645,9 @@ export const ProctorLiveCommandCenter: React.FC = () => {
 
                     {/* Incident Notice if any */}
                     {student.latestViolationReason && (
-                      <div className="p-2 rounded-lg bg-red-100/70 border border-red-200 text-red-900 text-[11px] leading-tight flex items-start gap-1.5">
+                      <div className="p-2 rounded-lg bg-red-100/70 border border-red-200 text-red-900 text-[11px] leading-tight flex items-start gap-1.5 min-w-0">
                         <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
-                        <div>
+                        <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                           <strong>{student.latestViolationTime}:</strong> {student.latestViolationReason}
                         </div>
                       </div>
@@ -724,13 +725,13 @@ export const ProctorLiveCommandCenter: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto space-y-3 pt-3 pr-1">
+          <div className="flex-1 min-h-0 min-w-0 overscroll-contain overflow-y-auto space-y-3 pt-3 pr-1">
             {alertFeed.map((alert) => (
               <div
                 key={alert.id}
-                className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2 hover:bg-slate-100/80 transition-colors"
+                className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2 hover:bg-slate-100/80 transition-colors min-w-0"
               >
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span
                     className={`font-mono font-bold px-2 py-0.5 rounded text-[10px] ${
                       alert.severity === 'critical'
@@ -742,12 +743,12 @@ export const ProctorLiveCommandCenter: React.FC = () => {
                   >
                     [{alert.type}]
                   </span>
-                  <span className="text-slate-400 font-mono text-[11px]">
+                  <span className="text-slate-400 font-mono text-[11px] shrink-0">
                     {new Date(alert.timestamp).toLocaleTimeString('id-ID')}
                   </span>
                 </div>
 
-                <p className="text-xs text-slate-700 font-medium leading-relaxed">
+                <p className="text-xs text-slate-700 font-medium leading-relaxed break-words [overflow-wrap:anywhere]">
                   {alert.description}
                 </p>
 
@@ -798,11 +799,11 @@ export const ProctorLiveCommandCenter: React.FC = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">
                 Teks Pesan Layar:
               </label>
-              <textarea
-                rows={3}
+              <AutoResizeTextarea
+                minRows={3}
                 value={warningMessageText}
                 onChange={(e) => setWarningMessageText(e.target.value)}
-                className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                className="w-full max-w-full min-w-0 p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
               />
             </div>
 
@@ -830,14 +831,14 @@ export const ProctorLiveCommandCenter: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="max-w-md w-full bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-in my-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain">
             <div className="flex items-center gap-3 text-red-600 pb-2 border-b border-slate-100">
-              <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center font-bold shrink-0">
                 <FileX className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-bold text-slate-900 text-base">
                   Diskualifikasi & Hentikan Ujian
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 break-words">
                   Peserta: {disqualifyTarget.studentName} (Kursi {disqualifyTarget.seatNumber})
                 </p>
               </div>
@@ -851,11 +852,11 @@ export const ProctorLiveCommandCenter: React.FC = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">
                 Alasan Diskualifikasi:
               </label>
-              <textarea
-                rows={2}
+              <AutoResizeTextarea
+                minRows={2}
                 value={disqualifyReason}
                 onChange={(e) => setDisqualifyReason(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
+                className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
               />
             </div>
 

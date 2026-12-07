@@ -356,7 +356,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
         />
       </div>
 
-      <div className="w-full max-w-7xl mx-auto flex-1 flex flex-col items-center justify-center my-auto py-3">
+      <div className="w-full max-w-7xl mx-auto flex-1 min-w-0 flex flex-col items-center justify-center my-auto py-3">
         <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
         {/* Logos & School Title */}
         <div className="flex items-center justify-center gap-4 mb-4">
@@ -762,7 +762,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2.5 mt-2.5 border-t border-amber-200/80 flex items-center justify-between text-xs font-bold text-amber-900 group-hover:text-amber-950 gap-2">
-                  <span className="break-words leading-tight flex-1">Buka Portal Supervisi</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Portal Supervisi</span>
                   <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -805,7 +805,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                   </div>
                 </div>
                 <div className="pt-2.5 mt-2.5 border-t border-cyan-200/80 flex items-center justify-between text-xs font-bold text-cyan-900 group-hover:text-cyan-950 gap-2">
-                  <span className="break-words leading-tight flex-1">Buka Portal Masukan &amp; Saran</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Portal Masukan &amp; Saran</span>
                   <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-cyan-500 text-white flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -855,16 +855,16 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
 
                     {/* Active duty summary banner */}
                     {activeDutySlot ? (
-                      <div className="mt-2.5 p-2 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-bold flex items-center gap-1.5 shadow-2xs">
+                      <div className="mt-2.5 p-2 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-bold flex items-center gap-1.5 shadow-2xs min-w-0">
                         <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                        <span className="truncate">
+                        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                           Tugas Aktif: <strong>{activeDutySlot.roomName}</strong> ({activeDutySlot.sessionName || "Sesi Ujian"})
                         </span>
                       </div>
                     ) : (
-                      <div className="mt-2.5 p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10.5px] font-semibold flex items-center gap-1.5">
+                      <div className="mt-2.5 p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10.5px] font-semibold flex items-center gap-1.5 min-w-0">
                         <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="truncate">
+                        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                           ID Pengawas: <strong>{liveCurrentUser?.proctorId || 'PGW-Terdaftar'}</strong> (Siap Bertugas)
                         </span>
                       </div>
@@ -873,7 +873,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-amber-200/80 flex items-center justify-between text-[11px] sm:text-xs font-black text-amber-900 group-hover:text-amber-950 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Masuk Portal Pengawas Mandiri</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Masuk Portal Pengawas Mandiri</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -940,7 +940,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-indigo-200/80 flex items-center justify-between text-[11px] sm:text-xs font-black text-indigo-700 group-hover:text-indigo-900 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Buka Portal Pengawas Mandiri</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Portal Pengawas Mandiri</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center group-hover:scale-110 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -980,7 +980,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-indigo-600 group-hover:text-indigo-700 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Buka Asesmen</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Asesmen</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all shrink-0">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -1070,7 +1070,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                   </div>
 
                   <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-amber-700 group-hover:text-amber-800 gap-1.5">
-                    <span className="break-words leading-tight flex-1">Buka Rekap Nilai</span>
+                    <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Rekap Nilai</span>
                     <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-slate-950 transition-all shrink-0 shadow-2xs">
                       <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                     </div>
@@ -1180,7 +1180,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                       ? 'border-slate-800 text-amber-400 group-hover:text-amber-300'
                       : 'border-slate-100 text-amber-700 group-hover:text-amber-800'
                   }`}>
-                    <span className="break-words leading-tight flex-1">{isAdmin ? 'Uji Modul' : 'Akses Modul'}</span>
+                    <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">{isAdmin ? 'Uji Modul' : 'Akses Modul'}</span>
                     <div className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all shrink-0 ${
                       isAdmin
                         ? 'bg-amber-400/20 text-amber-300 group-hover:bg-amber-400 group-hover:text-slate-950'
@@ -1224,7 +1224,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-emerald-700 group-hover:text-emerald-800 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Manajemen Data</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Manajemen Data</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all shrink-0">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -1263,7 +1263,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-purple-700 group-hover:text-purple-800 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Akses Modul BK</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Akses Modul BK</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-purple-50 text-purple-700 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition-all shrink-0">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -1307,7 +1307,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-cyan-700 group-hover:text-cyan-800 gap-1.5">
-                  <span className="break-words leading-tight flex-1">
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">
                     {isProctorRole && !isAdminOrOperator ? 'Buka Kendali Proktor' : 'Kelola Ujian'}
                   </span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-50 text-cyan-700 flex items-center justify-center group-hover:bg-cyan-600 group-hover:text-white transition-all shrink-0">
@@ -1352,7 +1352,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-amber-700 group-hover:text-amber-800 gap-1.5">
-                  <span className="break-words leading-tight flex-1">Manajemen LitNum</span>
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Manajemen LitNum</span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-slate-950 transition-all shrink-0 shadow-2xs">
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
@@ -1427,7 +1427,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                   </div>
 
                   <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-rose-700 group-hover:text-rose-800 gap-1.5">
-                    <span className="break-words leading-tight flex-1">
+                    <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">
                       {hasKesiswaanAccess
                         ? 'Buka Absensi Terpadu'
                         : attendanceCapabilities.canAccessDailyAttendance
@@ -1484,7 +1484,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-cyan-700 group-hover:text-cyan-800 gap-1.5">
-                  <span className="break-words leading-tight flex-1">
+                  <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">
                     {isStrictAdmin ? 'Kelola & Kirim Masukan' : 'Kirim Masukan'}
                   </span>
                   <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-50 text-cyan-700 flex items-center justify-center group-hover:bg-cyan-600 group-hover:text-white transition-all shrink-0 shadow-2xs">
@@ -1688,7 +1688,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-indigo-700 group-hover:text-indigo-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Buka Bank Soal</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Bank Soal</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>
@@ -1730,7 +1730,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-violet-700 group-hover:text-violet-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Atur Jadwal</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Atur Jadwal</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>
@@ -1772,7 +1772,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-teal-700 group-hover:text-teal-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Ekstraksi Dokumen</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Ekstraksi Dokumen</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>
@@ -1814,7 +1814,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-sky-700 group-hover:text-sky-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Impor Multi-File</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Impor Multi-File</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>
@@ -1856,7 +1856,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-emerald-700 group-hover:text-emerald-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Lihat Analitik</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Lihat Analitik</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>
@@ -1898,7 +1898,7 @@ export const PortalSelectionView: React.FC<PortalSelectionViewProps> = ({
                               </div>
                             </div>
                             <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs font-bold text-amber-700 group-hover:text-amber-800 gap-1.5">
-                              <span className="break-words leading-tight flex-1">Buka Rekap</span>
+                              <span className="break-words [overflow-wrap:anywhere] leading-tight flex-1 min-w-0">Buka Rekap</span>
                               <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
                             </div>
                           </div>

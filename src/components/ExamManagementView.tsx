@@ -42,6 +42,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ExamSchedule, TeacherExamAssignment, Student, isUserAdminOrOperator, isUserProctor, isExamSupervisorModeActive } from '../types';
 import { ProctorMonitorDashboard } from './ProctorMonitorDashboard';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import { LiveDeviceWorkstationMonitor } from './LiveDeviceWorkstationMonitor';
 import { CbtTwoStageReviewPanel } from './CbtTwoStageReviewPanel';
 import { ExamTokenView } from './ExamTokenView';
@@ -574,20 +575,20 @@ export const ExamManagementView: React.FC = () => {
       })()}
 
       {/* Tabs Navigation Bar */}
-      <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-sm flex flex-wrap items-center gap-1 text-xs font-bold">
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-sm flex flex-wrap items-center gap-1 text-xs font-bold min-w-0">
         <button
           onClick={() => {
             setLocalExamTab('token');
             setActiveExamTab('token');
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'token'
               ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-md shadow-amber-500/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Key className="w-4 h-4" />
-          <span>Token Ujian Harian</span>
+          <Key className="w-4 h-4 shrink-0" />
+          <span className="break-words">Token Ujian Harian</span>
         </button>
 
         <button
@@ -595,14 +596,14 @@ export const ExamManagementView: React.FC = () => {
             setLocalExamTab('credentials');
             setActiveExamTab('credentials');
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'credentials'
               ? 'bg-gradient-to-r from-indigo-600 to-sky-600 text-white shadow-md shadow-indigo-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <UserCheck className="w-4 h-4" />
-          <span>Kredensial Siswa (8 Digit)</span>
+          <UserCheck className="w-4 h-4 shrink-0" />
+          <span className="break-words">Kredensial Siswa (8 Digit)</span>
         </button>
 
         <button
@@ -610,14 +611,14 @@ export const ExamManagementView: React.FC = () => {
             setLocalExamTab('assignments');
             setActiveExamTab('assignments');
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'assignments'
               ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white shadow-md shadow-cyan-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <GraduationCap className="w-4 h-4" />
-          <span>Penugasan Guru Mapel</span>
+          <GraduationCap className="w-4 h-4 shrink-0" />
+          <span className="break-words">Penugasan Guru Mapel</span>
         </button>
 
         <button
@@ -625,14 +626,14 @@ export const ExamManagementView: React.FC = () => {
             setLocalExamTab('schedules');
             setActiveExamTab('schedules');
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'schedules'
               ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Calendar className="w-4 h-4" />
-          <span>Jadwal Pelaksanaan Ujian</span>
+          <Calendar className="w-4 h-4 shrink-0" />
+          <span className="break-words">Jadwal Pelaksanaan Ujian</span>
         </button>
 
         {isPrivilegedProctorOrAdmin && (
@@ -641,15 +642,15 @@ export const ExamManagementView: React.FC = () => {
               onClick={() => {
                 setLocalExamTab('rooms');
               }}
-              className={`flex-1 min-w-[170px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[170px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 activeTab === 'rooms'
                   ? 'bg-gradient-to-r from-teal-600 via-emerald-600 to-indigo-600 text-white shadow-md shadow-teal-600/20'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              <DoorOpen className="w-4 h-4 text-emerald-300" />
-              <span>Ruang Campuran &amp; No Peserta</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-950">
+              <DoorOpen className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span className="break-words">Ruang Campuran &amp; No Peserta</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-950 shrink-0">
                 Smart No
               </span>
             </button>
@@ -658,15 +659,15 @@ export const ExamManagementView: React.FC = () => {
               onClick={() => {
                 setLocalExamTab('proctors');
               }}
-              className={`flex-1 min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 activeTab === 'proctors'
                   ? 'bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-700 text-white shadow-md shadow-violet-600/20'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              <CalendarDays className="w-4 h-4 text-violet-300" />
-              <span>Jadwal Pengawas (Multi-Hari)</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-purple-100 text-purple-950">
+              <CalendarDays className="w-4 h-4 text-violet-300 shrink-0" />
+              <span className="break-words">Jadwal Pengawas (Multi-Hari)</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-purple-100 text-purple-950 shrink-0">
                 Anti-Bentrok
               </span>
             </button>
@@ -676,15 +677,15 @@ export const ExamManagementView: React.FC = () => {
                 onClick={() => {
                   setLocalExamTab('proctor-mobile');
                 }}
-                className={`flex-1 min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                className={`flex-1 min-w-0 sm:min-w-[160px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
                   activeTab === 'proctor-mobile'
                     ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-md shadow-emerald-600/20'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <Smartphone className="w-4 h-4 text-teal-300" />
-                <span>Monitoring Pengawas (Mobile/PC)</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-teal-100 text-teal-950">
+                <Smartphone className="w-4 h-4 text-teal-300 shrink-0" />
+                <span className="break-words">Monitoring Pengawas (Mobile/PC)</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-teal-100 text-teal-950 shrink-0">
                   PIN 482910
                 </span>
               </button>
@@ -696,15 +697,15 @@ export const ExamManagementView: React.FC = () => {
           onClick={() => {
             setLocalExamTab('workstation');
           }}
-          className={`flex-1 min-w-[150px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[150px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'workstation'
               ? 'bg-gradient-to-r from-sky-600 via-indigo-600 to-indigo-700 text-white shadow-md shadow-sky-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Laptop className="w-4 h-4 text-sky-400" />
-          <span>Kapasitas &amp; Unit Lab</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-sky-100 text-sky-950 font-mono">
+          <Laptop className="w-4 h-4 text-sky-400 shrink-0" />
+          <span className="break-words">Kapasitas &amp; Unit Lab</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-sky-100 text-sky-950 font-mono shrink-0">
             {state.examManagement?.labCapacity?.totalQuota || 30} Unit
           </span>
         </button>
@@ -716,15 +717,15 @@ export const ExamManagementView: React.FC = () => {
                 onClick={() => {
                   setLocalExamTab('proctor');
                 }}
-                className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
                   activeTab === 'proctor'
                     ? 'bg-gradient-to-r from-emerald-600 to-indigo-600 text-white shadow-md shadow-emerald-600/20'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <Activity className="w-4 h-4 text-emerald-400 animate-pulse" />
-                <span>Live Monitor Pengawas</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900">
+                <Activity className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
+                <span className="break-words">Live Monitor Pengawas</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 shrink-0">
                   Sensor
                 </span>
               </button>
@@ -734,15 +735,15 @@ export const ExamManagementView: React.FC = () => {
               onClick={() => {
                 setLocalExamTab('security');
               }}
-              className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 activeTab === 'security'
                   ? 'bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 text-white shadow-md shadow-rose-600/20'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              <ShieldAlert className="w-4 h-4 text-amber-300" />
-              <span>Keamanan &amp; PIN Pengawas</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-900">
+              <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="break-words">Keamanan &amp; PIN Pengawas</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-900 shrink-0">
                 6-Digit
               </span>
             </button>
@@ -753,15 +754,15 @@ export const ExamManagementView: React.FC = () => {
           onClick={() => {
             setLocalExamTab('broadcast');
           }}
-          className={`flex-1 min-w-[150px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[150px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'broadcast'
               ? 'bg-gradient-to-r from-rose-600 via-indigo-600 to-indigo-700 text-white shadow-md shadow-rose-600/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <Radio className="w-4 h-4 text-rose-400 animate-pulse" />
-          <span>Pengumuman &amp; Kontrol Insiden</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-950">
+          <Radio className="w-4 h-4 text-rose-400 animate-pulse shrink-0" />
+          <span className="break-words">Pengumuman &amp; Kontrol Insiden</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-950 shrink-0">
             Realtime
           </span>
         </button>
@@ -770,14 +771,14 @@ export const ExamManagementView: React.FC = () => {
           onClick={() => {
             setLocalExamTab('review');
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`flex-1 min-w-0 sm:min-w-[140px] py-2.5 px-4 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'review'
               ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/20'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
-          <ShieldCheck className="w-4 h-4 text-amber-300" />
-          <span>Tinjauan Nilai (Draf &rarr; Final)</span>
+          <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+          <span className="break-words">Tinjauan Nilai (Draf &rarr; Final)</span>
         </button>
       </div>
 
@@ -1406,7 +1407,7 @@ export const ExamManagementView: React.FC = () => {
               </div>
 
               {/* Scrollable Body */}
-              <div className="p-6 space-y-6 overflow-y-auto flex-1 min-h-0 overscroll-contain">
+              <div className="p-6 space-y-6 overflow-y-auto flex-1 min-w-0 min-h-0 overscroll-contain">
                 {/* Controls & Filter */}
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
                 <div className="flex items-center gap-2">
@@ -1499,8 +1500,8 @@ export const ExamManagementView: React.FC = () => {
                 </h3>
               </div>
 
-              <form onSubmit={handleSaveAssignment} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="p-6 space-y-3 text-xs overflow-y-auto flex-1 min-h-0 overscroll-contain">
+              <form onSubmit={handleSaveAssignment} className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                <div className="p-6 space-y-3 text-xs overflow-y-auto flex-1 min-w-0 min-h-0 overscroll-contain">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Pilih Guru Pengampu:</label>
                   <select
@@ -1619,15 +1620,18 @@ export const ExamManagementView: React.FC = () => {
                 </h3>
               </div>
 
-              <form onSubmit={handleSaveSchedule} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="p-6 space-y-3 text-xs overflow-y-auto flex-1 min-h-0 overscroll-contain">
-                <div>
+              <form onSubmit={handleSaveSchedule} className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                <div className="p-6 space-y-3 text-xs overflow-y-auto flex-1 min-w-0 min-h-0 overscroll-contain">
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-700 mb-1">Nama Sesi / Judul Ujian:</label>
-                  <input
-                    type="text"
+                  <AutoResizeTextarea
+                    minRows={1}
                     required
                     value={scheduleForm.title}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, title: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.preventDefault();
+                    }}
                     placeholder="e.g. ASAS Ganjil Matematika Fase F"
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900"
                   />

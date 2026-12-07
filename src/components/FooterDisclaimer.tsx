@@ -70,7 +70,7 @@ export const FooterDisclaimer: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-              Ekosistem Digital Sekolah Terpadu SiMantri 4.0: Portal Presensi Terintegrasi &amp; Sinkronisasi Otomatis Rekap Nilai, Rekap Nilai &amp; Leger 3-Sheet ExcelJS/e-Rapor, Bank Asesmen CBT Merdeka, Koreksi AI Vision Ultra-Tinggi, Buku Rapor STS/SAS, Supervisi Manajerial Kepala Sekolah, Kalender Pendidikan, Literasi &amp; Numerasi (Estimasi Rapor Pendidikan), serta 7 Jurus Guru BK Hebat Kemendikdasmen RI dengan jaminan kepatuhan penuh regulasi Pelindungan Data Pribadi (UU PDP).
+              Ekosistem Digital Sekolah Terpadu SiMantri 4.0: Portal Presensi Terintegrasi &amp; Sinkronisasi Otomatis Rekap Nilai, Rekap Nilai &amp; Leger 3-Sheet ExcelJS/e-Rapor, Bank Asesmen CBT Merdeka, Koreksi AI Vision Ultra-Tinggi, Buku Rapor Bayangan STS, Supervisi Manajerial Kepala Sekolah, Kalender Pendidikan, Literasi &amp; Numerasi (Estimasi Rapor Pendidikan), serta 7 Jurus Guru BK Hebat Kemendikdasmen RI dengan jaminan kepatuhan penuh regulasi Pelindungan Data Pribadi (UU PDP).
             </p>
           </div>
 
@@ -825,11 +825,11 @@ export const FooterDisclaimer: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* Layanan 5: Buku Rapor STS/SAS & Ledger Nilai */}
+                    {/* Layanan 5: Buku Rapor Bayangan STS & Ledger Nilai */}
                     <div className="p-3.5 bg-white rounded-2xl border border-slate-200 space-y-1.5 shadow-2xs hover:border-amber-300 transition-colors">
                       <div className="font-extrabold text-slate-900 flex items-center gap-2">
                         <span className="w-6 h-6 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs shrink-0">5</span>
-                        <span>Buku Rapor STS/SAS &amp; Ledger Nilai</span>
+                        <span>Buku Rapor Bayangan STS &amp; Ledger Nilai</span>
                       </div>
                       <p className="text-slate-600 text-[11px] leading-relaxed">
                         Pengolahan nilai rapor terpadu otomatis tanpa pembulatan parsial liar. Dilengkapi cetak lembar rapor resmi berlogo SMAN 3 Tumijajar &amp; Provinsi Lampung, serta deskripsi Capaian Kompetensi (Tujuan Pembelajaran) Kurikulum Merdeka.

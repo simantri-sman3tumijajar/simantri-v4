@@ -58,8 +58,38 @@ body {
 select,
 input,
 textarea {
+  min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+}
+
+textarea,
+[contenteditable="true"],
+.wysiwyg-editor {
+  min-width: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+/* Lock grid & flex children so long unspaced text, formulas, or URLs never push columns wider */
+.grid > *,
+[class*="grid-cols-"] > *,
+.flex-1 {
+  min-width: 0;
+}
+
+/* Keep KaTeX formulas contained within narrow mobile or multi-column boxes */
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.katex {
+  max-width: 100%;
 }
 
 @media (pointer: coarse) {

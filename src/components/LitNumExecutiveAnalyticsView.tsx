@@ -1428,26 +1428,26 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-black">
                     <Award className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <span className="text-[10px] font-black uppercase text-indigo-700 tracking-wider">Profil Hasil Asesmen</span>
-                    <h3 className="text-base font-black text-slate-900 leading-tight">{inspectStudent.nama}</h3>
-                    <p className="text-xs text-slate-500 font-mono">NIS: {inspectStudent.nis} • Kelas {inspectStudent.kelas} ({inspectStudent.jurusan})</p>
+                    <h3 className="text-base font-black text-slate-900 leading-tight break-words [overflow-wrap:anywhere]">{inspectStudent.nama}</h3>
+                    <p className="text-xs text-slate-500 font-mono break-words [overflow-wrap:anywhere]">NIS: {inspectStudent.nis} • Kelas {inspectStudent.kelas} ({inspectStudent.jurusan})</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setInspectStudent(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
               </div>
 
               {/* Scrollable Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain py-4 space-y-4 pr-0.5">
               {/* Score Breakdown Boxes */}
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-1 min-w-0">
                   <span className="font-extrabold text-indigo-900 block text-[11px] uppercase">Domain Literasi</span>
                   <div className="text-2xl font-black text-indigo-700 font-mono tabular-nums">
                     {inspectStudent.literasiScore !== null ? `${inspectStudent.literasiScore}%` : 'Belum Tes'}
@@ -1455,7 +1455,7 @@ export const LitNumExecutiveAnalyticsView: React.FC = () => {
                   <div>{renderCapaianBadge(inspectStudent.capaianLiterasi)}</div>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 space-y-1">
+                <div className="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 space-y-1 min-w-0">
                   <span className="font-extrabold text-teal-900 block text-[11px] uppercase">Domain Numerasi</span>
                   <div className="text-2xl font-black text-teal-700 font-mono tabular-nums">
                     {inspectStudent.numerasiScore !== null ? `${inspectStudent.numerasiScore}%` : 'Belum Tes'}

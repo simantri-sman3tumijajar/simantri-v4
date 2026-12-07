@@ -23,6 +23,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 
 interface TeacherQuestionAssignmentsPanelProps {
   onStartCrafting: (assignment: TeacherExamAssignment) => void;
@@ -411,19 +412,19 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                     </span>
                   </div>
 
-                  <div>
-                    <h4 className="font-extrabold text-sm text-slate-900 leading-snug line-clamp-1">
+                  <div className="min-w-0">
+                    <h4 className="font-extrabold text-sm text-slate-900 leading-snug break-words [overflow-wrap:anywhere]">
                       {asgn.subjectName}
                     </h4>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{asgn.teacherName}</span>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5 min-w-0">
+                      <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="min-w-0 break-words">{asgn.teacherName}</span>
                     </p>
                   </div>
 
                   {/* Target Kelas & Batas Waktu */}
-                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 pt-1">
-                    <span className="truncate">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500 pt-1 min-w-0">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                       Kelas: {asgn.targetClasses?.join(', ') || 'Semua Rombel'}
                     </span>
                     <span className="flex items-center gap-1 text-slate-600 shrink-0">
@@ -465,13 +466,13 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
 
                 {/* Catatan Revisi jika ada */}
                 {isNeedsRevision && asgn.validationNotes && (
-                  <div className="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-300 text-xs text-amber-950 space-y-1">
+                  <div className="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-300 text-xs text-amber-950 space-y-1 min-w-0">
                     <div className="flex items-center gap-1 font-bold text-amber-800 text-[11px]">
-                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>Catatan Revisi dari Admin / Kurikulum:</span>
                     </div>
-                    <p className="text-[11px] leading-relaxed italic">
-                      "{asgn.validationNotes}"
+                    <p className="text-[11px] leading-relaxed italic whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      &ldquo;{asgn.validationNotes}&rdquo;
                     </p>
                   </div>
                 )}
@@ -684,16 +685,16 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </div>
 
                 {/* Catatan / Instruksi Khusus */}
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold text-slate-800 mb-1">
                     Instruksi Khusus untuk Guru Mapel
                   </label>
-                  <textarea
-                    rows={2}
+                  <AutoResizeTextarea
+                    minRows={2}
                     value={assignForm.notes}
                     onChange={(e) => setAssignForm({ ...assignForm, notes: e.target.value })}
                     placeholder="Contoh: Soal mencakup materi Bab 1 - 4 dengan 20% butir penalaran HOTS."
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-medium resize-none"
+                    className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-200 bg-white font-medium"
                   />
                 </div>
 
@@ -742,19 +743,19 @@ export const TeacherQuestionAssignmentsPanel: React.FC<TeacherQuestionAssignment
                 </button>
               </div>
 
-              <div className="p-4 sm:p-5 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overscroll-contain">
-                <p className="text-slate-600">
+              <div className="p-4 sm:p-5 space-y-4 text-xs flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
+                <p className="text-slate-600 break-words">
                   Tuliskan poin-poin yang perlu diperbaiki oleh{' '}
                   <strong className="text-slate-900">{revisionModalAssignment.teacherName}</strong> pada paket soal{' '}
                   <strong className="text-slate-900">{revisionModalAssignment.subjectName}</strong>:
                 </p>
 
-                <textarea
-                  rows={4}
+                <AutoResizeTextarea
+                  minRows={4}
                   value={revisionNotes}
                   onChange={(e) => setRevisionNotes(e.target.value)}
                   placeholder="Contoh: Kunci jawaban nomor 14 dan 22 mohon diperiksa kembali..."
-                  className="w-full p-3 rounded-xl border border-slate-200 bg-white font-medium resize-none leading-relaxed"
+                  className="w-full max-w-full min-w-0 p-3 rounded-xl border border-slate-200 bg-white font-medium leading-relaxed"
                   required
                 />
 

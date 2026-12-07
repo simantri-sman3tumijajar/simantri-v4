@@ -60,6 +60,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { FormattedQuestionText, renderInlineFormattedText } from './FormattedQuestionText';
+import { AutoResizeTextarea } from './AutoResizeTextarea';
 import {
   BeritaAcaraItem,
   SupervisiCatatan,
@@ -1007,7 +1008,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <div className="font-bold text-xs text-white group-hover:text-sky-300 transition-colors">
                         Kembali ke Portal
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate">
+                      <div className="text-[11px] text-slate-400 break-words">
                         Pilihan Modul Layanan
                       </div>
                     </div>
@@ -1016,7 +1017,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab('catatan')}
-                    className="p-3.5 rounded-2xl bg-indigo-600/90 hover:bg-indigo-600 text-white border border-indigo-500/60 shadow-lg hover:border-indigo-400 transition-all flex items-center gap-3 cursor-pointer active:scale-95 text-left group"
+                    className="p-3.5 rounded-2xl bg-indigo-600/90 hover:bg-indigo-600 text-white border border-indigo-500/60 shadow-lg hover:border-indigo-400 transition-all flex items-center gap-3 cursor-pointer active:scale-95 text-left group min-w-0"
                     title="Tulis Catatan Pembinaan Resmi Kepala Sekolah"
                   >
                     <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0 group-hover:bg-white group-hover:text-indigo-600 transition-colors">
@@ -1026,7 +1027,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <div className="font-bold text-xs text-white">
                         Catatan Pembinaan
                       </div>
-                      <div className="text-[11px] text-indigo-200 truncate">
+                      <div className="text-[11px] text-indigo-200 break-words">
                         Disposisi Resmi Kepsek
                       </div>
                     </div>
@@ -1036,7 +1037,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     type="button"
                     onClick={handleExportSupervisionPDF}
                     disabled={isExportingPDF}
-                    className="p-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-400 shadow-lg transition-all flex items-center gap-3 cursor-pointer active:scale-95 disabled:opacity-50 text-left group"
+                    className="p-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-400 shadow-lg transition-all flex items-center gap-3 cursor-pointer active:scale-95 disabled:opacity-50 text-left group min-w-0"
                     title="Unduh Berkas Laporan Hasil Supervisi Kepala Sekolah Standar F4"
                   >
                     <div className="w-10 h-10 rounded-xl bg-slate-950/20 text-slate-950 flex items-center justify-center shrink-0 group-hover:bg-slate-950 group-hover:text-amber-400 transition-colors">
@@ -1050,7 +1051,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <div className="font-black text-xs text-slate-950">
                         {isExportingPDF ? 'Membuat PDF...' : 'Unduh Laporan PDF'}
                       </div>
-                      <div className="text-[11px] text-slate-900/80 truncate">
+                      <div className="text-[11px] text-slate-900/80 break-words">
                         Format Standar F4 Folio
                       </div>
                     </div>
@@ -1059,7 +1060,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="p-3.5 rounded-2xl bg-white text-slate-900 hover:bg-slate-100 border border-slate-200 shadow-lg transition-all flex items-center gap-3 cursor-pointer active:scale-95 text-left group"
+                    className="p-3.5 rounded-2xl bg-white text-slate-900 hover:bg-slate-100 border border-slate-200 shadow-lg transition-all flex items-center gap-3 cursor-pointer active:scale-95 text-left group min-w-0"
                     title="Cetak Langsung Laporan Supervisi"
                   >
                     <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
@@ -1069,7 +1070,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       <div className="font-bold text-xs text-slate-900">
                         Cetak Dokumen
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-slate-500 break-words">
                         Cetak Lembar Resmi
                       </div>
                     </div>
@@ -2322,10 +2323,10 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                       {isExpanded && session.absentStudents.length > 0 && (
                         <div className="pt-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                           {session.absentStudents.map((abs) => (
-                            <div key={abs.studentId} className="p-2.5 rounded-xl bg-white border border-rose-200 text-xs flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="font-bold text-slate-900 truncate">{abs.nama}</p>
-                                <p className="text-[10.5px] text-slate-500 mt-0.5">{abs.resolvedReason}</p>
+                            <div key={abs.studentId} className="p-2.5 rounded-xl bg-white border border-rose-200 text-xs flex items-start justify-between gap-2 min-w-0">
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900 break-words [overflow-wrap:anywhere]">{abs.nama}</p>
+                                <p className="text-[10.5px] text-slate-500 mt-0.5 break-words [overflow-wrap:anywhere]">{abs.resolvedReason}</p>
                               </div>
                               <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black shrink-0">
                                 {abs.statusLabel}
@@ -2460,11 +2461,11 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </div>
 
                     {/* Proctors & Attendance metrics */}
-                    <div className="bg-white p-3 rounded-xl border border-slate-200/80 grid grid-cols-2 gap-3 text-xs">
-                      <div>
+                    <div className="bg-white p-3 rounded-xl border border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="min-w-0">
                         <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Pengawas Ruang</p>
-                        <p className="font-semibold text-slate-800 mt-0.5 truncate">1. {ba.pengawas1}</p>
-                        {ba.pengawas2 && <p className="font-semibold text-slate-800 truncate">2. {ba.pengawas2}</p>}
+                        <p className="font-semibold text-slate-800 mt-0.5 break-words [overflow-wrap:anywhere]">1. {ba.pengawas1}</p>
+                        {ba.pengawas2 && <p className="font-semibold text-slate-800 break-words [overflow-wrap:anywhere]">2. {ba.pengawas2}</p>}
                       </div>
                       <div>
                         <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Presensi Peserta</p>
@@ -3181,7 +3182,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                                   </span>
                                 </div>
 
-                                <h5 className="font-bold text-xs text-slate-900 uppercase truncate">
+                                <h5 className="font-bold text-xs text-slate-900 uppercase break-words [overflow-wrap:anywhere]">
                                   {sub.studentName}
                                 </h5>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -3246,8 +3247,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Catatan Umum Evaluasi Ujian
                 </label>
-                <textarea
-                  rows={3}
+                <AutoResizeTextarea
+                  minRows={3}
                   required
                   value={catatanUmum}
                   onChange={(e) => setCatatanUmum(e.target.value)}
@@ -3260,8 +3261,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Rekomendasi Tindak Lanjut Akademik
                 </label>
-                <textarea
-                  rows={3}
+                <AutoResizeTextarea
+                  minRows={3}
                   value={rekomendasi}
                   onChange={(e) => setRekomendasi(e.target.value)}
                   placeholder="Misal: Diberikan program pengayaan bagi kelas XII dan pembimbingan materi essay..."
@@ -3273,8 +3274,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Catatan Pembinaan Guru (Opsional)
                 </label>
-                <textarea
-                  rows={2}
+                <AutoResizeTextarea
+                  minRows={2}
                   value={pembinaanGuru}
                   onChange={(e) => setPembinaanGuru(e.target.value)}
                   placeholder="Catatan apresiasi atau pembinaan khusus guru..."
@@ -3467,13 +3468,13 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaporActiveSubTab('estimasi2026')}
-              className={`flex-1 min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 raporActiveSubTab === 'estimasi2026'
                   ? 'bg-amber-600 text-white shadow-md'
                   : 'text-slate-700 hover:text-amber-900 hover:bg-white/60'
               }`}
             >
-              <TrendingUp className="w-4 h-4" />
+              <TrendingUp className="w-4 h-4 shrink-0" />
               <span>Estimasi Periode Selanjutnya</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-amber-400 text-slate-950 font-black">
                 Otomatis
@@ -3483,13 +3484,13 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaporActiveSubTab('indikator')}
-              className={`flex-1 min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 raporActiveSubTab === 'indikator'
                   ? 'bg-amber-600 text-white shadow-md'
                   : 'text-slate-700 hover:text-amber-900 hover:bg-white/60'
               }`}
             >
-              <Layers className="w-4 h-4" />
+              <Layers className="w-4 h-4 shrink-0" />
               <span>Daftar Indikator Rapor</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-slate-200 text-slate-800 font-bold">
                 {activeRaporDoc?.indicators?.length || 0}
@@ -3499,13 +3500,13 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaporActiveSubTab('rekomendasi')}
-              className={`flex-1 min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              className={`flex-1 min-w-0 sm:min-w-[200px] py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 raporActiveSubTab === 'rekomendasi'
                   ? 'bg-amber-600 text-white shadow-md'
                   : 'text-slate-700 hover:text-amber-900 hover:bg-white/60'
               }`}
             >
-              <Target className="w-4 h-4" />
+              <Target className="w-4 h-4 shrink-0" />
               <span>Akar Masalah &amp; Rekomendasi PBD</span>
               <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-slate-200 text-slate-800 font-bold">
                 {smartRecommendations.totalCount}
@@ -4454,26 +4455,26 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 my-3 pr-1">
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-4 my-3 pr-1">
                 <div className="space-y-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Tanggal Ujian:</span>
-                    <span className="font-bold text-slate-800">{selectedBA.hariTanggal} ({selectedBA.waktuPelaksanaan})</span>
+                    <span className="font-bold text-slate-800 text-right">{selectedBA.hariTanggal} ({selectedBA.waktuPelaksanaan})</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Pengawas Ruang:</span>
-                    <span className="font-bold text-slate-800">{selectedBA.pengawas1}</span>
+                    <span className="font-bold text-slate-800 text-right">{selectedBA.pengawas1}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Kehadiran Peserta:</span>
-                    <span className="font-bold text-slate-800">
+                    <span className="font-bold text-slate-800 text-right">
                       {selectedBA.jumlahPesertaHadir} Hadir / {selectedBA.jumlahPesertaSeharusnya} Seharusnya
                     </span>
                   </div>
                   {selectedBA.catatanKejadianKhusus && (
                     <div>
                       <span className="text-slate-500 block font-bold">Catatan Kejadian Khusus:</span>
-                      <p className="italic text-slate-700">{selectedBA.catatanKejadianKhusus}</p>
+                      <p className="italic text-slate-700 break-words [overflow-wrap:anywhere]">{selectedBA.catatanKejadianKhusus}</p>
                     </div>
                   )}
                 </div>
@@ -4482,8 +4483,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Catatan Supervisi Kepala Sekolah (Opsional)
                   </label>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     value={kepsekNoteInput}
                     onChange={(e) => setKepsekNoteInput(e.target.value)}
                     placeholder="Tuliskan saran/catatan supervisi Kepala Sekolah untuk berita acara ini..."
@@ -4758,8 +4759,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     <ShieldCheck className="w-4 h-4 text-indigo-600" />
                     <span>Kirim Catatan Supervisi Khusus Guru Ini:</span>
                   </h4>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     value={teacherSpecificNote}
                     onChange={(e) => setTeacherSpecificNote(e.target.value)}
                     placeholder={`Tuliskan saran pembinaan, arahan soal, atau apresiasi untuk ${selectedTeacherForDetail.nama}...`}
@@ -4819,7 +4820,7 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain my-4 space-y-4 pr-1 text-xs">
                 {/* Essay Questions */}
                 {selectedAssessmentForQuestions.essayRubrik && selectedAssessmentForQuestions.essayRubrik.length > 0 && (
                   <div>
@@ -4828,26 +4829,26 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </h4>
                     <div className="space-y-3">
                       {selectedAssessmentForQuestions.essayRubrik.map((q, idx) => (
-                        <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-                          <div className="flex justify-between items-center">
+                        <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 min-w-0">
+                          <div className="flex justify-between items-center gap-2">
                             <span className="font-bold text-slate-900">Nomor {q.nomor || idx + 1}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold text-[10px]">
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold text-[10px] shrink-0">
                               Bobot: {q.skorMaks || 20} Poin
                             </span>
                           </div>
                           <FormattedQuestionText text={q.soal} className="text-slate-800" />
                           {q.kunciJawaban && (
-                            <div className="p-2 bg-white rounded-lg border border-slate-200 text-[11px] text-slate-600">
+                            <div className="p-2 bg-white rounded-lg border border-slate-200 text-[11px] text-slate-600 min-w-0">
                               <span className="font-bold text-slate-800 block">Kunci Jawaban / Pedoman:</span>
-                              <div className="mt-0.5">
+                              <div className="mt-0.5 min-w-0">
                                 <FormattedQuestionText text={q.kunciJawaban} />
                               </div>
                             </div>
                           )}
                           {q.catatanJawaban && (
-                            <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[11px] text-amber-800">
+                            <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[11px] text-amber-800 min-w-0">
                               <span className="font-bold block">Catatan Guru:</span>
-                              <div className="mt-0.5">
+                              <div className="mt-0.5 min-w-0">
                                 <FormattedQuestionText text={q.catatanJawaban} />
                               </div>
                             </div>
@@ -4866,18 +4867,18 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     </h4>
                     <div className="space-y-3">
                       {selectedAssessmentForQuestions.mcqQuestions.map((q, idx) => (
-                        <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-                          <div className="flex justify-between items-center">
+                        <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 min-w-0">
+                          <div className="flex justify-between items-center gap-2">
                             <span className="font-bold text-slate-900">Nomor {q.nomor || idx + 1}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-extrabold text-[10px] shrink-0">
                               Kunci: {q.kunci || '-'}
                             </span>
                           </div>
                           <FormattedQuestionText text={q.soal} className="text-slate-800" />
                           {q.pilihan && (
-                            <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-600 pl-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600 pl-2">
                               {Object.entries(q.pilihan).map(([key, val]) => (
-                                <div key={key}>
+                                <div key={key} className="min-w-0 break-words [overflow-wrap:anywhere]">
                                   <strong>{key}.</strong> {renderInlineFormattedText(String(val), `ks-opt-${idx}-${key}`)}
                                 </div>
                               ))}
@@ -5093,8 +5094,8 @@ export const KepalaSekolahSupervisionView: React.FC = () => {
                     <ShieldCheck className="w-4 h-4 text-amber-600" />
                     <span>Instruksi / Disposisi Resmi Kepala Sekolah untuk Guru BK:</span>
                   </h4>
-                  <textarea
-                    rows={3}
+                  <AutoResizeTextarea
+                    minRows={3}
                     placeholder="Tuliskan arahan tindak lanjut kepala sekolah untuk guru BK (misal: Lakukan pendampingan pemilihan jurusan SNBP, berikan bimbingan motivasi belajar, hubungi orang tua...)"
                     className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-hidden text-slate-800"
                   />
