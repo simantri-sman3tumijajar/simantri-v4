@@ -35,6 +35,7 @@ export interface LjkScanPayload {
   imageDataUrl: string;
   originalImageDataUrl?: string;
   recoveryStage?: 1 | 2 | 3;
+  usedSliceBooster?: boolean;
   usedModel?: string;
   precisionMode?: VisionPrecisionMode;
   kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
@@ -187,7 +188,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
           !meta ||
           val === 'GANDA' ||
           meta?.needsReview ||
-          (typeof meta?.confidence === 'number' && meta.confidence < 85)
+          (typeof meta?.confidence === 'number' && meta.confidence < 80)
         ) {
           set.add(n);
         }
@@ -230,7 +231,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
       aria-modal="true"
       aria-label="Verifikasi Cepat Hasil Scan LJK"
     >
-      <div className="w-full max-w-[1440px] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]">
+      <div className="w-full max-w-[1520px] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]">
         {/* Modal Header */}
         <div className="px-4 sm:px-6 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -240,7 +241,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-white break-words">
-                  Verifikasi Hasil Scan LJK (Gemini AI Vision)
+                  Verifikasi Hasil Scan LJK 5×10 (Gemini AI Vision)
                 </h3>
                 {kualitas && (
                   <span
@@ -269,7 +270,12 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                       ? 'Tahap 3 · Super Teliti Dual-Image'
                       : scan.recoveryStage === 2
                         ? 'Tahap 2 · Auto Full-Frame'
-                        : 'Tahap 1 · ROI Presisi'}
+                        : 'Tahap 1 · ROI 5×10 Presisi'}
+                  </span>
+                )}
+                {scan.usedSliceBooster && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-cyan-400/50 bg-cyan-500/20 text-cyan-200 text-[11px] font-bold">
+                    Auto-Slice 5×10
                   </span>
                 )}
               </div>
@@ -368,9 +374,9 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* LEFT PANEL (5 cols on lg): Sticky Zoomable & Pannable Cropped LJK Photo */}
+            {/* LEFT PANEL (4 cols on xl, 5 on lg): Sticky Zoomable & Pannable Cropped LJK Photo */}
             <div
-              className={`lg:col-span-5 min-w-0 lg:sticky lg:top-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden flex flex-col ${
+              className={`lg:col-span-5 xl:col-span-4 min-w-0 lg:sticky lg:top-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden flex flex-col ${
                 showPhotoPanelMobile ? 'block' : 'hidden lg:flex'
               }`}
             >
@@ -460,8 +466,8 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               </div>
             </div>
 
-            {/* RIGHT PANEL (7 cols on lg): Student Match, Score Strip & Interactive 1-N Grid */}
-            <div className="lg:col-span-7 min-w-0 space-y-4">
+            {/* RIGHT PANEL (8 cols on xl, 7 on lg): Student Match, Score Strip & 5-Column LJK Grid */}
+            <div className="lg:col-span-7 xl:col-span-8 min-w-0 space-y-4">
               {/* 1. Student Selector & Optional OCR Identity */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
@@ -663,10 +669,10 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                   <div className="min-w-0">
                     <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                      Grid Verifikasi Jawaban (Nomor 1 s.d. {activeCount})
+                      Grid 5 Kolom Verifikasi LJK (1–10 | 11–20 | 21–30 | 31–40 | 41–50)
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Item kuning/merah memiliki keyakinan &lt;85% atau terdeteksi ganda/coretan. Klik huruf A–E untuk koreksi instan.
+                      Susunan 5 kolom mencerminkan fisik kertas LJK (item kuning/merah memiliki keyakinan &lt;80% atau ganda). Klik A–E untuk koreksi instan.
                     </p>
                   </div>
 
@@ -769,7 +775,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                     Tidak ada nomor yang ditandai ragu atau bermasalah. Semua jawaban terbaca jelas!
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">
                     {columns.map((colNums, colIdx) => {
                       const visibleNums = onlyFlaggedFilter
                         ? colNums.filter((n) => flaggedNumbers.has(n))
@@ -779,12 +785,12 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                       return (
                         <div
                           key={colIdx}
-                          className="bg-slate-50 rounded-xl border border-slate-200 p-2 space-y-1.5 min-w-0"
+                          className="bg-slate-50 rounded-xl border border-slate-200 p-1.5 space-y-1.5 min-w-0"
                         >
-                          <div className="text-[11px] font-bold text-slate-600 px-1.5 py-1 border-b border-slate-200 flex items-center justify-between">
+                          <div className="text-[10px] font-extrabold text-slate-700 px-1.5 py-1 border-b border-slate-200 flex items-center justify-between bg-white rounded-t-lg">
                             <span>Kolom {colIdx + 1}</span>
-                            <span className="font-mono tabular-nums">
-                              No. {colNums[0]}–{colNums[colNums.length - 1]}
+                            <span className="font-mono tabular-nums text-indigo-700">
+                              {colNums[0]}–{colNums[colNums.length - 1]}
                             </span>
                           </div>
 
@@ -793,7 +799,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                             const keyChar = cleanMasterKey[nomor - 1] || 'A';
                             const meta = visionItemMap.get(nomor);
                             const conf = meta?.confidence;
-                            const isLowConf = typeof conf === 'number' && conf < 85;
+                            const isLowConf = typeof conf === 'number' && conf < 80;
                             const isVeryLowConf = typeof conf === 'number' && conf < 65;
                             const isDoubtful =
                               flaggedNumbers.has(nomor) ||

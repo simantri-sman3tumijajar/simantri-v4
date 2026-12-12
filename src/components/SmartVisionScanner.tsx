@@ -28,6 +28,7 @@ import {
   VisionScanMode,
   analyzeVideoFrameQuality,
   processVisionCapture,
+  resetFrameStabilitySensor,
   validateJpegBase64DataUrl,
   validateVideoElementReady,
 } from '../utils/visionPreprocessor';
@@ -98,13 +99,15 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
   const [quality, setQuality] = useState<FrameQualityMetrics>({
     brightness: 125,
     sharpness: 0,
+    motionDiff: 99,
+    isStable: false,
     isLowLight: false,
     isBlurry: true,
     isReadyToCapture: false,
     lightWarning: null,
     focusLabel: 'Menyiapkan kamera...',
   });
-  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(false);
+  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(mode === 'ASAS');
   const [autoCaptureProgress, setAutoCaptureProgress] = useState(0);
   const [isProcessingFrame, setIsProcessingFrame] = useState(false);
   const [flashShutterEffect, setFlashShutterEffect] = useState(false);
@@ -120,7 +123,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
     if (mode === 'ASTS') return ASTS_DEFAULT_ROI;
     return asasRoiPreset === 'bottom'
       ? ASAS_DEFAULT_ROI
-      : { x: 0.04, y: 0.30, w: 0.92, h: 0.64 };
+      : { x: 0.03, y: 0.34, w: 0.94, h: 0.36 };
   }, [mode, asasRoiPreset]);
 
   const stopCameraTracks = useCallback(() => {
@@ -128,6 +131,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
       window.clearInterval(qualityTimerRef.current);
       qualityTimerRef.current = null;
     }
+    resetFrameStabilitySensor();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
         try {
@@ -266,12 +270,13 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
     }
     setCapturedPages([]);
     setZoomValue(1);
+    setAutoCaptureEnabled(mode === 'ASAS');
     startCameraStream();
 
     return () => {
       stopCameraTracks();
     };
-  }, [isOpen, capabilities.allowDirectCameraScan, startCameraStream, stopCameraTracks]);
+  }, [isOpen, mode, capabilities.allowDirectCameraScan, startCameraStream, stopCameraTracks]);
 
   // Toggle Torch / Flash
   const handleToggleTorch = async () => {
@@ -345,8 +350,8 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
     }
   };
 
-  // Capture current video frame with Smart ROI Crop & Adaptive Enhancement
-  const handleCaptureFrame = useCallback(async () => {
+  // Capture current video frame with Smart 5x10 ROI Crop & 2048px High-Res Export
+  const handleCaptureFrame = useCallback(async (triggerSource: 'auto' | 'manual' = 'manual') => {
     const video = videoRef.current;
     if (isProcessingFrame) return;
 
@@ -372,9 +377,9 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         roi: activeRoi,
         roiElement: roiBoxRef.current,
         applyRoiCrop: true,
-        safetyPaddingRatio: 0.135,
-        maxDimension: 1800,
-        jpegQuality: 0.93,
+        safetyPaddingRatio: 0.09,
+        maxDimension: 2048,
+        jpegQuality: 0.94,
         digitalZoom: softwareDigitalZoom,
       });
 
@@ -393,24 +398,41 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         height: processed.height,
       };
 
-      if (mode === 'ASAS') {
-        // ASAS uses 1 sheet per LJK verification cycle
-        setCapturedPages([pageItem]);
-      } else {
-        // ASTS supports multi-page capture ("Tambah Halaman")
-        setCapturedPages((prev) => [...prev, pageItem]);
-      }
       stableFrameStreakRef.current = 0;
       setAutoCaptureProgress(0);
-      autoCaptureCooldownRef.current = Date.now() + 2500;
+      autoCaptureCooldownRef.current = Date.now() + 2600;
+
+      if (mode === 'ASAS') {
+        setCapturedPages([pageItem]);
+        if (triggerSource === 'auto') {
+          stopCameraTracks();
+          onConfirmCapture({
+            mode: 'ASAS',
+            pages: [pageItem],
+            sendOriginalAndOptimized,
+          });
+          return;
+        }
+      } else {
+        setCapturedPages((prev) => [...prev, pageItem]);
+      }
     } catch (err: any) {
       setCaptureNotice(err?.message || 'Gagal memproses tangkapan kamera.');
     } finally {
       setIsProcessingFrame(false);
     }
-  }, [activeRoi, hwZoomRange, isProcessingFrame, mode, zoomValue]);
+  }, [
+    activeRoi,
+    hwZoomRange,
+    isProcessingFrame,
+    mode,
+    onConfirmCapture,
+    sendOriginalAndOptimized,
+    stopCameraTracks,
+    zoomValue,
+  ]);
 
-  // Real-time Brightness & Focus Quality Monitor Loop
+  // Real-time Brightness-Agnostic Clarity & Stability Loop (0.6s stable trigger = 4 x 150ms)
   useEffect(() => {
     if (!isOpen || cameraStatus !== 'active') return;
 
@@ -418,7 +440,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
       const video = videoRef.current;
       if (!validateVideoElementReady(video)) return;
 
-      const metrics = analyzeVideoFrameQuality(video!, activeRoi);
+      const metrics = analyzeVideoFrameQuality(video!, activeRoi, roiBoxRef.current);
       setQuality(metrics);
 
       const canAutoSnap =
@@ -429,16 +451,16 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
 
       if (canAutoSnap && metrics.isReadyToCapture) {
         stableFrameStreakRef.current += 1;
-        const pct = Math.min(100, Math.round((stableFrameStreakRef.current / 5) * 100));
+        const pct = Math.min(100, Math.round((stableFrameStreakRef.current / 4) * 100));
         setAutoCaptureProgress(pct);
-        if (stableFrameStreakRef.current >= 5) {
-          handleCaptureFrame();
+        if (stableFrameStreakRef.current >= 4) {
+          handleCaptureFrame('auto');
         }
       } else {
         stableFrameStreakRef.current = 0;
         setAutoCaptureProgress(0);
       }
-    }, 200);
+    }, 150);
 
     qualityTimerRef.current = timer;
     return () => {
@@ -468,9 +490,9 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
           mode,
           roi: activeRoi,
           applyRoiCrop: applyCropOnGallery,
-          safetyPaddingRatio: 0.135,
-          maxDimension: 1800,
-          jpegQuality: 0.93,
+          safetyPaddingRatio: 0.09,
+          maxDimension: 2048,
+          jpegQuality: 0.94,
         });
         processedPages.push({
           id: `gal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -566,26 +588,28 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left 7 Cols: Live Camera Viewfinder with Adaptive ROI Overlay */}
           <div className="lg:col-span-7 space-y-3 min-w-0">
-            {/* Real-Time Quality Sensor Strip */}
+            {/* Real-Time Clarity & Stability Sensor Strip (Brightness-Agnostic) */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-950/90 border border-slate-800 text-[11px]">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-extrabold border ${
-                    quality.isBlurry
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    quality.isReadyToCapture
+                      ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/60'
+                      : quality.isBlurry
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        : 'bg-sky-500/20 text-sky-300 border-sky-400/40'
                   }`}
                 >
-                  {quality.isBlurry ? (
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {quality.isReadyToCapture ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
                   ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>{quality.focusLabel}</span>
                 </span>
 
                 <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-                  Ketajaman: {quality.sharpness}% · Cahaya: {Math.round((quality.brightness / 255) * 100)}%
+                  Ketajaman: {quality.sharpness}% · Stabilitas: {quality.isStable ? 'OK' : 'Gerak'} · Cahaya: {Math.round((quality.brightness / 255) * 100)}%
                 </span>
               </div>
 
@@ -593,7 +617,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                 <button
                   type="button"
                   onClick={torchSupported ? handleToggleTorch : undefined}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40 font-bold text-[10px] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-amber-200 border border-amber-400/30 font-bold text-[10px] cursor-pointer"
                 >
                   <Sun className="w-3.5 h-3.5 text-amber-300" />
                   <span>{quality.lightWarning}</span>
@@ -608,8 +632,8 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
               </div>
             )}
 
-            {/* Video Container (Dynamic Aspect Ratio — Never stretches paper) */}
-            <div className="relative w-full bg-black rounded-3xl overflow-hidden border-2 border-slate-700 shadow-2xl flex items-center justify-center min-h-[300px] sm:min-h-[380px]">
+            {/* Video Container (Dynamic Portrait/Landscape Support — Never clips Kolom 1 or Kolom 5) */}
+            <div className="relative w-full bg-black rounded-3xl overflow-hidden border-2 border-slate-700 shadow-2xl flex items-center justify-center min-h-[260px] sm:min-h-[360px]">
               {cameraStatus === 'starting' && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/85 gap-2 text-xs text-slate-300">
                   <Loader2 className="w-7 h-7 animate-spin text-indigo-400" />
@@ -635,7 +659,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                 </div>
               ) : (
                 <div
-                  className="relative w-full aspect-[4/3] sm:aspect-video max-h-[58dvh] flex items-center justify-center cursor-crosshair select-none overflow-hidden bg-black"
+                  className="relative w-full aspect-[4/3] sm:aspect-video max-h-[60dvh] flex items-center justify-center cursor-crosshair select-none overflow-hidden bg-black"
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -659,15 +683,16 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                   {/* Adaptive ROI Overlay */}
                   <div className="absolute inset-0 pointer-events-none overflow-hidden">
                     {isAsas ? (
-                      /* ASAS Mode: Vignette gelap di luar kotak bawah LJK */
+                      /* ASAS Mode: Bingkai 5x10 Aspek ~3.35:1 + Garis Patokan Atas + 4 Pemisah Kolom */
                       <div
                         ref={roiBoxRef}
-                        className="absolute rounded-xl border-2 border-emerald-400 transition-all duration-200"
+                        className={`absolute left-[3%] w-[94%] aspect-[3.35/1] max-h-[74%] rounded-xl border-2 transition-colors duration-200 ${
+                          quality.isReadyToCapture ? 'border-emerald-400' : 'border-sky-300/90'
+                        }`}
                         style={{
-                          left: `${activeRoi.x * 100}%`,
-                          top: `${activeRoi.y * 100}%`,
-                          width: `${activeRoi.w * 100}%`,
-                          height: `${activeRoi.h * 100}%`,
+                          top: asasRoiPreset === 'bottom' ? undefined : '50%',
+                          bottom: asasRoiPreset === 'bottom' ? '10%' : undefined,
+                          transform: asasRoiPreset === 'bottom' ? undefined : 'translateY(-50%)',
                           boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.72)',
                         }}
                       >
@@ -677,10 +702,33 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                         <span className="absolute -bottom-1.5 -left-1.5 w-4 h-4 border-b-4 border-l-4 border-emerald-300 rounded-bl-md" />
                         <span className="absolute -bottom-1.5 -right-1.5 w-4 h-4 border-b-4 border-r-4 border-emerald-300 rounded-br-md" />
 
-                        <div className="absolute -top-7 inset-x-0 flex justify-center">
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/70 text-emerald-200 text-[10px] font-extrabold whitespace-nowrap shadow-md">
-                            Arahkan HANYA ke Area Bawah LJK (+ Safety Padding Otomatis)
+                        {/* Garis Patokan Atas Kotak JAWABAN */}
+                        <div className="absolute top-[9%] inset-x-1 border-t border-dashed border-amber-300/80 flex justify-center">
+                          <span className="-mt-2.5 px-2 py-0.5 rounded bg-slate-950/80 text-amber-200 text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap">
+                            Sejajarkan garis atas kotak JAWABAN di sini
                           </span>
+                        </div>
+
+                        {/* 4 Garis Pemisah Vertikal Semi-Transparan untuk 5 Zona Kolom */}
+                        <div className="absolute inset-0 grid grid-cols-5">
+                          {[
+                            '1-10',
+                            '11-20',
+                            '21-30',
+                            '31-40',
+                            '41-50',
+                          ].map((rangeLabel, colIdx) => (
+                            <div
+                              key={rangeLabel}
+                              className={`relative h-full flex items-end justify-center pb-1 ${
+                                colIdx < 4 ? 'border-r border-emerald-300/35' : ''
+                              }`}
+                            >
+                              <span className="px-1.5 py-0.5 rounded bg-slate-950/65 text-emerald-200/90 text-[9px] font-mono font-bold">
+                                {rangeLabel}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     ) : (
@@ -856,7 +904,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleCaptureFrame}
+                  onClick={() => handleCaptureFrame('manual')}
                   disabled={cameraStatus !== 'active' || isProcessingFrame}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs sm:text-sm shadow-lg shadow-emerald-600/30 cursor-pointer disabled:opacity-45 active:scale-95 transition-all"
                 >

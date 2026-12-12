@@ -58,6 +58,7 @@ import { SmartVisionScanner, SmartVisionSubmitPayload } from './SmartVisionScann
 import { LjkVerificationModal, LjkScanPayload, LjkAnswerValue } from './LjkVerificationModal';
 import {
   createEnhancedRecoveryImage,
+  createHorizontalOverlapSlices,
   extractPureBase64,
   fetchWithVisionRetry,
   processVisionCapture,
@@ -1083,7 +1084,7 @@ export const MassGradingView: React.FC = () => {
     }));
   };
 
-  const handleSetStudentAnswerString = (studentId: string, inputString: string) => {
+  const handleSetStudentAnswerString = useCallback((studentId: string, inputString: string) => {
     const maxQ = currentMaxQ;
     const clean = sanitizePaperSequence(inputString);
     const arr = Array.from({ length: maxQ }, (_, idx) => clean[idx] || '');
@@ -1095,7 +1096,7 @@ export const MassGradingView: React.FC = () => {
       ...prev,
       [studentId]: arr,
     }));
-  };
+  }, [currentMaxQ]);
 
   const handleClearStudentAnswers = (studentId: string) => {
     const maxQ = currentMaxQ;
@@ -2335,7 +2336,7 @@ export const MassGradingView: React.FC = () => {
     }
   }, [capturedImages, selectedStudent, activeAssessment, saveAssessment, showToast]);
 
-  // ASAS Bottom-LJK Vision Scanner Engine (3-Stage Smart Auto-Recovery Pipeline)
+  // ASAS Bottom-LJK Vision Scanner Engine (5x10 Grid + 3-Stage Recovery + Auto-Zoom Horizontal Slice Booster)
   const handleScanAsasLjkPages = useCallback(
     async (payload: SmartVisionSubmitPayload) => {
       const currentAsm = activeAssessmentRef.current;
@@ -2349,6 +2350,7 @@ export const MassGradingView: React.FC = () => {
 
       type StageRunResult = {
         stage: 1 | 2 | 3;
+        usedSliceBooster?: boolean;
         usedModel?: string;
         precisionMode?: VisionPrecisionMode;
         aiData: AsasVisionScanResult;
@@ -2362,7 +2364,8 @@ export const MassGradingView: React.FC = () => {
       const scoreScanAttempt = (
         stage: 1 | 2 | 3,
         resp: any,
-        totalSoal: number
+        totalSoal: number,
+        usedSliceBooster = false
       ): StageRunResult => {
         const aiData = parseAndNormalizeLJKResponse(resp, totalSoal);
         const list = Array.isArray(aiData?.hasilJawaban) ? aiData.hasilJawaban : [];
@@ -2385,6 +2388,7 @@ export const MassGradingView: React.FC = () => {
 
         return {
           stage,
+          usedSliceBooster,
           usedModel: resp?.usedModel,
           precisionMode: resp?.precisionMode,
           aiData,
@@ -2396,18 +2400,34 @@ export const MassGradingView: React.FC = () => {
         };
       };
 
+      const countLowConfOrMissing = (list: AsasVisionScanResult['hasilJawaban'], totalSoal: number) => {
+        const byNum = new Map(list.map((item) => [item.nomor, item]));
+        let issues = 0;
+        for (let n = 1; n <= totalSoal; n++) {
+          const item = byNum.get(n);
+          if (!item || item.confidence < 80) {
+            issues++;
+          }
+        }
+        return issues;
+      };
+
       try {
         const scans: LjkScanPayload[] = [];
-        const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 40));
+        const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 50));
 
         const invokeStage = async (
           stage: 1 | 2 | 3,
           primaryImage: string,
-          secondaryImage?: string
+          secondaryImage?: string,
+          sliceMode: 'full' | 'left_1_30' | 'right_21_50' = 'full',
+          overrideQuestionCount?: number
         ): Promise<StageRunResult> => {
+          const qCount = overrideQuestionCount ?? totalSoal;
           const resp = await fetchWithVisionRetry<{
             success: boolean;
             stage?: number;
+            sliceMode?: string;
             usedModel?: string;
             precisionMode?: VisionPrecisionMode;
             data?: AsasVisionScanResult;
@@ -2418,10 +2438,11 @@ export const MassGradingView: React.FC = () => {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 stage,
+                sliceMode,
                 imageBase64: primaryImage,
                 originalImageBase64: secondaryImage,
                 includeOriginal: Boolean(secondaryImage),
-                questionCount: totalSoal,
+                questionCount: qCount,
                 precisionMode: stage === 3 ? 'super_teliti' : visionPrecisionMode,
                 studentName: selectedStudentRef.current?.nama,
                 subjectName: currentAsm.mataPelajaran,
@@ -2429,7 +2450,7 @@ export const MassGradingView: React.FC = () => {
             },
             { maxAttempts: 2, timeoutMs: stage === 3 ? 85000 : 70000 }
           );
-          return scoreScanAttempt(stage, resp, totalSoal);
+          return scoreScanAttempt(stage, resp, qCount);
         };
 
         for (let i = 0; i < payload.pages.length; i++) {
@@ -2437,7 +2458,7 @@ export const MassGradingView: React.FC = () => {
           const roiImg = page.roiImageBase64 || page.optimizedDataUrl;
           const fullImg = page.fullFrameBase64 || page.originalDataUrl || page.optimizedDataUrl;
 
-          console.debug('[ASAS LJK Scan] Memulai Smart Auto-Recovery:', {
+          console.debug('[ASAS LJK Scan 5x10] Memulai Pemindaian:', {
             pageIndex: i + 1,
             dimensions: `${page.width}x${page.height}`,
             roiBase64Len: extractPureBase64(roiImg).length,
@@ -2452,26 +2473,20 @@ export const MassGradingView: React.FC = () => {
 
           let bestResult: StageRunResult | null = null;
           let lastError: any = null;
-          const minStage1Count = Math.ceil(totalSoal * 0.85);
+          const minStage1Count = Math.ceil(totalSoal * 0.65);
           const minStage2Count = Math.ceil(totalSoal * 0.5);
 
-          // TAHAP 1: Fast ROI Scan
+          // TAHAP 1: Fast ROI 5x10 Scan
           setVisionLoadingStage(
             payload.pages.length > 1
-              ? `Memindai pola jawaban LJK (${i + 1}/${payload.pages.length}) dengan Gemini Vision...`
-              : 'Memindai pola jawaban dengan Gemini Vision...'
+              ? `Memindai pola jawaban LJK 5x10 (${i + 1}/${payload.pages.length})...`
+              : 'Memindai Grid 5x10 dengan Gemini AI Vision...'
           );
 
           let stage1Passed = false;
           try {
             const s1 = await invokeStage(1, roiImg);
             bestResult = s1;
-            console.debug('[ASAS LJK Scan] Hasil Tahap 1 (ROI):', {
-              detected: s1.list.length,
-              answered: s1.answeredCount,
-              confident: s1.confidentCount,
-              quality: s1.aiData.kualitasGambar,
-            });
             stage1Passed =
               s1.list.length >= minStage1Count &&
               (s1.answeredCount > 0 || s1.confidentCount >= minStage1Count) &&
@@ -2481,18 +2496,12 @@ export const MassGradingView: React.FC = () => {
             console.debug('[ASAS LJK Scan] Tahap 1 error, lanjut auto-fallback Tahap 2:', err);
           }
 
-          // TAHAP 2: Silent Auto-Fallback ke Full-Frame (Anti Meleset Bingkai)
+          // TAHAP 2: Silent Auto-Fallback ke Full-Frame jika ROI belum menemukan grid secara utuh
           let stage2Passed = stage1Passed;
           if (!stage1Passed && validateJpegBase64DataUrl(fullImg, 1000)) {
             setVisionLoadingStage('Memperluas area deteksi otomatis...');
             try {
               const s2 = await invokeStage(2, fullImg);
-              console.debug('[ASAS LJK Scan] Hasil Tahap 2 (Full-Frame):', {
-                detected: s2.list.length,
-                answered: s2.answeredCount,
-                confident: s2.confidentCount,
-                quality: s2.aiData.kualitasGambar,
-              });
               if (!bestResult || s2.score >= bestResult.score) {
                 bestResult = s2;
               }
@@ -2506,19 +2515,12 @@ export const MassGradingView: React.FC = () => {
             }
           }
 
-          // TAHAP 3: Dual-Image Super Teliti (Khusus Gambar Sangat Buram/Gelap)
+          // TAHAP 3: Dual-Image Super Teliti jika foto sangat redup/berbayang/miring
           if (!stage2Passed && validateJpegBase64DataUrl(fullImg, 1000)) {
             setVisionLoadingStage('Mengaktifkan mode baca super teliti...');
             try {
               const enhancedFullImg = await createEnhancedRecoveryImage(fullImg, 'ASAS');
               const s3 = await invokeStage(3, enhancedFullImg, fullImg);
-              console.debug('[ASAS LJK Scan] Hasil Tahap 3 (Dual-Image Super Teliti):', {
-                detected: s3.list.length,
-                answered: s3.answeredCount,
-                confident: s3.confidentCount,
-                quality: s3.aiData.kualitasGambar,
-                usedModel: s3.usedModel,
-              });
               if (!bestResult || s3.score >= bestResult.score) {
                 bestResult = s3;
               }
@@ -2528,7 +2530,109 @@ export const MassGradingView: React.FC = () => {
             }
           }
 
-          setVisionLoadingStage('Menghitung skor...');
+          // AUTO-ZOOM SLICE FALLBACK: jika > 3 nomor memiliki confidence < 80 atau hasil tidak lengkap
+          if (bestResult && bestResult.list.length > 0) {
+            const issueCount = countLowConfOrMissing(bestResult.list, totalSoal);
+            if (issueCount > 3) {
+              setVisionLoadingStage(
+                `Memperbesar potongan kiri & kanan untuk verifikasi ${issueCount} butir...`
+              );
+              try {
+                const sliceSource = bestResult.stage >= 2 ? fullImg : roiImg;
+                const { leftSliceBase64, rightSliceBase64 } =
+                  await createHorizontalOverlapSlices(sliceSource);
+
+                const slicePromises: Array<Promise<StageRunResult | null>> = [
+                  invokeStage(
+                    bestResult.stage,
+                    leftSliceBase64,
+                    undefined,
+                    'left_1_30',
+                    Math.min(30, totalSoal)
+                  ).catch(() => null),
+                  totalSoal > 20
+                    ? invokeStage(
+                        bestResult.stage,
+                        rightSliceBase64,
+                        undefined,
+                        'right_21_50',
+                        totalSoal
+                      ).catch(() => null)
+                    : Promise.resolve(null),
+                ];
+
+                const [leftRes, rightRes] = await Promise.all(slicePromises);
+                if (leftRes || rightRes) {
+                  const baseMap = new Map(bestResult.list.map((it) => [it.nomor, it]));
+                  const leftMap = new Map((leftRes?.list || []).map((it) => [it.nomor, it]));
+                  const rightMap = new Map((rightRes?.list || []).map((it) => [it.nomor, it]));
+                  const mergedItems: AsasVisionScanResult['hasilJawaban'] = [];
+
+                  for (let n = 1; n <= totalSoal; n++) {
+                    const baseItem = baseMap.get(n);
+                    const leftItem = n <= 30 ? leftMap.get(n) : undefined;
+                    const rightItem = n >= 21 ? rightMap.get(n) : undefined;
+
+                    let chosen = baseItem;
+                    if (n <= 20 && leftItem) {
+                      if (!chosen || chosen.confidence < 80 || leftItem.confidence >= chosen.confidence) {
+                        chosen = leftItem;
+                      }
+                    } else if (n >= 21 && n <= 30) {
+                      if (leftItem && rightItem && leftItem.jawaban === rightItem.jawaban) {
+                        const boostedConf = Math.max(leftItem.confidence, rightItem.confidence, 92);
+                        chosen = {
+                          ...leftItem,
+                          confidence: boostedConf,
+                          needsReview: leftItem.jawaban === 'GANDA',
+                          catatan: leftItem.catatan || 'Terkonfirmasi silang 2 potongan',
+                        };
+                      } else {
+                        const candidates = [leftItem, rightItem, baseItem].filter(
+                          (c): c is NonNullable<typeof c> => Boolean(c)
+                        );
+                        if (candidates.length > 0) {
+                          candidates.sort((a, b) => b.confidence - a.confidence);
+                          chosen = candidates[0];
+                        }
+                      }
+                    } else if (n >= 31 && rightItem) {
+                      if (!chosen || chosen.confidence < 80 || rightItem.confidence >= chosen.confidence) {
+                        chosen = rightItem;
+                      }
+                    }
+
+                    if (chosen) mergedItems.push(chosen);
+                  }
+
+                  if (mergedItems.length > 0) {
+                    const mergedAiData: AsasVisionScanResult = {
+                      ...bestResult.aiData,
+                      totalTerdeteksi: mergedItems.length,
+                      hasilJawaban: mergedItems,
+                    };
+                    const sliceScore = scoreScanAttempt(
+                      bestResult.stage,
+                      {
+                        data: mergedAiData,
+                        usedModel: rightRes?.usedModel || leftRes?.usedModel || bestResult.usedModel,
+                        precisionMode: bestResult.precisionMode,
+                      },
+                      totalSoal,
+                      true
+                    );
+                    if (sliceScore.score >= bestResult.score || mergedItems.length > bestResult.list.length) {
+                      bestResult = sliceScore;
+                    }
+                  }
+                }
+              } catch (sliceErr) {
+                console.debug('[ASAS LJK Scan] Auto-Slice fallback dilewati:', sliceErr);
+              }
+            }
+          }
+
+          setVisionLoadingStage('Menghitung skor & mengisi form SiMantri...');
 
           const finalDaftar = Array.isArray(bestResult?.list) ? bestResult.list : [];
           if (!bestResult || finalDaftar.length === 0) {
@@ -2536,7 +2640,7 @@ export const MassGradingView: React.FC = () => {
               throw lastError;
             }
             const emptyMsg =
-              'Pola bulatan jawaban tidak terdeteksi di area kotak setelah 3 tahap pemulihan otomatis. Pastikan kertas LJK terlihat jelas di depan kamera, lalu coba pindai ulang.';
+              'Pola bulatan jawaban 5x10 tidak terdeteksi di area kotak setelah pemulihan otomatis. Pastikan kotak JAWABAN LJK terlihat jelas, lalu coba pindai ulang.';
             setVisionErrorBanner(emptyMsg);
             showToast('Pola LJK Tidak Terdeteksi', emptyMsg, 'warning');
             return;
@@ -2567,7 +2671,7 @@ export const MassGradingView: React.FC = () => {
             if (
               item.needsReview ||
               code === 'GANDA' ||
-              (typeof item.confidence === 'number' && item.confidence < 85)
+              (typeof item.confidence === 'number' && item.confidence < 80)
             ) {
               nomorMeragukan.push(item.nomor);
             }
@@ -2575,11 +2679,25 @@ export const MassGradingView: React.FC = () => {
 
           const targetStudent = selectedStudentRef.current || classStudentsRef.current?.[0] || null;
           const displayPhoto = bestResult.stage >= 2 ? fullImg : roiImg;
+
+          // AUTO-INPUT LANGSUNG ke state form/lembar jawaban siswa di sistem SiMantri
+          if (i === 0 && targetStudent) {
+            const autoSeq = Array.from({ length: totalSoal }, (_, idx) => {
+              const v = jawabanMap[String(idx + 1)] || 'KOSONG';
+              if (v === 'GANDA') return 'G';
+              if (v === 'KOSONG') return '-';
+              return v;
+            }).join('');
+            setSelectedStudentId(targetStudent.id);
+            handleSetStudentAnswerString(targetStudent.id, autoSeq);
+          }
+
           scans.push({
             id: `ljk-vision-${Date.now()}-${i}`,
             imageDataUrl: displayPhoto,
             originalImageDataUrl: fullImg,
             recoveryStage: bestResult.stage,
+            usedSliceBooster: bestResult.usedSliceBooster,
             usedModel: bestResult.usedModel,
             precisionMode: bestResult.precisionMode || (bestResult.stage === 3 ? 'super_teliti' : visionPrecisionMode),
             kualitasGambar: bestResult.aiData.kualitasGambar,
@@ -2595,13 +2713,13 @@ export const MassGradingView: React.FC = () => {
             nomor_meragukan: nomorMeragukan,
             catatan_kualitas_gambar:
               bestResult.aiData.peringatanUmum ||
-              `Tahap ${bestResult.stage} · Kualitas ${bestResult.aiData.kualitasGambar} · ${nomorMeragukan.length} butir perlu ditinjau cepat.`,
+              `Tahap ${bestResult.stage}${bestResult.usedSliceBooster ? ' + Auto-Slice 5x10' : ''} · Kualitas ${bestResult.aiData.kualitasGambar} · ${nomorMeragukan.length} butir perlu ditinjau.`,
             matchResult: {
               bestMatch: targetStudent,
               similarity: targetStudent ? 100 : 0,
               isAutoMatched: Boolean(targetStudent),
               statusLabel: targetStudent ? 'Siswa Terpilih' : 'Pilih Siswa',
-              matchReason: `Auto-Recovery Tahap ${bestResult.stage}`,
+              matchReason: `Grid 5x10 Tahap ${bestResult.stage}${bestResult.usedSliceBooster ? ' (Auto-Slice)' : ''}`,
               normalizedScanName: '',
               topCandidates: [],
             },
@@ -2613,8 +2731,8 @@ export const MassGradingView: React.FC = () => {
         setLjkQueueIndex(0);
         setIsLjkModalOpen(true);
         showToast(
-          'Scan LJK Selesai!',
-          `AI Vision memindai ${scans.length} lembar LJK. Periksa sorotan butir ragu (jika ada) lalu klik Simpan Nilai.`,
+          'Scan LJK 5x10 Selesai!',
+          `AI Vision memindai ${scans.length} lembar LJK dan langsung mengisikan jawaban ke form SiMantri.`,
           'success'
         );
       } catch (err: any) {
@@ -2627,7 +2745,7 @@ export const MassGradingView: React.FC = () => {
         setVisionLoadingStage('');
       }
     },
-    [currentMaxQ, visionPrecisionMode, showToast]
+    [currentMaxQ, visionPrecisionMode, showToast, handleSetStudentAnswerString]
   );
 
   const handleUpdateLjkAnswer = useCallback((scanId: string, nomor: number, value: LjkAnswerValue) => {
@@ -2648,6 +2766,19 @@ export const MassGradingView: React.FC = () => {
               }
             : item
         );
+
+        // Sinkron real-time langsung ke state form lembar jawaban siswa di SiMantri
+        if (scan.selectedStudentId) {
+          const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 50));
+          const updatedSeq = Array.from({ length: totalSoal }, (_, idx) => {
+            const v = nextJawaban[String(idx + 1)] || 'KOSONG';
+            if (v === 'GANDA') return 'G';
+            if (v === 'KOSONG') return '-';
+            return v;
+          }).join('');
+          handleSetStudentAnswerString(scan.selectedStudentId, updatedSeq);
+        }
+
         return {
           ...scan,
           jawaban: nextJawaban,
@@ -2656,16 +2787,29 @@ export const MassGradingView: React.FC = () => {
         };
       })
     );
-  }, []);
+  }, [currentMaxQ, handleSetStudentAnswerString]);
 
   const handleChangeLjkStudent = useCallback((scanId: string, studentId: string) => {
     setLjkVerificationQueue((prev) =>
-      prev.map((scan) => (scan.id === scanId ? { ...scan, selectedStudentId: studentId } : scan))
+      prev.map((scan) => {
+        if (scan.id !== scanId) return scan;
+        if (studentId) {
+          const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 50));
+          const autoSeq = Array.from({ length: totalSoal }, (_, idx) => {
+            const v = scan.jawaban[String(idx + 1)] || 'KOSONG';
+            if (v === 'GANDA') return 'G';
+            if (v === 'KOSONG') return '-';
+            return v;
+          }).join('');
+          handleSetStudentAnswerString(studentId, autoSeq);
+        }
+        return { ...scan, selectedStudentId: studentId };
+      })
     );
     if (studentId) {
       setSelectedStudentId(studentId);
     }
-  }, []);
+  }, [currentMaxQ, handleSetStudentAnswerString]);
 
   const handleNavigateLjkQueue = useCallback((direction: 'prev' | 'next') => {
     setLjkQueueIndex((idx) => {
@@ -2774,7 +2918,8 @@ export const MassGradingView: React.FC = () => {
           const proc = await processVisionCapture(imagesArr[i], {
             mode: 'ASAS',
             applyRoiCrop: false,
-            maxDimension: 1800,
+            maxDimension: 2048,
+            jpegQuality: 0.94,
           });
           processedPages.push({
             id: `webrtc-ljk-${Date.now()}-${i}`,
@@ -4264,91 +4409,92 @@ export const MassGradingView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Sandingan Grid: Question by Question (Answer Key on Top, 5 Letters ABCDE below) */}
+                  {/* Sandingan Grid 5 Kolom LJK Fisik: (1-10 | 11-20 | 21-30 | 31-40 | 41-50) */}
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                      <span>Rincian Butir Soal 1 s.d {currentMaxQ} (Disandingkan dengan Kunci):</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+                      <span>Grid 5 Kolom Jawaban LJK (1–10 | 11–20 | 21–30 | 31–40 | 41–50):</span>
                       <span className="text-[11px] text-slate-500 font-normal">Klik huruf A, B, C, D, E untuk memilih/mengubah</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 max-h-80 overflow-y-auto p-2 bg-slate-50/70 rounded-2xl border border-slate-200">
-                      {Array.from({ length: currentMaxQ }, (_, idx) => {
-                        const qNum = idx + 1;
-                        const kChar = getMCQKey(qNum);
-                        const sAns = activeStudentAnswersArray[idx] || '';
-                        const isGanda = sAns === 'G';
-                        const isAnswered = sAns !== '' && sAns !== '-' && !isGanda;
-                        const isMatch = isAnswered && sAns === kChar;
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 max-h-[28rem] overflow-y-auto p-2.5 bg-slate-50/70 rounded-2xl border border-slate-200">
+                      {Array.from({ length: Math.ceil(currentMaxQ / 10) }, (_, colIdx) => {
+                        const startNum = colIdx * 10 + 1;
+                        const endNum = Math.min(currentMaxQ, (colIdx + 1) * 10);
+                        const colNums = Array.from(
+                          { length: Math.max(0, endNum - startNum + 1) },
+                          (_, offset) => startNum + offset
+                        );
 
                         return (
                           <div
-                            key={qNum}
-                            className={`p-2.5 rounded-xl border text-xs space-y-2 transition-colors ${
-                              isGanda
-                                ? 'bg-amber-50/80 border-amber-300 text-amber-950 shadow-2xs'
-                                : !isAnswered
-                                ? 'bg-white border-slate-200'
-                                : isMatch
-                                ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 shadow-2xs'
-                                : 'bg-rose-50/70 border-rose-300 text-rose-950 shadow-2xs'
-                            }`}
+                            key={`main-col-${colIdx}`}
+                            className="bg-white rounded-xl border border-slate-200 p-2 space-y-1.5 min-w-0 shadow-2xs"
                           >
-                            {/* Question Header & Key */}
-                            <div className="flex items-center justify-between pb-1.5 border-b border-current/10">
-                              <span className="font-extrabold text-slate-800">No. {qNum}</span>
-                              <div className="flex items-center gap-1">
-                                <span className="text-[10px] font-bold text-slate-500">Kunci:</span>
-                                <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white font-black text-[11px]">
-                                  {kChar}
-                                </span>
-                              </div>
+                            <div className="flex items-center justify-between px-1.5 py-1 border-b border-slate-200 text-[11px] font-extrabold text-slate-700 bg-slate-50 rounded-t-lg">
+                              <span>Kolom {colIdx + 1}</span>
+                              <span className="font-mono text-indigo-700 tabular-nums">
+                                {startNum}–{endNum}
+                              </span>
                             </div>
 
-                            {/* 5 Letters ABCDE Options for Student */}
-                            <div className="flex items-center justify-between gap-1">
-                              {['A', 'B', 'C', 'D', 'E'].map((opt) => {
-                                const isSelected = sAns === opt;
-                                return (
-                                  <button
-                                    key={opt}
-                                    type="button"
-                                    onClick={() => {
-                                      if (!selectedStudent) return;
-                                      handleSetStudentAnswer(selectedStudent.id, qNum, opt);
-                                    }}
-                                    className={`flex-1 py-1 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                                      isSelected
-                                        ? opt === kChar
-                                          ? 'bg-emerald-600 text-white shadow-xs scale-105'
-                                          : 'bg-rose-600 text-white shadow-xs scale-105'
-                                        : 'bg-white hover:bg-slate-200 text-slate-700 border border-slate-200'
-                                    }`}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
-                            </div>
+                            {colNums.map((qNum) => {
+                              const idx = qNum - 1;
+                              const kChar = getMCQKey(qNum);
+                              const sAns = activeStudentAnswersArray[idx] || '';
+                              const isGanda = sAns === 'G';
+                              const isAnswered = sAns !== '' && sAns !== '-' && !isGanda;
+                              const isMatch = isAnswered && sAns === kChar;
 
-                            {/* Status label */}
-                            <div className="flex items-center justify-between text-[10px] font-bold pt-0.5">
-                              <span>Pilihan: {isGanda ? 'GANDA' : sAns || '-'}</span>
-                              {isGanda ? (
-                                <span className="text-amber-800 flex items-center gap-0.5">
-                                  <AlertTriangle className="w-3 h-3" /> Ganda
-                                </span>
-                              ) : !isAnswered ? (
-                                <span className="text-slate-400">Belum diisi</span>
-                              ) : isMatch ? (
-                                <span className="text-emerald-700 flex items-center gap-0.5">
-                                  <Check className="w-3 h-3" /> Cocok
-                                </span>
-                              ) : (
-                                <span className="text-rose-700 flex items-center gap-0.5">
-                                  <X className="w-3 h-3" /> Salah
-                                </span>
-                              )}
-                            </div>
+                              return (
+                                <div
+                                  key={qNum}
+                                  className={`p-1.5 rounded-lg border text-xs space-y-1 transition-colors ${
+                                    isGanda
+                                      ? 'bg-amber-50/80 border-amber-300 text-amber-950'
+                                      : !isAnswered
+                                      ? 'bg-slate-50 border-slate-200'
+                                      : isMatch
+                                      ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+                                      : 'bg-rose-50/80 border-rose-300 text-rose-950'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="font-extrabold text-slate-800 tabular-nums">#{qNum}</span>
+                                    <div className="flex items-center gap-1">
+                                      <span className="text-[9px] font-bold text-slate-500">K:</span>
+                                      <span className="px-1 py-0.2 rounded bg-indigo-600 text-white font-black text-[10px]">
+                                        {kChar}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-5 gap-1">
+                                    {['A', 'B', 'C', 'D', 'E'].map((opt) => {
+                                      const isSelected = sAns === opt;
+                                      return (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          onClick={() => {
+                                            if (!selectedStudent) return;
+                                            handleSetStudentAnswer(selectedStudent.id, qNum, opt);
+                                          }}
+                                          className={`h-6 rounded-md text-[11px] font-extrabold transition-all cursor-pointer ${
+                                            isSelected
+                                              ? opt === kChar
+                                                ? 'bg-emerald-600 text-white shadow-2xs'
+                                                : 'bg-rose-600 text-white shadow-2xs'
+                                              : 'bg-white hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                          }`}
+                                        >
+                                          {opt}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         );
                       })}

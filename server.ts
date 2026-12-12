@@ -5054,7 +5054,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
   }
 });
 
-// 8c. Patented ASAS LJK Answer Block Scanner (3-Stage Smart Auto-Recovery + Best-Effort Prompt)
+// 8c. Patented ASAS LJK Answer Block Scanner (Grid 5x10 Positional Mapping + Per-Column Schema + Auto-Slice)
 app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
   try {
     const {
@@ -5062,7 +5062,8 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       originalImageBase64,
       includeOriginal = false,
       stage = 1,
-      questionCount = 40,
+      sliceMode = 'full',
+      questionCount = 50,
       precisionMode = 'fast',
       studentName = '',
       subjectName = '',
@@ -5076,9 +5077,10 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     }
 
     const activeStage = Number(stage) === 3 ? 3 : Number(stage) === 2 ? 2 : 1;
-    const activeCount = Math.max(1, Math.min(60, Math.floor(Number(questionCount) || 40)));
+    const activeSliceMode: 'full' | 'left_1_30' | 'right_21_50' =
+      sliceMode === 'left_1_30' || sliceMode === 'right_21_50' ? sliceMode : 'full';
+    const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 50)));
     const isSuperTeliti = precisionMode === 'super_teliti' || activeStage === 3;
-    // Tahap 3 gunakan model lebih kuat (gemini-2.5-pro dengan fallback otomatis jika tidak tersedia)
     const preferredModel =
       activeStage === 3 ? 'gemini-2.5-pro' : isSuperTeliti ? 'gemini-4-neon' : 'gemini-4-hydrogen';
 
@@ -5090,8 +5092,9 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       });
     }
 
-    console.debug('[Gemini Scan ASAS LJK] Memproses gambar:', {
+    console.debug('[Gemini Scan ASAS LJK 5x10] Memproses gambar:', {
       activeStage,
+      activeSliceMode,
       preferredModel,
       activeCount,
       precisionMode,
@@ -5103,103 +5106,141 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     if (activeStage === 3 && originalImageBase64 && typeof originalImageBase64 === 'string') {
       const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
       if (origBase64 && origBase64.length > 1000) {
-        parts.push({ text: '[Eksposur 1: Citra Utuh Full-Frame Asli Tanpa Filter (Detail Alami Goresan Pensil Tipis)]' });
+        parts.push({ text: '[Eksposur 1: Citra LJK Asli Tanpa Filter (Detail Alami Arsiran Pensil 2B)]' });
         parts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
       }
-      parts.push({ text: '[Eksposur 2: Citra Utuh Full-Frame yang Dicerahkan Lembut (Anti Bayangan & Ruangan Redup)]' });
+      parts.push({ text: '[Eksposur 2: Citra LJK dengan Normalisasi Pencahayaan Adaptif (Anti Bayangan/Redup)]' });
+      parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
+    } else if (activeSliceMode === 'left_1_30') {
+      parts.push({ text: '[Potongan Resolusi Penuh KIRI (Kolom 1–3: Nomor 1 sampai 30)]' });
+      parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
+    } else if (activeSliceMode === 'right_21_50') {
+      parts.push({ text: '[Potongan Resolusi Penuh KANAN (Kolom 3–5: Nomor 21 sampai 50)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else if (activeStage === 2) {
-      parts.push({ text: '[Citra Utuh Full-Frame LJK (Cari Lokasi Blok Bulatan Jawaban A–E Secara Mandiri)]' });
+      parts.push({ text: '[Citra Utuh Full-Frame LJK (Temukan Kotak JAWABAN 5x10 Secara Mandiri)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else {
-      parts.push({ text: '[Citra Area Bawah LJK Teroptimasi (Fokus Blok Bulatan Jawaban A–E)]' });
+      parts.push({ text: '[Citra Kotak Jawaban LJK 5x10 (Kolom 1–5, Nomor 1–50)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
       if (includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
         const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
         if (origBase64 && origBase64.length > 1000) {
-          parts.push({ text: '[Citra Asli Area Bawah LJK (Verifikasi Silang Goresan Tipis/Coretan)]' });
+          parts.push({ text: '[Citra Asli Cropped LJK (Verifikasi Silang Arsiran Pensil/Coretan)]' });
           parts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
         }
       }
     }
 
-    const systemInstruction = `Anda adalah Mesin Pengoreksi Computer Vision LJK ASAS Ultra-Tangguh SiMantri.
+    const systemInstruction = `Anda adalah Mesin Computer Vision OMR Presisi Tinggi LJK Format Baku 5x10 SiMantri.
 
-ATURAN WAJIB "BEST-EFFORT & ZERO-EMPTY":
-1. KONTEKS JUMLAH SOAL MUTLAK:
-   Lembar ini memiliki tepat ${activeCount} nomor soal (nomor 1 hingga ${activeCount}). Wajib kembalikan hasil untuk SETIAP nomor dari 1 hingga ${activeCount} secara berurutan di array "hasilJawaban".
-2. DILARANG MENYERAH PADA GAMBAR KURANG JELAS:
-   JANGAN PERNAH mengembalikan array kosong selama masih ada bayangan baris nomor, kolom, atau bulatan huruf A–E yang terlihat walau buram, miring, terpotong pinggir, berbayang, atau pencahayaan redup. Gunakan penalaran spasial (rekonstruksi baris & kolom vertikal) untuk membaca jawaban sebaik mungkin.
-   Hanya boleh mengembalikan "hasilJawaban": [] jika gambar benar-benar tidak berisi kertas/dokumen LJK sama sekali (misal meja polos atau lensa tertutup tangan).
-3. TOLERANSI MAKSIMAL BENTUK TANDA & CAHAYA:
-   Baca tanda sekecil/setipis apa pun secara sah:
-   - "BULATAN_PENUH": Bulatan dihitamkan/diarsir penuh pensil 2B atau pulpen.
-   - "ARSIRAN_SEBAGIAN": Arsiran pensil tipis, redup, tidak penuh, atau setengah bulatan.
-   - "SILANG": Tanda silang (X) pada bulatan/huruf.
-   - "CENTANG": Tanda centang (✓) pada bulatan/huruf.
-   - "LAINNYA": Lingkaran luar mengitari huruf, titik tebal, coretan pensil redup, maupun tanda di bawah bayangan tangan.
-   - "TIDAK_ADA": Jika benar-benar bersih tanpa tanda apapun -> "jawaban": "KOSONG".
-4. PENANGANAN NOMOR BURAM / MERAGUKAN:
-   - Apabila suatu nomor benar-benar buram atau meragukan, TETAP masukkan nomor tersebut ke "hasilJawaban" dengan tebakan visual terbaik (atau "KOSONG" jika tampak bersih), lalu set "confidence" rendah (40–70) dan "needsReview": true.
-   - Jika satu opsi dicoret jelas dan ada opsi lain ditandai mantap -> pilih opsi pengganti, set "needsReview": true, tulis catatan singkat.
-   - Jika dua atau lebih opsi memiliki tanda sama kuat tanpa coretan pembatalan -> "jawaban": "GANDA", "needsReview": true.`;
+ATURAN MUTLAK PEMBACAAN LJK 5x10 (WAJIB DIPATUHI 100%):
+
+1. JANGKAR AREA (ANCHOR DETECTION):
+   Temukan kotak persegi panjang besar berbingkai garis hitam tepat di bawah tajuk "JAWABAN (Pilih Jawaban Yang Paling Benar)".
+
+2. ELEMEN WAJIB DIABAIKAN (STRICT IGNORE LIST):
+   a. ABAIKAN seluruh bulatan identitas di ATAS teks "JAWABAN" (seperti baris angka 7/Z, jurusan IPS/IPA, kelas, nama, nomor peserta, tanggal lahir, kode soal).
+   b. ABAIKAN 2 bulatan hitam lubang perforasi/binder yang berada di LUAR garis bawah kotak jawaban.
+   c. ABAIKAN coretan, titik pensil, noda tinta, atau tanda ceklis kecil yang berada di kolom angka nomor soal (di sebelah kiri bulatan pertama/A). HANYA evaluasi 5 posisi bulatan yang sejajar vertikal di tiap kolom!
+
+3. PEMETAAN POSISI MUTLAK (ANTI-SALAH BACA HURUF FOTOKOPI):
+   - Di dalam kotak utama terdapat TEPAT 5 kolom vertikal dari kiri ke kanan, dan setiap kolom memiliki TEPAT 10 baris dari atas ke bawah:
+     * kolom1_1_10: nomor 1 sampai 10 (urut atas ke bawah)
+     * kolom2_11_20: nomor 11 sampai 20 (urut atas ke bawah)
+     * kolom3_21_30: nomor 21 sampai 30 (urut atas ke bawah)
+     * kolom4_31_40: nomor 31 sampai 40 (urut atas ke bawah)
+     * kolom5_41_50: nomor 41 sampai 50 (urut atas ke bawah)
+   - JANGAN mengandalkan pembacaan angka cetak yang pudar atau huruf di dalam bulatan (cetakan fotokopi sering membuat huruf E terlihat seperti F atau C terlihat pudar).
+   - Gunakan INDEKS URUTAN BARIS (1–10 dari atas ke bawah) dan INDEKS POSISI HORIZONTAL 5 BULATAN dari kiri ke kanan di dalam kolom tersebut:
+     * Bulatan ke-1 (paling kiri) = "A"
+     * Bulatan ke-2 = "B"
+     * Bulatan ke-3 = "C"
+     * Bulatan ke-4 = "D"
+     * Bulatan ke-5 (paling kanan) = "E"
+
+4. TOLERANSI PENUH TANDA & PENCAHAYAAN:
+   - Pada setiap baris, bandingkan tingkat kegelapan/kepadatan piksel di dalam kelima bulatan [A, B, C, D, E] secara relatif terhadap satu sama lain pada baris tersebut (meskipun pencahayaan ruangan redup, gelap, atau sangat terang).
+   - Bulatan yang terisi lebih gelap (baik hitam penuh 2B, arsir pensil tipis/sebagian, silang X, centang, maupun lingkaran penuh) adalah jawaban sahnya.
+   - Jika benar-benar seluruh 5 bulatan putih/bersih identik -> "KOSONG".
+   - Jika ada 2 bulatan terisi sama gelap tanpa indikasi coretan pembatalan -> "GANDA", "needsReview": true.
+   - Jika satu opsi tampak dicoret/dihapus dan ada opsi lain terisi jauh lebih gelap -> pilih opsi pengganti, set "needsReview": true.
+
+5. BATAS SOAL AKTIF & ZERO-EMPTY:
+   Bacalah seluruh kolom yang berisi nomor 1 hingga ${activeCount} secara lengkap tanpa ada yang terlewati. Hanya boleh mengosongkan semua kolom jika gambar sama sekali bukan kertas LJK (misal meja polos atau lensa tertutup).`;
 
     const stageDirective =
-      activeStage === 3
-        ? `MODE SUPER TELITI DUAL-IMAGE (TAHAP 3): Bandingkan KEDUA eksposur gambar utuh di atas (asli vs versi dicerahkan) untuk menembus bayangan gelap, gambar miring, atau arsiran pensil sangat samar, lalu rekonstruksi seluruh jawaban nomor 1 sampai ${activeCount}.`
+      activeSliceMode === 'left_1_30'
+        ? `MODE ZOOM POTONGAN KIRI (KOLOM 1–3, NOMOR 1 s.d. ${Math.min(30, activeCount)}): Fokus penuh pada 3 kolom yang tampak dari kiri ke kanan (Kolom 1 = 1–10, Kolom 2 = 11–20, Kolom 3 = 21–30). Isi array kolom1_1_10, kolom2_11_20, dan kolom3_21_30 secara presisi baris demi baris; biarkan kolom4_31_40 dan kolom5_41_50 sebagai [].`
+        : activeSliceMode === 'right_21_50'
+        ? `MODE ZOOM POTONGAN KANAN (KOLOM 3–5, NOMOR 21 s.d. ${activeCount}): Fokus penuh pada 3 kolom yang tampak dari kiri ke kanan (Kolom 3 = 21–30, Kolom 4 = 31–40, Kolom 5 = 41–50). Isi array kolom3_21_30, kolom4_31_40, dan kolom5_41_50 (hingga nomor ${activeCount}) secara presisi baris demi baris; biarkan kolom1_1_10 dan kolom2_11_20 sebagai [].`
+        : activeStage === 3
+        ? `MODE SUPER TELITI DUAL-IMAGE (TAHAP 3): Bandingkan kedua eksposur LJK di atas (asli vs normalisasi pencahayaan adaptif) lalu baca secara presisi seluruh kolom 1 s.d. 5 untuk nomor 1 hingga ${activeCount}.`
         : activeStage === 2
-        ? `MODE PEMULIHAN FULL-FRAME (TAHAP 2): Pindai seluruh gambar dokumen ini, temukan sendiri lokasi blok jawaban pilihan ganda A–E (biasanya di bagian bawah kertas) meskipun posisinya miring, terpotong pinggir, berbayang, atau pencahayaan redup, lalu ekstrak seluruh jawaban nomor 1 sampai ${activeCount}.`
-        : `MODE ROI CEPAT (TAHAP 1): Pindai matriks jawaban pilihan ganda A–E pada gambar terlampir untuk nomor 1 sampai ${activeCount}.`;
+        ? `MODE PEMULIHAN FULL-FRAME (TAHAP 2): Temukan kotak "JAWABAN (Pilih Jawaban Yang Paling Benar)" di lembar LJK ini, abaikan seluruh bulatan identitas atas & 2 lubang perforasi bawah, lalu ekstrak seluruh jawaban nomor 1 hingga ${activeCount} per kolom.`
+        : `MODE GRID 5x10 PRESISI (TAHAP 1): Evaluasi tepat 5 kolom x 10 baris di dalam kotak JAWABAN dan ekstrak seluruh jawaban nomor 1 hingga ${activeCount} per kolom.`;
 
     const prompt = `${stageDirective}
 
 Target Penilaian: Nomor 1 hingga ${activeCount}${studentName ? `, Siswa: ${studentName}` : ''}${subjectName ? `, Mapel: ${subjectName}` : ''}.
-Lembar ini memiliki tepat ${activeCount} nomor soal (nomor 1 hingga ${activeCount}). Wajib kembalikan hasil untuk setiap nomor dari 1 hingga ${activeCount} secara berurutan.
 
-Evaluasi kualitas foto ke "kualitasGambar" ("BAIK" | "CUKUP" | "KURANG") dan beri "peringatanUmum" jika foto buram/gelap/miring (atau string kosong jika baik).
-Untuk setiap nomor 1 s.d. ${activeCount} di array "hasilJawaban":
-- "nomor": integer 1..${activeCount}
+Kembalikan JSON dengan properti:
+- "kualitasGambar": "BAIK" | "CUKUP" | "KURANG"
+- "peringatanUmum": string singkat (kosong "" jika gambar terbaca jelas)
+- "kolom1_1_10": array butir nomor 1..10 (urut baris atas ke bawah)
+- "kolom2_11_20": array butir nomor 11..20 (urut baris atas ke bawah)
+- "kolom3_21_30": array butir nomor 21..30 (urut baris atas ke bawah)
+- "kolom4_31_40": array butir nomor 31..40 (urut baris atas ke bawah; isi [] jika activeCount <= 30 atau potongan kiri)
+- "kolom5_41_50": array butir nomor 41..50 (urut baris atas ke bawah hingga ${activeCount}; isi [] jika activeCount <= 40 atau potongan kiri)
+
+Setiap elemen item berisi:
+- "nomor": integer (sesuai posisi baris pada kolom tersebut)
 - "jawaban": "A" | "B" | "C" | "D" | "E" | "KOSONG" | "GANDA"
-- "jenisTanda": "BULATAN_PENUH" | "ARSIRAN_SEBAGIAN" | "SILANG" | "CENTANG" | "LAINNYA" | "TIDAK_ADA"
-- "confidence": integer 0..100 (gunakan 40-70 bila buram/ragu)
-- "needsReview": boolean (true jika ragu, confidence < 85, buram, ada coretan, atau GANDA)
-- "catatan": string singkat (isi string kosong jika normal)
-
-Set "totalTerdeteksi" sama dengan panjang array "hasilJawaban".`;
+- "confidence": integer 0..100
+- "needsReview": boolean (true bila confidence < 80, tanda ganda/coretan, atau meragukan)
+- "catatan": string singkat (kosong "" bila jelas)`;
 
     parts.push({ text: prompt });
+
+    const columnItemSchema = {
+      type: Type.OBJECT,
+      properties: {
+        nomor: { type: Type.INTEGER },
+        jawaban: { type: Type.STRING },
+        confidence: { type: Type.INTEGER },
+        needsReview: { type: Type.BOOLEAN },
+        catatan: { type: Type.STRING },
+      },
+      required: ['nomor', 'jawaban', 'confidence', 'needsReview'],
+    };
 
     const { response, responseText, usedModel } = await generateContentWithFallback({
       preferredModel,
       contents: { parts },
       config: {
         temperature: 0.0,
-        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM },
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            totalTerdeteksi: { type: Type.INTEGER },
             kualitasGambar: { type: Type.STRING },
             peringatanUmum: { type: Type.STRING },
-            hasilJawaban: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  nomor: { type: Type.INTEGER },
-                  jawaban: { type: Type.STRING },
-                  jenisTanda: { type: Type.STRING },
-                  confidence: { type: Type.INTEGER },
-                  needsReview: { type: Type.BOOLEAN },
-                  catatan: { type: Type.STRING },
-                },
-                required: ['nomor', 'jawaban', 'jenisTanda', 'confidence', 'needsReview', 'catatan'],
-              },
-            },
+            kolom1_1_10: { type: Type.ARRAY, items: columnItemSchema },
+            kolom2_11_20: { type: Type.ARRAY, items: columnItemSchema },
+            kolom3_21_30: { type: Type.ARRAY, items: columnItemSchema },
+            kolom4_31_40: { type: Type.ARRAY, items: columnItemSchema },
+            kolom5_41_50: { type: Type.ARRAY, items: columnItemSchema },
           },
-          required: ['totalTerdeteksi', 'kualitasGambar', 'peringatanUmum', 'hasilJawaban'],
+          required: [
+            'kualitasGambar',
+            'kolom1_1_10',
+            'kolom2_11_20',
+            'kolom3_21_30',
+            'kolom4_31_40',
+            'kolom5_41_50',
+          ],
         },
       },
     });
@@ -5208,9 +5249,9 @@ Set "totalTerdeteksi" sama dengan panjang array "hasilJawaban".`;
     const normalizedData = parseAndNormalizeLJKResponse(rawResponseText, activeCount);
 
     if (normalizedData.hasilJawaban.length === 0) {
-      console.warn(`[Gemini Scan ASAS LJK Stage ${activeStage}] 0 item jawaban terdeteksi. Raw Gemini snippet:`, rawResponseText.slice(0, 600));
+      console.warn(`[Gemini Scan ASAS LJK Stage ${activeStage} / ${activeSliceMode}] 0 item jawaban terdeteksi. Raw Gemini snippet:`, rawResponseText.slice(0, 600));
     } else {
-      console.debug(`[Gemini Scan ASAS LJK Stage ${activeStage}] Selesai:`, {
+      console.debug(`[Gemini Scan ASAS LJK Stage ${activeStage} / ${activeSliceMode}] Selesai:`, {
         usedModel,
         totalTerdeteksi: normalizedData.totalTerdeteksi,
         kualitasGambar: normalizedData.kualitasGambar,
@@ -5220,6 +5261,7 @@ Set "totalTerdeteksi" sama dengan panjang array "hasilJawaban".`;
     return res.json({
       success: true,
       stage: activeStage,
+      sliceMode: activeSliceMode,
       usedModel,
       precisionMode: isSuperTeliti ? 'super_teliti' : precisionMode,
       data: normalizedData,

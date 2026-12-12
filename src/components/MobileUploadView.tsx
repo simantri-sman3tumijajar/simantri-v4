@@ -951,9 +951,9 @@ export const MobileUploadView: React.FC = () => {
         roi: viewportRoi,
         roiElement: roiBoxRef.current,
         applyRoiCrop: true,
-        safetyPaddingRatio: 0.135,
-        maxDimension: isLjkMode ? 1800 : 1920,
-        jpegQuality: 0.93,
+        safetyPaddingRatio: 0.09,
+        maxDimension: 2048,
+        jpegQuality: 0.94,
         digitalZoom: softwareDigitalZoom,
       });
 
@@ -974,7 +974,7 @@ export const MobileUploadView: React.FC = () => {
     }
   }, [isLjkMode, hwZoomRange, zoomValue, autoSendAfterCapture, sendImageListToLaptop]);
 
-  // Real-time Brightness + Laplacian Sharpness Quality Sensor & Optional Auto-Capture
+  // Real-time Brightness-Agnostic Clarity & Stability Quality Sensor & Auto-Capture (~0.6s)
   useEffect(() => {
     if (!liveCameraActive) {
       if (qualityTimerRef.current !== null) {
@@ -988,14 +988,14 @@ export const MobileUploadView: React.FC = () => {
     qualityTimerRef.current = window.setInterval(() => {
       const video = videoRef.current;
       if (!validateVideoElementReady(video)) return;
-      const metrics = analyzeVideoFrameQuality(video!, roi);
+      const metrics = analyzeVideoFrameQuality(video!, roi, roiBoxRef.current);
       setQuality(metrics);
 
       if (autoCaptureEnabled && !isCompressing && !isSending) {
         const now = Date.now();
         if (metrics.isReadyToCapture && now - autoCaptureCooldownRef.current > 2400) {
           stableStreakRef.current += 1;
-          if (stableStreakRef.current >= 5) {
+          if (stableStreakRef.current >= 4) {
             stableStreakRef.current = 0;
             autoCaptureCooldownRef.current = now;
             handleCaptureLiveFrame();
@@ -1006,7 +1006,7 @@ export const MobileUploadView: React.FC = () => {
       } else {
         stableStreakRef.current = 0;
       }
-    }, 180);
+    }, 150);
 
     return () => {
       if (qualityTimerRef.current !== null) {
@@ -1030,8 +1030,8 @@ export const MobileUploadView: React.FC = () => {
           const proc = await processVisionCapture(file, {
             mode: 'ASAS',
             applyRoiCrop: false,
-            maxDimension: 1800,
-            jpegQuality: 0.93,
+            maxDimension: 2048,
+            jpegQuality: 0.94,
           });
           if (proc.optimizedDataUrl) newImages.push(proc.optimizedDataUrl);
         } else {
@@ -1325,13 +1325,13 @@ export const MobileUploadView: React.FC = () => {
                     className={`inline-flex items-center gap-1.5 font-extrabold ${
                       quality.isReadyToCapture
                         ? 'text-emerald-300'
-                        : quality.isLowLight
+                        : quality.isBlurry
                           ? 'text-amber-300'
-                          : 'text-rose-300'
+                          : 'text-sky-300'
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>{quality.lightWarning || quality.focusLabel}</span>
+                    <span>{quality.focusLabel}</span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     {torchSupported && (
@@ -1393,22 +1393,35 @@ export const MobileUploadView: React.FC = () => {
 
                   {/* ROI Overlay */}
                   {isLjkMode ? (
-                    <div className="absolute inset-0 pointer-events-none">
+                    <div className="absolute inset-0 pointer-events-none overflow-hidden">
                       <div
                         ref={roiBoxRef}
                         style={{
-                          left: `${ASAS_DEFAULT_ROI.x * 100}%`,
-                          top: `${ASAS_DEFAULT_ROI.y * 100}%`,
-                          width: `${ASAS_DEFAULT_ROI.w * 100}%`,
-                          height: `${ASAS_DEFAULT_ROI.h * 100}%`,
+                          bottom: '12%',
                           boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.58)',
                         }}
-                        className="absolute border-2 border-emerald-400 rounded-xl"
+                        className={`absolute left-[3%] w-[94%] aspect-[3.35/1] max-h-[72%] border-2 rounded-xl transition-colors ${
+                          quality.isReadyToCapture ? 'border-emerald-400' : 'border-sky-300/90'
+                        }`}
                       >
-                        <div className="absolute -top-6 inset-x-0 text-center">
-                          <span className="inline-block bg-emerald-600/95 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-md shadow">
-                            Arahkan ke AREA BAWAH LJK (Blok Jawaban A–E)
+                        <div className="absolute top-[9%] inset-x-1 border-t border-dashed border-amber-300/80 flex justify-center">
+                          <span className="-mt-2 px-1.5 py-0.5 rounded bg-slate-950/80 text-amber-200 text-[8px] font-bold whitespace-nowrap">
+                            Sejajarkan garis atas kotak JAWABAN di sini
                           </span>
+                        </div>
+                        <div className="absolute inset-0 grid grid-cols-5">
+                          {['1-10', '11-20', '21-30', '31-40', '41-50'].map((rangeLabel, colIdx) => (
+                            <div
+                              key={rangeLabel}
+                              className={`h-full flex items-end justify-center pb-0.5 ${
+                                colIdx < 4 ? 'border-r border-emerald-300/35' : ''
+                              }`}
+                            >
+                              <span className="px-1 rounded bg-slate-950/65 text-emerald-200 text-[8px] font-mono font-bold">
+                                {rangeLabel}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     </div>

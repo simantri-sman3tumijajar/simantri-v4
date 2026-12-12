@@ -159,12 +159,15 @@ function unwrapParsedPayload(input: unknown): Record<string, any> {
   if (Array.isArray(input)) {
     if (input.length === 0) return {};
     const first = input[0];
-    // Jika elemen memiliki key hasilJawaban / jawaban / data, perlakukan sebagai wrapper
+    // Jika elemen memiliki key hasilJawaban / kolom1_1_10 / jawaban / data, perlakukan sebagai wrapper
     if (
       first &&
       typeof first === 'object' &&
       ('hasilJawaban' in first ||
         'hasil_jawaban' in first ||
+        'kolom1_1_10' in first ||
+        'kolom2_11_20' in first ||
+        'kolom3_21_30' in first ||
         'answers' in first ||
         'data' in first ||
         'result' in first)
@@ -190,8 +193,16 @@ function unwrapParsedPayload(input: unknown): Record<string, any> {
   return obj;
 }
 
+const COLUMN_SPECS: Array<{ keys: string[]; start: number; end: number }> = [
+  { keys: ['kolom1_1_10', 'kolom1', 'col1'], start: 1, end: 10 },
+  { keys: ['kolom2_11_20', 'kolom2', 'col2'], start: 11, end: 20 },
+  { keys: ['kolom3_21_30', 'kolom3', 'col3'], start: 21, end: 30 },
+  { keys: ['kolom4_31_40', 'kolom4', 'col4'], start: 31, end: 40 },
+  { keys: ['kolom5_41_50', 'kolom5', 'col5'], start: 41, end: 50 },
+];
+
 /**
- * Parser & normalizer defensif untuk seluruh variasi respons Gemini AI Vision / API LJK ASAS.
+ * Parser & normalizer defensif untuk respons Grid 5x10 per-kolom maupun legacy hasilJawaban.
  * Dijamin selalu mengembalikan objek AsasVisionScanResult yang terstruktur (tidak pernah undefined).
  */
 export function parseAndNormalizeLJKResponse(
@@ -206,7 +217,79 @@ export function parseAndNormalizeLJKResponse(
   }
 
   const parsed = unwrapParsedPayload(parsedRaw);
+  const deduped = new Map<number, AsasVisionAnswerItem>();
 
+  const pushItem = (item: any, fallbackNomor?: number) => {
+    if (!item || typeof item !== 'object') return;
+    const rawNum = Number(item.nomor ?? item.no ?? item.number);
+    const nomor =
+      Number.isFinite(rawNum) && rawNum >= 1 && rawNum <= safeMaxQ
+        ? Math.floor(rawNum)
+        : fallbackNomor && fallbackNomor >= 1 && fallbackNomor <= safeMaxQ
+          ? fallbackNomor
+          : NaN;
+
+    if (!Number.isInteger(nomor) || nomor < 1 || nomor > safeMaxQ) return;
+    if (deduped.has(nomor)) return;
+
+    const jawaban = normalizeAnswerCode(item.jawaban ?? item.answer ?? item.opsi);
+    const hasExplicitMark =
+      item.jenisTanda !== undefined && item.jenisTanda !== null && String(item.jenisTanda).trim() !== '';
+    const jenisTanda = hasExplicitMark
+      ? normalizeMarkStyle(item.jenisTanda)
+      : jawaban === 'KOSONG'
+        ? 'TIDAK_ADA'
+        : 'LAINNYA';
+
+    const rawConfidence = Number(item.confidence);
+    const confidence = Number.isFinite(rawConfidence)
+      ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
+      : 88;
+
+    const catatan = String(item.catatan ?? item.note ?? '').trim();
+    const needsReview =
+      Boolean(item.needsReview) ||
+      confidence < 80 ||
+      jawaban === 'KOSONG' ||
+      jawaban === 'GANDA' ||
+      Boolean(catatan && /coret|hapus|ragu|tipis|ganda/i.test(catatan));
+
+    deduped.set(nomor, {
+      nomor,
+      jawaban,
+      jenisTanda,
+      confidence,
+      needsReview,
+      catatan,
+    });
+  };
+
+  // 1. Prioritaskan format Grid 5x10 per-kolom (kolom1_1_10 s/d kolom5_41_50)
+  let foundPerColumnData = false;
+  for (const col of COLUMN_SPECS) {
+    let colArr: any[] | null = null;
+    for (const k of col.keys) {
+      if (Array.isArray(parsed?.[k]) && parsed[k].length > 0) {
+        colArr = parsed[k];
+        break;
+      }
+    }
+    if (!colArr) continue;
+    foundPerColumnData = true;
+    colArr.forEach((item, idx) => {
+      const posNum = col.start + idx;
+      const rawNum = Number(item?.nomor ?? item?.no ?? item?.number);
+      const validPosNum =
+        Number.isFinite(rawNum) && rawNum >= col.start && rawNum <= col.end
+          ? Math.floor(rawNum)
+          : posNum <= col.end
+            ? posNum
+            : undefined;
+      pushItem(item, validPosNum);
+    });
+  }
+
+  // 2. Fallback / gabungkan bila ada hasilJawaban / hasil_jawaban / jawaban / answers
   let rawAnswersCandidate: unknown =
     parsed?.hasilJawaban ||
     parsed?.hasil_jawaban ||
@@ -214,7 +297,6 @@ export function parseAndNormalizeLJKResponse(
     parsed?.answers ||
     [];
 
-  // Jika backend/model mengembalikan objek map {"1": "A", "2": "B"} pada alias `jawaban`
   if (
     rawAnswersCandidate &&
     !Array.isArray(rawAnswersCandidate) &&
@@ -228,43 +310,10 @@ export function parseAndNormalizeLJKResponse(
     );
   }
 
-  const rawList: any[] = Array.isArray(rawAnswersCandidate) ? rawAnswersCandidate : [];
-  const deduped = new Map<number, AsasVisionAnswerItem>();
-
-  for (const item of rawList) {
-    if (!item || typeof item !== 'object') continue;
-    const nomor = Math.floor(Number(item.nomor ?? item.no ?? item.number));
-    if (!Number.isInteger(nomor) || nomor < 1 || nomor > safeMaxQ) continue;
-    if (deduped.has(nomor)) continue;
-
-    const jawaban = normalizeAnswerCode(item.jawaban ?? item.answer ?? item.opsi);
-    const hasExplicitMark =
-      item.jenisTanda !== undefined && item.jenisTanda !== null && String(item.jenisTanda).trim() !== '';
-    const jenisTanda = hasExplicitMark
-      ? normalizeMarkStyle(item.jenisTanda)
-      : 'LAINNYA';
-
-    const rawConfidence = Number(item.confidence);
-    const confidence = Number.isFinite(rawConfidence)
-      ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
-      : 85;
-
-    const catatan = String(item.catatan ?? item.note ?? '').trim();
-    const needsReview =
-      Boolean(item.needsReview) ||
-      confidence < 85 ||
-      jawaban === 'KOSONG' ||
-      jawaban === 'GANDA' ||
-      Boolean(catatan && /coret|hapus|ragu|tipis|ganda/i.test(catatan));
-
-    deduped.set(nomor, {
-      nomor,
-      jawaban,
-      jenisTanda,
-      confidence,
-      needsReview,
-      catatan,
-    });
+  if (Array.isArray(rawAnswersCandidate) && (!foundPerColumnData || rawAnswersCandidate.length > 0)) {
+    for (const item of rawAnswersCandidate) {
+      pushItem(item);
+    }
   }
 
   const normalizedArray = Array.from(deduped.values()).sort((a, b) => a.nomor - b.nomor);

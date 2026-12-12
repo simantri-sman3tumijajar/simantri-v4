@@ -13,12 +13,12 @@ export interface NormalizedRoi {
   h: number; // 0..1 height
 }
 
-// ROI Guide Box terstandar untuk ASAS (Area Bawah LJK Blok Jawaban A-E)
+// ROI Guide Box terstandar untuk ASAS (Grid 5 Kolom x 10 Baris, aspek ~3.35:1)
 export const ASAS_DEFAULT_ROI: NormalizedRoi = {
-  x: 0.04,
-  y: 0.44,
-  w: 0.92,
-  h: 0.50,
+  x: 0.03,
+  y: 0.48,
+  w: 0.94,
+  h: 0.36,
 };
 
 // ROI Guide Box terstandar untuk ASTS (Lembar Esai Proporsional A4/F4)
@@ -31,7 +31,9 @@ export const ASTS_DEFAULT_ROI: NormalizedRoi = {
 
 export interface FrameQualityMetrics {
   brightness: number; // 0..255
-  sharpness: number; // 0..100 normalized edge/Laplacian score
+  sharpness: number; // 0..100 normalized Laplacian + Sobel score
+  motionDiff?: number; // frame-to-frame pixel stability diff
+  isStable?: boolean;
   isLowLight: boolean;
   isBlurry: boolean;
   isReadyToCapture: boolean;
@@ -50,7 +52,7 @@ export interface ProcessedVisionCapture {
   mode: VisionScanMode;
 }
 
-export const ROI_SAFETY_PADDING_RATIO = 0.135; // 13.5% safety padding on every side
+export const ROI_SAFETY_PADDING_RATIO = 0.09; // 9% safety padding (8%-10%) around ROI frame
 
 /**
  * Hitung kotak crop piksel sumber secara presisi dengan memperhitungkan CSS `object-fit: cover`
@@ -125,7 +127,6 @@ export function computeCoverRoiCropRect(
         rawCropH = Math.floor(roiRect.height / Math.max(0.0001, scale));
       }
     } else {
-      // Fallback via container/display normalized coordinates when roiElement is omitted
       const relLeft = viewportRoi.x * displayW;
       const relTop = viewportRoi.y * displayH;
       const relW = viewportRoi.w * displayW;
@@ -153,7 +154,7 @@ export function computeCoverRoiCropRect(
     rawCropH = Math.max(32, Math.min(sourceHeight - rawCropY, zoomedH));
   }
 
-  // Safety Padding 12%-15% ke semua sisi agar tepi blok A-E dan nomor soal tidak terpotong
+  // Safety Padding 8%-10% di sekeliling bingkai agar Kolom 1..5 tidak terpotong
   const padRatio = Math.max(0, Math.min(0.25, safetyPaddingRatio));
   const padX = Math.round(rawCropW * padRatio);
   const padY = Math.round(rawCropH * padRatio);
@@ -230,11 +231,18 @@ export function mapViewportRoiToSourceRoi(
 }
 
 /**
- * Real-Time Image Quality Sensor:
- * Mengukur kecerahan rata-rata (Luminance) dan ketajaman (Laplacian edge variance)
- * langsung dari video frame aktif menggunakan canvas kecil untuk performa 60fps yang ringan.
+ * Real-Time Brightness-Agnostic Image Clarity & Stability Sensor:
+ * Mengukur ketajaman (kombinasi Laplacian + Sobel Edge Variance yang dinormalisasi terhadap kontras lokal)
+ * dan stabilitas antar-frame (frame-to-frame motion diff) tanpa pernah memblokir kondisi gelap/terik.
  */
 let _sensorCanvas: HTMLCanvasElement | null = null;
+let _prevSensorGray: Float32Array | null = null;
+let _prevSensorDimKey = '';
+
+export function resetFrameStabilitySensor(): void {
+  _prevSensorGray = null;
+  _prevSensorDimKey = '';
+}
 
 export function validateVideoElementReady(video: HTMLVideoElement | null | undefined): boolean {
   return Boolean(
@@ -264,15 +272,19 @@ function extractBase64PayloadSafe(dataUrl: string): string {
 
 export function analyzeVideoFrameQuality(
   video: HTMLVideoElement,
-  roi?: NormalizedRoi
+  roi?: NormalizedRoi,
+  roiElement?: HTMLElement | null
 ): FrameQualityMetrics {
   const vw = video?.videoWidth || 0;
   const vh = video?.videoHeight || 0;
 
   if (!validateVideoElementReady(video)) {
+    resetFrameStabilitySensor();
     return {
       brightness: 120,
       sharpness: 0,
+      motionDiff: 99,
+      isStable: false,
       isLowLight: false,
       isBlurry: true,
       isReadyToCapture: false,
@@ -281,14 +293,32 @@ export function analyzeVideoFrameQuality(
     };
   }
 
-  const targetRoi = roi || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-  const sx = Math.max(0, Math.min(vw - 1, Math.floor(targetRoi.x * vw)));
-  const sy = Math.max(0, Math.min(vh - 1, Math.floor(targetRoi.y * vh)));
-  const sw = Math.max(1, Math.min(vw - sx, Math.floor(targetRoi.w * vw)));
-  const sh = Math.max(1, Math.min(vh - sy, Math.floor(targetRoi.h * vh)));
+  let sx = 0;
+  let sy = 0;
+  let sw = vw;
+  let sh = vh;
 
-  const sampleW = 180;
-  const sampleH = Math.max(80, Math.min(200, Math.round((sh / Math.max(1, sw)) * sampleW)));
+  if (roiElement) {
+    const rect = computeCoverRoiCropRect(vw, vh, {
+      videoElement: video,
+      roiElement,
+      viewportRoi: roi || ASAS_DEFAULT_ROI,
+      safetyPaddingRatio: 0,
+    });
+    sx = rect.rawCropX;
+    sy = rect.rawCropY;
+    sw = rect.rawCropW;
+    sh = rect.rawCropH;
+  } else {
+    const targetRoi = roi || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+    sx = Math.max(0, Math.min(vw - 1, Math.floor(targetRoi.x * vw)));
+    sy = Math.max(0, Math.min(vh - 1, Math.floor(targetRoi.y * vh)));
+    sw = Math.max(1, Math.min(vw - sx, Math.floor(targetRoi.w * vw)));
+    sh = Math.max(1, Math.min(vh - sy, Math.floor(targetRoi.h * vh)));
+  }
+
+  const sampleW = 200;
+  const sampleH = Math.max(60, Math.min(200, Math.round((sh / Math.max(1, sw)) * sampleW)));
 
   if (!_sensorCanvas) {
     _sensorCanvas = document.createElement('canvas');
@@ -299,12 +329,14 @@ export function analyzeVideoFrameQuality(
   if (!ctx) {
     return {
       brightness: 128,
-      sharpness: 50,
+      sharpness: 60,
+      motionDiff: 0,
+      isStable: true,
       isLowLight: false,
       isBlurry: false,
       isReadyToCapture: true,
       lightWarning: null,
-      focusLabel: 'Siap Pindai',
+      focusLabel: 'Jelas — Membaca Otomatis...',
     };
   }
 
@@ -323,43 +355,88 @@ export function analyzeVideoFrameQuality(
 
   const brightness = Math.round(sumLum / Math.max(1, len));
 
-  // Hitung Laplacian variance pada piksel interior (deteksi ketajaman teks/bulatan LJK)
+  // Kompensasi amplitudo tepi saat ruangan sangat gelap atau terik agar fokus tetap terdeteksi akurat
+  const contrastGain = Math.max(0.9, Math.min(2.05, 132 / Math.max(36, Math.min(185, brightness))));
+
+  // Hitung Laplacian + Sobel Edge Variance untuk ketajaman tepi bulatan/huruf LJK
   let lapSum = 0;
   let lapSqSum = 0;
+  let sobelSum = 0;
+  let sobelSqSum = 0;
   let count = 0;
+
   for (let y = 1; y < sampleH - 1; y++) {
     const rowOff = y * sampleW;
     for (let x = 1; x < sampleW - 1; x++) {
       const idx = rowOff + x;
-      const lap =
-        gray[idx - sampleW] +
-        gray[idx + sampleW] +
-        gray[idx - 1] +
-        gray[idx + 1] -
-        4 * gray[idx];
+      const tl = gray[idx - sampleW - 1];
+      const tc = gray[idx - sampleW];
+      const tr = gray[idx - sampleW + 1];
+      const ml = gray[idx - 1];
+      const mc = gray[idx];
+      const mr = gray[idx + 1];
+      const bl = gray[idx + sampleW - 1];
+      const bc = gray[idx + sampleW];
+      const br = gray[idx + sampleW + 1];
+
+      const lap = (tc + bc + ml + mr - 4 * mc) * contrastGain;
       lapSum += lap;
       lapSqSum += lap * lap;
+
+      const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
+      const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+      const sobel = Math.sqrt(gx * gx + gy * gy) * 0.25 * contrastGain;
+      sobelSum += sobel;
+      sobelSqSum += sobel * sobel;
       count++;
     }
   }
 
   const meanLap = lapSum / Math.max(1, count);
-  const variance = lapSqSum / Math.max(1, count) - meanLap * meanLap;
+  const lapVar = Math.max(0, lapSqSum / Math.max(1, count) - meanLap * meanLap);
+  const meanSobel = sobelSum / Math.max(1, count);
+  const sobelVar = Math.max(0, sobelSqSum / Math.max(1, count) - meanSobel * meanSobel);
 
-  // Normalisasi skor ketajaman 0..100 (kertas LJK/tulisan tajam umumnya variance > 130)
-  const sharpness = Math.max(0, Math.min(100, Math.round((Math.sqrt(Math.max(0, variance)) / 24) * 100)));
-  const isLowLight = brightness < 84;
-  const isBlurry = sharpness < 32;
-  const isReadyToCapture = !isBlurry && brightness >= 60;
+  const combinedEdgeStd = Math.sqrt(lapVar) * 0.6 + Math.sqrt(sobelVar) * 0.4;
+  const sharpness = Math.max(0, Math.min(100, Math.round((combinedEdgeStd / 21) * 100)));
+
+  // Hitung frame-to-frame motion diff untuk kestabilan kamera (deteksi tangan goyang)
+  const dimKey = `${sampleW}x${sampleH}`;
+  let motionDiff = 99;
+  let isStable = false;
+  if (_prevSensorGray && _prevSensorDimKey === dimKey) {
+    let diffSum = 0;
+    // Subsample tiap 2 piksel untuk sangat ringan (<0.2ms)
+    let diffCount = 0;
+    for (let i = 0; i < len; i += 2) {
+      diffSum += Math.abs(gray[i] - _prevSensorGray[i]);
+      diffCount++;
+    }
+    motionDiff = Number((diffSum / Math.max(1, diffCount)).toFixed(2));
+    isStable = motionDiff < 7.5;
+  }
+  _prevSensorGray = gray;
+  _prevSensorDimKey = dimKey;
+
+  const isLowLight = brightness < 72;
+  const isBlurry = sharpness < 30;
+  // BEBAS BATAS CAHAYA: tidak pernah memblokir gelap maupun terang!
+  const isReadyToCapture = !isBlurry && isStable;
 
   return {
     brightness,
     sharpness,
+    motionDiff,
+    isStable,
     isLowLight,
     isBlurry,
     isReadyToCapture,
-    lightWarning: isLowLight ? 'Cahaya redup — aktifkan Flash' : null,
-    focusLabel: isBlurry ? 'Gambar Buram — Tahan Stabil' : 'Fokus Bagus / Siap Pindai',
+    lightWarning: isLowLight ? 'Cahaya redup (Flash opsional — tetap bisa dibaca)' : null,
+    focusLabel: isReadyToCapture
+      ? 'Jelas — Membaca Otomatis...'
+      : isBlurry
+        ? 'Buram — Posisikan LJK & Fokuskan Kamera'
+        : 'Jelas — Tahan Stabil (~0.6 dtk)...',
   };
 }
 
@@ -385,11 +462,10 @@ function loadImageElement(src: string | File | Blob): Promise<HTMLImageElement> 
 }
 
 /**
- * Pra-Pemrosesan Halus & Non-Destruktif (Anti Merusak Arsiran Pensil Tipis):
- * - TANPA hard binarization atau thresholding hitam-putih keras.
- * - Jika foto redup (avgLum < 110), angkat gamma/brightness lembut (gamma 1.25–1.40)
- *   dengan perlindungan highlight agar kertas terang tidak clipping putih polos.
- * - Terapkan penajaman ringan (mild unsharp masking) agar huruf A-E dan tepi bulatan tetap tajam.
+ * Normalisasi Pencahayaan Adaptif Halus (Soft Tiled CLAHE + Adaptive Gamma):
+ * - TANPA hard binarization dan TANPA memperkuat bintik fotokopi menjadi titik hitam palsu.
+ * - Menyeimbangkan separuh kertas yang gelap/berbayang dengan sisi yang terang secara halus (grid 8x4).
+ * - Penajaman berambang derau (noise-gated mild unsharp) menjaga tepi bulatan A-E & arsiran pensil tetap jernih.
  */
 function applyAdaptiveDocumentEnhancement(
   canvas: HTMLCanvasElement,
@@ -410,10 +486,9 @@ function applyAdaptiveDocumentEnhancement(
   const s = srcData.data;
   const d = dstData.data;
 
-  // Hitung rata-rata kecerahan (luma) dari sampel piksel
   const totalPixels = w * h;
   let avgLum = 0;
-  const step = Math.max(1, Math.floor(totalPixels / 10000));
+  const step = Math.max(1, Math.floor(totalPixels / 12000));
   let sampleCount = 0;
   for (let i = 0; i < totalPixels; i += step) {
     const p = i * 4;
@@ -422,49 +497,124 @@ function applyAdaptiveDocumentEnhancement(
   }
   avgLum /= Math.max(1, sampleCount);
 
-  // Hitung gamma adaptif lembut (1.25 - 1.40) hanya bila luma < 110 atau saat mode recovery Tahap 3
+  // Soft Gamma Normalization global adaptif
   let gamma = 1.0;
-  if (avgLum < 110 || forceGammaLift) {
-    if (avgLum < 75) {
-      gamma = 1.4;
-    } else if (avgLum < 110) {
-      gamma = 1.25 + ((110 - avgLum) / 35) * 0.15;
+  if (avgLum < 120 || forceGammaLift) {
+    if (avgLum < 72) {
+      gamma = 1.38;
+    } else if (avgLum < 120) {
+      gamma = 1.16 + ((120 - avgLum) / 48) * 0.22;
     } else {
-      gamma = 1.25;
+      gamma = 1.22;
     }
+  } else if (avgLum > 205) {
+    // Saat kertas sangat terik/terang, sedikit padatkan midtone agar arsiran pensil tipis makin nyata
+    gamma = 0.93;
   }
 
-  // Bangun Lookup Table (LUT) 0..255 untuk gamma + highlight roll-off yang sangat mulus
   const lut = new Uint8ClampedArray(256);
   const invGamma = 1 / gamma;
   for (let v = 0; v < 256; v++) {
     const norm = v / 255;
-    let mapped = gamma > 1.01 ? 255 * Math.pow(norm, invGamma) : v;
-    // Highlight protection: jangan biarkan area >225 langsung terpotong putih rata
-    if (gamma > 1.01 && v > 210) {
-      const blendOrig = (v - 210) / 45;
-      mapped = mapped * (1 - blendOrig * 0.45) + v * (blendOrig * 0.45);
+    let mapped = Math.abs(gamma - 1.0) > 0.01 ? 255 * Math.pow(norm, invGamma) : v;
+    if (gamma > 1.01 && v > 208) {
+      const blendOrig = (v - 208) / 47;
+      mapped = mapped * (1 - blendOrig * 0.5) + v * (blendOrig * 0.5);
     }
     lut[v] = Math.max(0, Math.min(255, Math.round(mapped)));
   }
 
-  const lumArr = new Float32Array(totalPixels);
-  for (let i = 0; i < totalPixels; i++) {
-    const p = i * 4;
-    const adjR = lut[s[p]];
-    const adjG = lut[s[p + 1]];
-    const adjB = lut[s[p + 2]];
-
-    d[p] = adjR;
-    d[p + 1] = adjG;
-    d[p + 2] = adjB;
-    d[p + 3] = 255;
-
-    lumArr[i] = 0.299 * adjR + 0.587 * adjG + 0.114 * adjB;
+  // Bangun grid iluminasi lokal 8x4 (Soft Tiled Illumination Field) untuk atasi bayangan miring
+  const gridCols = 8;
+  const gridRows = 4;
+  const tileMeans = new Float32Array(gridCols * gridRows);
+  for (let gy = 0; gy < gridRows; gy++) {
+    const y0 = Math.floor((gy / gridRows) * h);
+    const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) / gridRows) * h));
+    for (let gx = 0; gx < gridCols; gx++) {
+      const x0 = Math.floor((gx / gridCols) * w);
+      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) / gridCols) * w));
+      let tSum = 0;
+      let tCnt = 0;
+      const stride = Math.max(2, Math.floor((x1 - x0) / 18));
+      const yStride = Math.max(2, Math.floor((y1 - y0) / 12));
+      for (let yy = y0; yy < y1; yy += yStride) {
+        for (let xx = x0; xx < x1; xx += stride) {
+          const p = (yy * w + xx) * 4;
+          const lum = 0.299 * lut[s[p]] + 0.587 * lut[s[p + 1]] + 0.114 * lut[s[p + 2]];
+          tSum += lum;
+          tCnt++;
+        }
+      }
+      tileMeans[gy * gridCols + gx] = tCnt > 0 ? tSum / tCnt : avgLum;
+    }
   }
 
-  // Penajaman ringan (mild unsharp kernel) agar tepi huruf A-E dan goresan tipis tetap terbaca jelas
-  const sharpAmount = mode === 'ASAS' ? 0.18 : 0.16;
+  // Haluskan grid tileMeans agar transisi antar zona bebas artefak blok
+  const smoothTiles = new Float32Array(gridCols * gridRows);
+  for (let gy = 0; gy < gridRows; gy++) {
+    for (let gx = 0; gx < gridCols; gx++) {
+      let acc = 0;
+      let cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const ny = Math.max(0, Math.min(gridRows - 1, gy + dy));
+          const nx = Math.max(0, Math.min(gridCols - 1, gx + dx));
+          acc += tileMeans[ny * gridCols + nx];
+          cnt++;
+        }
+      }
+      smoothTiles[gy * gridCols + gx] = acc / cnt;
+    }
+  }
+
+  const targetPaperLum = Math.max(135, Math.min(185, avgLum * 1.05));
+  const lumArr = new Float32Array(totalPixels);
+
+  for (let y = 0; y < h; y++) {
+    const fy = (y / Math.max(1, h)) * (gridRows - 1);
+    const gy0 = Math.floor(fy);
+    const gy1 = Math.min(gridRows - 1, gy0 + 1);
+    const ty = fy - gy0;
+
+    for (let x = 0; x < w; x++) {
+      const fx = (x / Math.max(1, w)) * (gridCols - 1);
+      const gx0 = Math.floor(fx);
+      const gx1 = Math.min(gridCols - 1, gx0 + 1);
+      const tx = fx - gx0;
+
+      const m00 = smoothTiles[gy0 * gridCols + gx0];
+      const m10 = smoothTiles[gy0 * gridCols + gx1];
+      const m01 = smoothTiles[gy1 * gridCols + gx0];
+      const m11 = smoothTiles[gy1 * gridCols + gx1];
+      const localMean =
+        (m00 * (1 - tx) + m10 * tx) * (1 - ty) + (m01 * (1 - tx) + m11 * tx) * ty;
+
+      // Faktor koreksi iluminasi super lembut (34% blend, terklip ketat agar bintik tidak menguat)
+      const rawRatio = targetPaperLum / Math.max(42, localMean);
+      const clampedRatio = Math.max(0.84, Math.min(1.26, rawRatio));
+      const factor = 1 + (clampedRatio - 1) * 0.34;
+
+      const idx = y * w + x;
+      const p = idx * 4;
+      const baseR = lut[s[p]];
+      const baseG = lut[s[p + 1]];
+      const baseB = lut[s[p + 2]];
+
+      const adjR = Math.max(0, Math.min(255, Math.round(baseR * factor)));
+      const adjG = Math.max(0, Math.min(255, Math.round(baseG * factor)));
+      const adjB = Math.max(0, Math.min(255, Math.round(baseB * factor)));
+
+      d[p] = adjR;
+      d[p + 1] = adjG;
+      d[p + 2] = adjB;
+      d[p + 3] = 255;
+      lumArr[idx] = 0.299 * adjR + 0.587 * adjG + 0.114 * adjB;
+    }
+  }
+
+  // Noise-gated mild sharpening: hanya menajamkan tepi nyata (> 3 luma), biarkan tekstur kertas/bintik tenang
+  const sharpAmount = mode === 'ASAS' ? 0.14 : 0.15;
   for (let y = 1; y < h - 1; y++) {
     const row = y * w;
     for (let x = 1; x < w - 1; x++) {
@@ -472,7 +622,9 @@ function applyAdaptiveDocumentEnhancement(
       const p = idx * 4;
       const blurNeighbor =
         (lumArr[idx - w] + lumArr[idx + w] + lumArr[idx - 1] + lumArr[idx + 1]) * 0.25;
-      const delta = Math.max(-18, Math.min(18, (lumArr[idx] - blurNeighbor) * sharpAmount));
+      const diff = lumArr[idx] - blurNeighbor;
+      if (Math.abs(diff) <= 3.0) continue;
+      const delta = Math.max(-14, Math.min(14, diff * sharpAmount));
       d[p] = Math.max(0, Math.min(255, d[p] + delta));
       d[p + 1] = Math.max(0, Math.min(255, d[p + 1] + delta));
       d[p + 2] = Math.max(0, Math.min(255, d[p + 2] + delta));
@@ -503,7 +655,49 @@ export async function createEnhancedRecoveryImage(
 
   ctx.drawImage(img, 0, 0, w, h);
   const enhanced = applyAdaptiveDocumentEnhancement(canvas, mode, true);
-  return enhanced.toDataURL('image/jpeg', 0.93);
+  return enhanced.toDataURL('image/jpeg', 0.94);
+}
+
+/**
+ * Auto-Zoom Slice Fallback Slicer:
+ * Memotong gambar ROI 5x10 secara horizontal menjadi 2 bagian resolusi penuh yang tumpang tindih:
+ * - leftSliceBase64: Kolom 1-3 (nomor 1-30) -> x = 0..64% lebar
+ * - rightSliceBase64: Kolom 3-5 (nomor 21-50) -> x = 36%..100% lebar
+ */
+export async function createHorizontalOverlapSlices(
+  imageBase64: string
+): Promise<{ leftSliceBase64: string; rightSliceBase64: string }> {
+  const img = await loadImageElement(imageBase64);
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  if (!srcW || !srcH || srcW < 100 || srcH < 60) {
+    return { leftSliceBase64: imageBase64, rightSliceBase64: imageBase64 };
+  }
+
+  const renderSlice = (sx: number, sw: number): string => {
+    const targetMaxW = 1800;
+    const scale = sw < 1400 ? Math.min(1.5, targetMaxW / sw) : Math.min(1, targetMaxW / sw);
+    const outW = Math.max(1, Math.round(sw * scale));
+    const outH = Math.max(1, Math.round(srcH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return imageBase64;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, 0, sw, srcH, 0, 0, outW, outH);
+    return canvas.toDataURL('image/jpeg', 0.94);
+  };
+
+  const leftW = Math.max(64, Math.round(srcW * 0.64));
+  const rightStartX = Math.max(0, Math.round(srcW * 0.36));
+  const rightW = Math.max(64, srcW - rightStartX);
+
+  return {
+    leftSliceBase64: renderSlice(0, leftW),
+    rightSliceBase64: renderSlice(rightStartX, rightW),
+  };
 }
 
 /**
@@ -511,7 +705,7 @@ export async function createEnhancedRecoveryImage(
  */
 function evaluateCanvasMetrics(canvas: HTMLCanvasElement, mode: VisionScanMode): FrameQualityMetrics {
   const sampleW = 200;
-  const sampleH = Math.max(80, Math.min(220, Math.round((canvas.height / Math.max(1, canvas.width)) * sampleW)));
+  const sampleH = Math.max(60, Math.min(200, Math.round((canvas.height / Math.max(1, canvas.width)) * sampleW)));
   const c = document.createElement('canvas');
   c.width = sampleW;
   c.height = sampleH;
@@ -520,6 +714,7 @@ function evaluateCanvasMetrics(canvas: HTMLCanvasElement, mode: VisionScanMode):
     return {
       brightness: 140,
       sharpness: 65,
+      isStable: true,
       isLowLight: false,
       isBlurry: false,
       isReadyToCapture: true,
@@ -539,6 +734,7 @@ function evaluateCanvasMetrics(canvas: HTMLCanvasElement, mode: VisionScanMode):
     sumLum += lum;
   }
   const brightness = Math.round(sumLum / Math.max(1, len));
+  const contrastGain = Math.max(0.9, Math.min(2.05, 132 / Math.max(36, Math.min(185, brightness))));
   let lapSum = 0;
   let lapSqSum = 0;
   let count = 0;
@@ -546,7 +742,7 @@ function evaluateCanvasMetrics(canvas: HTMLCanvasElement, mode: VisionScanMode):
     const row = y * sampleW;
     for (let x = 1; x < sampleW - 1; x++) {
       const idx = row + x;
-      const lap = gray[idx - sampleW] + gray[idx + sampleW] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx];
+      const lap = (gray[idx - sampleW] + gray[idx + sampleW] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx]) * contrastGain;
       lapSum += lap;
       lapSqSum += lap * lap;
       count++;
@@ -554,26 +750,27 @@ function evaluateCanvasMetrics(canvas: HTMLCanvasElement, mode: VisionScanMode):
   }
   const meanLap = lapSum / Math.max(1, count);
   const variance = lapSqSum / Math.max(1, count) - meanLap * meanLap;
-  const sharpness = Math.max(0, Math.min(100, Math.round((Math.sqrt(Math.max(0, variance)) / 24) * 100)));
-  const isLowLight = brightness < 84;
-  const isBlurry = sharpness < 32;
+  const sharpness = Math.max(0, Math.min(100, Math.round((Math.sqrt(Math.max(0, variance)) / 22) * 100)));
+  const isLowLight = brightness < 72;
+  const isBlurry = sharpness < 30;
 
   return {
     brightness,
     sharpness,
+    isStable: true,
     isLowLight,
     isBlurry,
     isReadyToCapture: !isBlurry,
-    lightWarning: isLowLight ? 'Cahaya redup — gunakan Flash atau tambahkan penerangan' : null,
+    lightWarning: isLowLight ? 'Cahaya redup (opsional Flash)' : null,
     focusLabel: isBlurry ? 'Gambar Agak Buram' : 'Fokus Tajam / Siap Pindai',
   };
 }
 
 /**
  * Pipeline Pemrosesan Gambar Utama:
- * 1. Smart ROI Cropping (untuk ASAS memotong hanya ke Area Bawah LJK; untuk ASTS memotong area kertas A4/F4)
- * 2. Resize ke resolusi optimal Vision (max 1800px, rentang 1600px–2048px)
- * 3. Menghasilkan citra Asli (cropped) + citra Teroptimasi (Adaptive Lighting & Contrast) di JPEG 0.93
+ * 1. Smart ROI Cropping (untuk ASAS memotong Area Blok 5x10 LJK dengan safety padding 8%-10%)
+ * 2. Resize ke resolusi tinggi wajib (maxDimension 2048px, tidak pernah dikompres < 1600px bila sumber memadai)
+ * 3. Menghasilkan citra Asli (cropped), Teroptimasi (Soft Tiled CLAHE / Gamma) di JPEG 0.94 + fullFrameBase64
  */
 export async function processVisionCapture(
   source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement | File | Blob | string,
@@ -583,8 +780,8 @@ export async function processVisionCapture(
     roiElement?: HTMLElement | null;
     applyRoiCrop?: boolean;
     safetyPaddingRatio?: number;
-    maxDimension?: number; // Default 1800px
-    jpegQuality?: number; // Default 0.93
+    maxDimension?: number; // Default 2048px
+    jpegQuality?: number; // Default 0.94
     digitalZoom?: number; // Extra software zoom around center of ROI (default 1)
   }
 ): Promise<ProcessedVisionCapture> {
@@ -594,8 +791,8 @@ export async function processVisionCapture(
     roiElement = null,
     applyRoiCrop = true,
     safetyPaddingRatio = ROI_SAFETY_PADDING_RATIO,
-    maxDimension = 1800,
-    jpegQuality = 0.93,
+    maxDimension = 2048,
+    jpegQuality = 0.94,
     digitalZoom = 1,
   } = options;
 
@@ -650,7 +847,7 @@ export async function processVisionCapture(
   fullCtx.drawImage(drawSource, 0, 0, srcW, srcH, 0, 0, fullW, fullH);
   const fullFrameBase64 = fullCanvas.toDataURL('image/jpeg', clampedQuality);
 
-  // VERSI 1: Hitung kotak ROI presisi (object-fit: cover + getBoundingClientRect + safety padding 13.5%)
+  // VERSI 1: Hitung kotak ROI presisi (object-fit: cover + getBoundingClientRect + safety padding 8%-10%)
   let cropX = 0;
   let cropY = 0;
   let cropW = srcW;
@@ -682,8 +879,17 @@ export async function processVisionCapture(
     throw new Error('Area potongan gambar terlalu kecil atau resolusi kamera belum stabil. Coba potret ulang.');
   }
 
-  const longestSide = Math.max(cropW, cropH);
-  const scale = longestSide > clampedMax ? clampedMax / longestSide : 1;
+  // Untuk ASAS 25 bulatan horizontal: jangan kompres lebar hasil di bawah 1600px (ekspor hingga 2048px; upscale lembut jika crop kamera 720p/1080p)
+  let scale = 1;
+  if (mode === 'ASAS' && cropW < 1600 && cropW >= 640) {
+    scale = Math.min(1.6, 1600 / cropW);
+  }
+  const scaledW = cropW * scale;
+  const scaledH = cropH * scale;
+  const longestScaled = Math.max(scaledW, scaledH);
+  if (longestScaled > clampedMax) {
+    scale = clampedMax / Math.max(cropW, cropH);
+  }
   const outW = Math.max(1, Math.round(cropW * scale));
   const outH = Math.max(1, Math.round(cropH * scale));
 
@@ -708,7 +914,7 @@ export async function processVisionCapture(
   const optBase64Len = extractPureBase64(optimizedDataUrl).length;
   const fullBase64Len = extractPureBase64(fullFrameBase64).length;
 
-  console.debug('[Vision Preprocessor] Dual Capture & Cover ROI Crop:', {
+  console.debug('[Vision Preprocessor] Dual Capture & 5x10 ROI Crop:', {
     mode,
     sourceSize: `${srcW}x${srcH}`,
     cropRect: { cropX, cropY, cropW, cropH },
