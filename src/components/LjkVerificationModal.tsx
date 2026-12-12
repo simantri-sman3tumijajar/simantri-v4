@@ -34,6 +34,7 @@ export interface LjkScanPayload {
   id: string;
   imageDataUrl: string;
   originalImageDataUrl?: string;
+  recoveryStage?: 1 | 2 | 3;
   usedModel?: string;
   precisionMode?: VisionPrecisionMode;
   kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
@@ -175,7 +176,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     return cols;
   }, [activeCount]);
 
-  // Count flagged / low-confidence / GANDA / KOSONG items
+  // Count flagged / low-confidence / GANDA / missing items
   const flaggedNumbers = useMemo(() => {
     const set = new Set<number>(scan?.nomor_meragukan || []);
     if (scan) {
@@ -183,6 +184,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
         const val = scan.jawaban[String(n)] || 'KOSONG';
         const meta = visionItemMap.get(n);
         if (
+          !meta ||
           val === 'GANDA' ||
           meta?.needsReview ||
           (typeof meta?.confidence === 'number' && meta.confidence < 85)
@@ -193,6 +195,11 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     }
     return set;
   }, [scan, activeCount, visionItemMap]);
+
+  const sortedFlaggedList = useMemo(
+    () => Array.from(flaggedNumbers).sort((a, b) => a - b),
+    [flaggedNumbers]
+  );
 
   if (!isOpen || !scan) return null;
 
@@ -246,6 +253,23 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-indigo-400/40 bg-indigo-500/20 text-indigo-200 text-[11px] font-bold">
                     <Sparkles className="w-3 h-3" />
                     {scan.precisionMode === 'super_teliti' ? 'Mode Super Teliti' : 'Mode Cepat'}
+                  </span>
+                )}
+                {scan.recoveryStage && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                      scan.recoveryStage === 3
+                        ? 'border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200'
+                        : scan.recoveryStage === 2
+                          ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                          : 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                    }`}
+                  >
+                    {scan.recoveryStage === 3
+                      ? 'Tahap 3 · Super Teliti Dual-Image'
+                      : scan.recoveryStage === 2
+                        ? 'Tahap 2 · Auto Full-Frame'
+                        : 'Tahap 1 · ROI Presisi'}
                   </span>
                 )}
               </div>
@@ -664,6 +688,81 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                     </span>
                   </button>
                 </div>
+
+                {/* Sorotan Cepat di Bagian Atas untuk Nomor dengan needsReview: true */}
+                {sortedFlaggedList.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50/90 border border-amber-300 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          Sorotan Perlu Tinjau ({sortedFlaggedList.length} Butir) — Ketuk Langsung Tanpa Scroll
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-amber-800">
+                        Bandingkan dengan foto zoom di samping, lalu klik Simpan Nilai
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                      {sortedFlaggedList.map((nomor) => {
+                        const currentVal: LjkAnswerValue = scan.jawaban[String(nomor)] || 'KOSONG';
+                        const keyChar = cleanMasterKey[nomor - 1] || 'A';
+                        const meta = visionItemMap.get(nomor);
+                        return (
+                          <div
+                            key={`top-flag-${nomor}`}
+                            className="p-2 rounded-lg bg-white border border-amber-300 shadow-2xs space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[11px]">
+                              <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 tabular-nums">
+                                  #{nomor}
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-600">
+                                  {typeof meta?.confidence === 'number' ? `${Math.round(meta.confidence)}%` : 'Cek'}
+                                </span>
+                                {meta?.catatan && (
+                                  <span className="text-[10px] font-normal italic text-slate-500 truncate max-w-[140px]">
+                                    {meta.catatan}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-mono font-bold text-indigo-700 shrink-0">
+                                Kunci: {keyChar}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-6 gap-1">
+                              {OPTIONS.map((opt) => {
+                                const selected = currentVal === opt.value;
+                                let btnCls = 'bg-slate-50 hover:bg-slate-200 text-slate-700 border-slate-300';
+                                if (selected) {
+                                  if (opt.value === 'KOSONG') {
+                                    btnCls = 'bg-slate-700 text-white border-slate-700';
+                                  } else if (opt.value === keyChar) {
+                                    btnCls = 'bg-emerald-600 text-white border-emerald-700';
+                                  } else {
+                                    btnCls = 'bg-rose-600 text-white border-rose-700';
+                                  }
+                                }
+                                return (
+                                  <button
+                                    key={`top-${nomor}-${opt.value}`}
+                                    type="button"
+                                    onClick={() => onUpdateAnswer(scan.id, nomor, opt.value)}
+                                    className={`h-7 rounded-md border text-[11px] font-extrabold transition-colors cursor-pointer ${btnCls}`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {onlyFlaggedFilter && flaggedNumbers.size === 0 ? (
                   <div className="py-8 text-center text-xs text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 font-semibold">

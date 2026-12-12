@@ -37,6 +37,8 @@ export interface SmartVisionCapturePage {
   id: string;
   originalDataUrl: string;
   optimizedDataUrl: string;
+  roiImageBase64: string;
+  fullFrameBase64: string;
   metrics: FrameQualityMetrics;
   width: number;
   height: number;
@@ -71,6 +73,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
 }) => {
   const { capabilities } = useDeviceDetector();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const roiBoxRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const qualityTimerRef = useRef<number | null>(null);
   const stableFrameStreakRef = useRef<number>(0);
@@ -367,13 +370,15 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
       const processed: ProcessedVisionCapture = await processVisionCapture(video!, {
         mode,
         roi: activeRoi,
+        roiElement: roiBoxRef.current,
         applyRoiCrop: true,
+        safetyPaddingRatio: 0.135,
         maxDimension: 1800,
         jpegQuality: 0.93,
         digitalZoom: softwareDigitalZoom,
       });
 
-      if (!validateJpegBase64DataUrl(processed.optimizedDataUrl, 1000)) {
+      if (!validateJpegBase64DataUrl(processed.roiImageBase64, 1000)) {
         throw new Error('Hasil potongan gambar terlalu kecil atau kosong. Coba potret ulang.');
       }
 
@@ -381,6 +386,8 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         originalDataUrl: processed.originalDataUrl,
         optimizedDataUrl: processed.optimizedDataUrl,
+        roiImageBase64: processed.roiImageBase64,
+        fullFrameBase64: processed.fullFrameBase64,
         metrics: processed.metrics,
         width: processed.width,
         height: processed.height,
@@ -461,6 +468,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
           mode,
           roi: activeRoi,
           applyRoiCrop: applyCropOnGallery,
+          safetyPaddingRatio: 0.135,
           maxDimension: 1800,
           jpegQuality: 0.93,
         });
@@ -468,6 +476,8 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
           id: `gal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           originalDataUrl: processed.originalDataUrl,
           optimizedDataUrl: processed.optimizedDataUrl,
+          roiImageBase64: processed.roiImageBase64,
+          fullFrameBase64: processed.fullFrameBase64,
           metrics: processed.metrics,
           width: processed.width,
           height: processed.height,
@@ -625,7 +635,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                 </div>
               ) : (
                 <div
-                  className="relative w-full flex items-center justify-center cursor-crosshair select-none overflow-hidden"
+                  className="relative w-full aspect-[4/3] sm:aspect-video max-h-[58dvh] flex items-center justify-center cursor-crosshair select-none overflow-hidden bg-black"
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -638,7 +648,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                     playsInline
                     muted
                     autoPlay
-                    className="w-full h-auto max-h-[58dvh] object-contain transition-transform duration-150"
+                    className="w-full h-full object-cover transition-transform duration-150"
                     style={
                       !hwZoomRange && zoomValue > 1
                         ? { transform: `scale(${zoomValue})`, transformOrigin: 'center center' }
@@ -651,6 +661,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                     {isAsas ? (
                       /* ASAS Mode: Vignette gelap di luar kotak bawah LJK */
                       <div
+                        ref={roiBoxRef}
                         className="absolute rounded-xl border-2 border-emerald-400 transition-all duration-200"
                         style={{
                           left: `${activeRoi.x * 100}%`,
@@ -668,13 +679,14 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
 
                         <div className="absolute -top-7 inset-x-0 flex justify-center">
                           <span className="px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/70 text-emerald-200 text-[10px] font-extrabold whitespace-nowrap shadow-md">
-                            Arahkan HANYA ke Area Bawah LJK (Blok Jawaban Bulatan A–E)
+                            Arahkan HANYA ke Area Bawah LJK (+ Safety Padding Otomatis)
                           </span>
                         </div>
                       </div>
                     ) : (
                       /* ASTS Mode: Bingkai Kertas A4/F4 Penuh dengan Panduan Sudut */
                       <div
+                        ref={roiBoxRef}
                         className="absolute rounded-xl border border-indigo-300/70"
                         style={{
                           left: `${activeRoi.x * 100}%`,

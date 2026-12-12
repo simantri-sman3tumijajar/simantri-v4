@@ -158,6 +158,7 @@ export const MobileUploadView: React.FC = () => {
   });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const roiBoxRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const qualityTimerRef = useRef<number | null>(null);
   const stableStreakRef = useRef<number>(0);
@@ -943,41 +944,20 @@ export const MobileUploadView: React.FC = () => {
     try {
       const targetMode = isLjkMode ? 'ASAS' : 'ASTS';
       const viewportRoi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
-      const rect = video!.getBoundingClientRect();
-      const mappedRoi = mapViewportRoiToSourceRoi(
-        video!.videoWidth || 1280,
-        video!.videoHeight || 960,
-        rect.width || video!.videoWidth || 1280,
-        rect.height || video!.videoHeight || 960,
-        viewportRoi,
-        'contain'
-      );
-
-      // Apply software zoom fallback if device camera lacks hardware zoom
-      let effectiveRoi = mappedRoi;
-      if (!hwZoomRange && zoomValue > 1) {
-        const zFactor = 1 / zoomValue;
-        const cx = mappedRoi.x + mappedRoi.w / 2;
-        const cy = mappedRoi.y + mappedRoi.h / 2;
-        const zw = mappedRoi.w * zFactor;
-        const zh = mappedRoi.h * zFactor;
-        effectiveRoi = {
-          x: Math.max(0, Math.min(1 - zw, cx - zw / 2)),
-          y: Math.max(0, Math.min(1 - zh, cy - zh / 2)),
-          w: zw,
-          h: zh,
-        };
-      }
+      const softwareDigitalZoom = hwZoomRange ? 1 : zoomValue;
 
       const processed = await processVisionCapture(video!, {
         mode: targetMode,
-        roi: effectiveRoi,
+        roi: viewportRoi,
+        roiElement: roiBoxRef.current,
         applyRoiCrop: true,
+        safetyPaddingRatio: 0.135,
         maxDimension: isLjkMode ? 1800 : 1920,
         jpegQuality: 0.93,
+        digitalZoom: softwareDigitalZoom,
       });
 
-      const finalImg = processed.optimizedDataUrl;
+      const finalImg = processed.roiImageBase64;
       if (!validateJpegBase64DataUrl(finalImg, 1000)) {
         throw new Error('Hasil foto terlalu kecil atau kosong. Coba potret ulang.');
       }
@@ -1386,7 +1366,7 @@ export const MobileUploadView: React.FC = () => {
                 {/* Video Viewport (Click/Tap to Focus) */}
                 <div
                   onClick={handleTapFocus}
-                  className="relative w-full bg-black flex items-center justify-center overflow-hidden cursor-crosshair"
+                  className="relative w-full aspect-[4/3] max-h-[60dvh] bg-black flex items-center justify-center overflow-hidden cursor-crosshair"
                 >
                   <video
                     ref={videoRef}
@@ -1398,7 +1378,7 @@ export const MobileUploadView: React.FC = () => {
                         ? { transform: `scale(${zoomValue})`, transformOrigin: 'center center' }
                         : undefined
                     }
-                    className="w-full max-h-[60dvh] object-contain bg-black"
+                    className="w-full h-full object-cover bg-black"
                   />
 
                   {/* Tap-to-Focus Reticle */}
@@ -1415,6 +1395,7 @@ export const MobileUploadView: React.FC = () => {
                   {isLjkMode ? (
                     <div className="absolute inset-0 pointer-events-none">
                       <div
+                        ref={roiBoxRef}
                         style={{
                           left: `${ASAS_DEFAULT_ROI.x * 100}%`,
                           top: `${ASAS_DEFAULT_ROI.y * 100}%`,
@@ -1434,6 +1415,7 @@ export const MobileUploadView: React.FC = () => {
                   ) : (
                     <div className="absolute inset-0 pointer-events-none">
                       <div
+                        ref={roiBoxRef}
                         style={{
                           left: `${ASTS_DEFAULT_ROI.x * 100}%`,
                           top: `${ASTS_DEFAULT_ROI.y * 100}%`,

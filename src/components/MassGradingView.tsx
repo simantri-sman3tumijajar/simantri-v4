@@ -57,6 +57,7 @@ import { PaperMcqDualModePanel } from './PaperMcqDualModePanel';
 import { SmartVisionScanner, SmartVisionSubmitPayload } from './SmartVisionScanner';
 import { LjkVerificationModal, LjkScanPayload, LjkAnswerValue } from './LjkVerificationModal';
 import {
+  createEnhancedRecoveryImage,
   extractPureBase64,
   fetchWithVisionRetry,
   processVisionCapture,
@@ -2334,7 +2335,7 @@ export const MassGradingView: React.FC = () => {
     }
   }, [capturedImages, selectedStudent, activeAssessment, saveAssessment, showToast]);
 
-  // ASAS Bottom-LJK Vision Scanner Engine (Modular & Zero-Regression)
+  // ASAS Bottom-LJK Vision Scanner Engine (3-Stage Smart Auto-Recovery Pipeline)
   const handleScanAsasLjkPages = useCallback(
     async (payload: SmartVisionSubmitPayload) => {
       const currentAsm = activeAssessmentRef.current;
@@ -2346,34 +2347,67 @@ export const MassGradingView: React.FC = () => {
       setIsScanningLjk(true);
       setVisionLoadingStage('Mengoptimalkan gambar...');
 
+      type StageRunResult = {
+        stage: 1 | 2 | 3;
+        usedModel?: string;
+        precisionMode?: VisionPrecisionMode;
+        aiData: AsasVisionScanResult;
+        list: AsasVisionScanResult['hasilJawaban'];
+        answeredCount: number;
+        confidentCount: number;
+        avgConfidence: number;
+        score: number;
+      };
+
+      const scoreScanAttempt = (
+        stage: 1 | 2 | 3,
+        resp: any,
+        totalSoal: number
+      ): StageRunResult => {
+        const aiData = parseAndNormalizeLJKResponse(resp, totalSoal);
+        const list = Array.isArray(aiData?.hasilJawaban) ? aiData.hasilJawaban : [];
+        const answeredCount = list.filter((h) => h.jawaban !== 'KOSONG').length;
+        const confidentCount = list.filter(
+          (h) => h.jawaban !== 'KOSONG' || h.confidence >= 70
+        ).length;
+        const avgConfidence =
+          list.length > 0
+            ? list.reduce((sum, item) => sum + (Number(item.confidence) || 0), 0) / list.length
+            : 0;
+        const qualityBonus =
+          aiData.kualitasGambar === 'BAIK' ? 15 : aiData.kualitasGambar === 'CUKUP' ? 5 : 0;
+        const score =
+          answeredCount * 3 +
+          confidentCount * 2 +
+          list.length +
+          avgConfidence * 0.1 +
+          qualityBonus;
+
+        return {
+          stage,
+          usedModel: resp?.usedModel,
+          precisionMode: resp?.precisionMode,
+          aiData,
+          list,
+          answeredCount,
+          confidentCount,
+          avgConfidence,
+          score,
+        };
+      };
+
       try {
         const scans: LjkScanPayload[] = [];
         const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 40));
 
-        for (let i = 0; i < payload.pages.length; i++) {
-          const page = payload.pages[i];
-          const optBase64Len = extractPureBase64(page.optimizedDataUrl).length;
-          console.debug('[ASAS LJK Scan] Mengirim halaman:', {
-            pageIndex: i + 1,
-            dimensions: `${page.width}x${page.height}`,
-            optBase64Len,
-            includeOriginal: payload.sendOriginalAndOptimized,
-          });
-
-          if (!validateJpegBase64DataUrl(page.optimizedDataUrl, 1000)) {
-            throw new Error(
-              'Hasil potongan gambar LJK kosong atau resolusi terlalu kecil. Tunggu kamera siap lalu potret ulang.'
-            );
-          }
-
-          setVisionLoadingStage(
-            payload.pages.length > 1
-              ? `Memindai pola jawaban LJK (${i + 1}/${payload.pages.length}) dengan Gemini Vision...`
-              : 'Memindai pola jawaban dengan Gemini Vision...'
-          );
-
+        const invokeStage = async (
+          stage: 1 | 2 | 3,
+          primaryImage: string,
+          secondaryImage?: string
+        ): Promise<StageRunResult> => {
           const resp = await fetchWithVisionRetry<{
             success: boolean;
+            stage?: number;
             usedModel?: string;
             precisionMode?: VisionPrecisionMode;
             data?: AsasVisionScanResult;
@@ -2383,65 +2417,175 @@ export const MassGradingView: React.FC = () => {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                imageBase64: page.optimizedDataUrl,
-                originalImageBase64: payload.sendOriginalAndOptimized ? page.originalDataUrl : undefined,
-                includeOriginal: payload.sendOriginalAndOptimized,
+                stage,
+                imageBase64: primaryImage,
+                originalImageBase64: secondaryImage,
+                includeOriginal: Boolean(secondaryImage),
                 questionCount: totalSoal,
-                precisionMode: visionPrecisionMode,
+                precisionMode: stage === 3 ? 'super_teliti' : visionPrecisionMode,
                 studentName: selectedStudentRef.current?.nama,
                 subjectName: currentAsm.mataPelajaran,
               }),
             },
-            { maxAttempts: 2, timeoutMs: 70000 }
+            { maxAttempts: 2, timeoutMs: stage === 3 ? 85000 : 70000 }
           );
+          return scoreScanAttempt(stage, resp, totalSoal);
+        };
 
-          setVisionLoadingStage('Menghitung skor...');
-          const aiData = parseAndNormalizeLJKResponse(resp, totalSoal);
-          const daftarJawaban = Array.isArray(aiData?.hasilJawaban) ? aiData.hasilJawaban : [];
+        for (let i = 0; i < payload.pages.length; i++) {
+          const page = payload.pages[i];
+          const roiImg = page.roiImageBase64 || page.optimizedDataUrl;
+          const fullImg = page.fullFrameBase64 || page.originalDataUrl || page.optimizedDataUrl;
 
-          console.debug('[ASAS LJK Scan] Respons normalisasi:', {
+          console.debug('[ASAS LJK Scan] Memulai Smart Auto-Recovery:', {
             pageIndex: i + 1,
-            usedModel: resp?.usedModel,
-            totalTerdeteksi: aiData.totalTerdeteksi,
-            daftarJawabanCount: daftarJawaban.length,
-            kualitasGambar: aiData.kualitasGambar,
+            dimensions: `${page.width}x${page.height}`,
+            roiBase64Len: extractPureBase64(roiImg).length,
+            fullBase64Len: extractPureBase64(fullImg).length,
           });
 
-          if (daftarJawaban.length === 0) {
+          if (!validateJpegBase64DataUrl(roiImg, 1000)) {
+            throw new Error(
+              'Hasil potongan gambar LJK kosong atau resolusi terlalu kecil. Tunggu kamera siap lalu potret ulang.'
+            );
+          }
+
+          let bestResult: StageRunResult | null = null;
+          let lastError: any = null;
+          const minStage1Count = Math.ceil(totalSoal * 0.85);
+          const minStage2Count = Math.ceil(totalSoal * 0.5);
+
+          // TAHAP 1: Fast ROI Scan
+          setVisionLoadingStage(
+            payload.pages.length > 1
+              ? `Memindai pola jawaban LJK (${i + 1}/${payload.pages.length}) dengan Gemini Vision...`
+              : 'Memindai pola jawaban dengan Gemini Vision...'
+          );
+
+          let stage1Passed = false;
+          try {
+            const s1 = await invokeStage(1, roiImg);
+            bestResult = s1;
+            console.debug('[ASAS LJK Scan] Hasil Tahap 1 (ROI):', {
+              detected: s1.list.length,
+              answered: s1.answeredCount,
+              confident: s1.confidentCount,
+              quality: s1.aiData.kualitasGambar,
+            });
+            stage1Passed =
+              s1.list.length >= minStage1Count &&
+              (s1.answeredCount > 0 || s1.confidentCount >= minStage1Count) &&
+              s1.aiData.kualitasGambar !== 'KURANG';
+          } catch (err) {
+            lastError = err;
+            console.debug('[ASAS LJK Scan] Tahap 1 error, lanjut auto-fallback Tahap 2:', err);
+          }
+
+          // TAHAP 2: Silent Auto-Fallback ke Full-Frame (Anti Meleset Bingkai)
+          let stage2Passed = stage1Passed;
+          if (!stage1Passed && validateJpegBase64DataUrl(fullImg, 1000)) {
+            setVisionLoadingStage('Memperluas area deteksi otomatis...');
+            try {
+              const s2 = await invokeStage(2, fullImg);
+              console.debug('[ASAS LJK Scan] Hasil Tahap 2 (Full-Frame):', {
+                detected: s2.list.length,
+                answered: s2.answeredCount,
+                confident: s2.confidentCount,
+                quality: s2.aiData.kualitasGambar,
+              });
+              if (!bestResult || s2.score >= bestResult.score) {
+                bestResult = s2;
+              }
+              stage2Passed =
+                s2.list.length >= minStage2Count &&
+                s2.aiData.kualitasGambar !== 'KURANG' &&
+                (s2.answeredCount > 0 || s2.avgConfidence >= 65);
+            } catch (err) {
+              lastError = err;
+              console.debug('[ASAS LJK Scan] Tahap 2 error, lanjut auto-fallback Tahap 3:', err);
+            }
+          }
+
+          // TAHAP 3: Dual-Image Super Teliti (Khusus Gambar Sangat Buram/Gelap)
+          if (!stage2Passed && validateJpegBase64DataUrl(fullImg, 1000)) {
+            setVisionLoadingStage('Mengaktifkan mode baca super teliti...');
+            try {
+              const enhancedFullImg = await createEnhancedRecoveryImage(fullImg, 'ASAS');
+              const s3 = await invokeStage(3, enhancedFullImg, fullImg);
+              console.debug('[ASAS LJK Scan] Hasil Tahap 3 (Dual-Image Super Teliti):', {
+                detected: s3.list.length,
+                answered: s3.answeredCount,
+                confident: s3.confidentCount,
+                quality: s3.aiData.kualitasGambar,
+                usedModel: s3.usedModel,
+              });
+              if (!bestResult || s3.score >= bestResult.score) {
+                bestResult = s3;
+              }
+            } catch (err) {
+              lastError = err;
+              console.debug('[ASAS LJK Scan] Tahap 3 error:', err);
+            }
+          }
+
+          setVisionLoadingStage('Menghitung skor...');
+
+          const finalDaftar = Array.isArray(bestResult?.list) ? bestResult.list : [];
+          if (!bestResult || finalDaftar.length === 0) {
+            if (lastError && !bestResult) {
+              throw lastError;
+            }
             const emptyMsg =
-              'Pola bulatan jawaban tidak terdeteksi di area kotak. Pastikan blok A–E berada di dalam bingkai dan cahaya cukup, lalu coba pindai ulang.';
+              'Pola bulatan jawaban tidak terdeteksi di area kotak setelah 3 tahap pemulihan otomatis. Pastikan kertas LJK terlihat jelas di depan kamera, lalu coba pindai ulang.';
             setVisionErrorBanner(emptyMsg);
             showToast('Pola LJK Tidak Terdeteksi', emptyMsg, 'warning');
             return;
           }
 
+          // UX Verifikasi Instan: lengkapi nomor 1..totalSoal tanpa pernah menolak hasil scan
+          const byNomor = new Map(finalDaftar.map((item) => [item.nomor, item]));
+          const completeHasil = Array.from({ length: totalSoal }, (_, idx) => {
+            const n = idx + 1;
+            const existing = byNomor.get(n);
+            if (existing) return existing;
+            return {
+              nomor: n,
+              jawaban: 'KOSONG' as const,
+              jenisTanda: 'TIDAK_ADA' as const,
+              confidence: 40,
+              needsReview: true,
+              catatan: 'Tidak terpetakan otomatis — mohon cek foto',
+            };
+          });
+
           const jawabanMap: Record<string, LjkAnswerValue> = {};
           const nomorMeragukan: number[] = [];
 
-          for (let n = 1; n <= totalSoal; n++) {
-            const found = daftarJawaban.find((h) => h.nomor === n);
-            const code: LjkAnswerValue = found?.jawaban || 'KOSONG';
-            jawabanMap[String(n)] = code;
+          for (const item of completeHasil) {
+            const code: LjkAnswerValue = item.jawaban || 'KOSONG';
+            jawabanMap[String(item.nomor)] = code;
             if (
-              found?.needsReview ||
+              item.needsReview ||
               code === 'GANDA' ||
-              (typeof found?.confidence === 'number' && found.confidence < 85)
+              (typeof item.confidence === 'number' && item.confidence < 85)
             ) {
-              nomorMeragukan.push(n);
+              nomorMeragukan.push(item.nomor);
             }
           }
 
           const targetStudent = selectedStudentRef.current || classStudentsRef.current?.[0] || null;
+          const displayPhoto = bestResult.stage >= 2 ? fullImg : roiImg;
           scans.push({
             id: `ljk-vision-${Date.now()}-${i}`,
-            imageDataUrl: page.optimizedDataUrl,
-            originalImageDataUrl: page.originalDataUrl,
-            usedModel: resp?.usedModel,
-            precisionMode: resp?.precisionMode || visionPrecisionMode,
-            kualitasGambar: aiData.kualitasGambar,
-            peringatanUmum: aiData.peringatanUmum,
-            totalTerdeteksi: daftarJawaban.length,
-            hasilJawaban: daftarJawaban,
+            imageDataUrl: displayPhoto,
+            originalImageDataUrl: fullImg,
+            recoveryStage: bestResult.stage,
+            usedModel: bestResult.usedModel,
+            precisionMode: bestResult.precisionMode || (bestResult.stage === 3 ? 'super_teliti' : visionPrecisionMode),
+            kualitasGambar: bestResult.aiData.kualitasGambar,
+            peringatanUmum: bestResult.aiData.peringatanUmum,
+            totalTerdeteksi: finalDaftar.length,
+            hasilJawaban: completeHasil,
             nama_terbaca_mentah: '',
             nomor_peserta: '',
             tanggal_lahir: '',
@@ -2450,14 +2594,14 @@ export const MassGradingView: React.FC = () => {
             jawaban: jawabanMap,
             nomor_meragukan: nomorMeragukan,
             catatan_kualitas_gambar:
-              aiData.peringatanUmum ||
-              `Kualitas Citra: ${aiData.kualitasGambar}. ${nomorMeragukan.length} item ditandai untuk tinjauan cepat.`,
+              bestResult.aiData.peringatanUmum ||
+              `Tahap ${bestResult.stage} · Kualitas ${bestResult.aiData.kualitasGambar} · ${nomorMeragukan.length} butir perlu ditinjau cepat.`,
             matchResult: {
               bestMatch: targetStudent,
               similarity: targetStudent ? 100 : 0,
               isAutoMatched: Boolean(targetStudent),
               statusLabel: targetStudent ? 'Siswa Terpilih' : 'Pilih Siswa',
-              matchReason: 'Mode Area Bawah LJK',
+              matchReason: `Auto-Recovery Tahap ${bestResult.stage}`,
               normalizedScanName: '',
               topCandidates: [],
             },
@@ -2470,7 +2614,7 @@ export const MassGradingView: React.FC = () => {
         setIsLjkModalOpen(true);
         showToast(
           'Scan LJK Selesai!',
-          `AI Vision selesai memindai ${scans.length} lembar LJK. Silakan verifikasi jawaban sebelum menyimpan.`,
+          `AI Vision memindai ${scans.length} lembar LJK. Periksa sorotan butir ragu (jika ada) lalu klik Simpan Nilai.`,
           'success'
         );
       } catch (err: any) {
@@ -2636,6 +2780,8 @@ export const MassGradingView: React.FC = () => {
             id: `webrtc-ljk-${Date.now()}-${i}`,
             originalDataUrl: proc.originalDataUrl,
             optimizedDataUrl: proc.optimizedDataUrl,
+            roiImageBase64: proc.roiImageBase64,
+            fullFrameBase64: proc.fullFrameBase64,
             metrics: proc.metrics,
             width: proc.width,
             height: proc.height,
