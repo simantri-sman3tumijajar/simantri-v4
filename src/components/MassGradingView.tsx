@@ -2,7 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef, memo } from '
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAutosave } from '../context/AutosaveContext';
-import { Assessment, Student, Submission, ItemScore } from '../types';
+import { Assessment, Student, Submission, ItemScore, AsasVisionScanResult, VisionPrecisionMode } from '../types';
 import {
   ScanEye,
   Camera,
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Award,
+  ChevronLeft,
   ChevronRight,
   RefreshCw,
   Save,
@@ -52,6 +53,9 @@ import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
 import { AuthenticProofModal } from './AuthenticProofModal';
 import { TeacherPenaltyModal } from './TeacherPenaltyModal';
 import { PaperMcqDualModePanel } from './PaperMcqDualModePanel';
+import { SmartVisionScanner, SmartVisionSubmitPayload } from './SmartVisionScanner';
+import { LjkVerificationModal, LjkScanPayload, LjkAnswerValue } from './LjkVerificationModal';
+import { fetchWithVisionRetry, processVisionCapture } from '../utils/visionPreprocessor';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import { AutoResizeTextarea } from './AutoResizeTextarea';
@@ -373,12 +377,29 @@ export const MassGradingView: React.FC = () => {
   const [showBulkPasteModal, setShowBulkPasteModal] = useState<boolean>(false);
   const [bulkPasteText, setBulkPasteText] = useState<string>('');
 
+  // Unified Gemini AI Vision States (ASAS Bottom-LJK & ASTS Multi-Page Essay)
+  const [visionScannerOpen, setVisionScannerOpen] = useState<boolean>(false);
+  const [visionScannerMode, setVisionScannerMode] = useState<'ASAS' | 'ASTS'>('ASTS');
+  const [visionPrecisionMode, setVisionPrecisionMode] = useState<VisionPrecisionMode>('fast');
+  const [visionLoadingStage, setVisionLoadingStage] = useState<string>('');
+  const [visionErrorBanner, setVisionErrorBanner] = useState<string | null>(null);
+  const [lastAsasVisionPayload, setLastAsasVisionPayload] = useState<SmartVisionSubmitPayload | null>(null);
+  const [ljkVerificationQueue, setLjkVerificationQueue] = useState<LjkScanPayload[]>([]);
+  const [ljkQueueIndex, setLjkQueueIndex] = useState<number>(0);
+  const [isLjkModalOpen, setIsLjkModalOpen] = useState<boolean>(false);
+  const [isSavingLjkScan, setIsSavingLjkScan] = useState<boolean>(false);
+  const [astsReviewPages, setAstsReviewPages] = useState<Array<{ optimized: string; original: string }>>([]);
+  const [astsReviewActivePage, setAstsReviewActivePage] = useState<number>(0);
+  const [astsReviewZoom, setAstsReviewZoom] = useState<number>(100);
+  const [astsReviewLayer, setAstsReviewLayer] = useState<'optimized' | 'original'>('optimized');
+
   // Manual Correction Override Helpers: Allows teachers to modify AI graded items and recalculate values on the fly
   const handleItemScoreChange = (nomor: number, newScoreVal: number) => {
     if (!gradingResult || !activeAssessment) return;
     
     const rubrikItem = activeAssessment.essayRubrik?.find((r) => r.nomor === nomor);
-    const maxScore = rubrikItem ? rubrikItem.skorMaks : 10;
+    const existingItem = (gradingResult.itemScores || []).find((i: any) => i.nomor === nomor);
+    const maxScore = rubrikItem ? rubrikItem.skorMaks : (existingItem?.skorMaksimal || 10);
     const cleanScore = Math.max(0, Math.min(maxScore, newScoreVal));
 
     const updatedItems = (gradingResult.itemScores || []).map((itm: any) => {
@@ -392,7 +413,15 @@ export const MassGradingView: React.FC = () => {
           rubrikItem?.kunciJawaban,
           rubrikItem?.catatanJawaban
         );
-        return { ...itm, skor: cleanScore, feedback: autoReason };
+        const pct = maxScore > 0 ? Math.round((cleanScore / maxScore) * 100) : 0;
+        return {
+          ...itm,
+          skor: cleanScore,
+          skorMaksimal: maxScore,
+          persentaseKetepatan: pct,
+          needsReview: false,
+          feedback: autoReason,
+        };
       }
       return itm;
     });
@@ -413,6 +442,7 @@ export const MassGradingView: React.FC = () => {
     setGradingResult({
       ...gradingResult,
       itemScores: updatedItems,
+      totalSkor: totalObtained,
       nilaiMurni: rawScore,
       nilaiAkhir: finalScore,
       tuntas: isTuntas,
@@ -2201,6 +2231,10 @@ export const MassGradingView: React.FC = () => {
   const handleSelectStudent = useCallback((id: string) => {
     setSelectedStudentId(id);
     setCapturedImages([]);
+    setAstsReviewPages([]);
+    setAstsReviewActivePage(0);
+    setAstsReviewZoom(100);
+    setVisionErrorBanner(null);
     setGradingResult(null);
   }, []);
 
@@ -2221,6 +2255,11 @@ export const MassGradingView: React.FC = () => {
         // Incrementally append unlimited images to current student answer sheets
         const newCaptured = [...capturedImages, ...optimizedImages];
         setCapturedImages(newCaptured);
+        setAstsReviewPages((prev) => [
+          ...prev,
+          ...optimizedImages.map((img) => ({ optimized: img, original: img })),
+        ]);
+        setVisionErrorBanner(null);
         setGradingResult(null);
 
         // Instant Real-Time Sync to Cloud Database!
@@ -2279,6 +2318,229 @@ export const MassGradingView: React.FC = () => {
     }
   }, [capturedImages, selectedStudent, activeAssessment, saveAssessment, showToast]);
 
+  // ASAS Bottom-LJK Vision Scanner Engine (Modular & Zero-Regression)
+  const handleScanAsasLjkPages = useCallback(
+    async (payload: SmartVisionSubmitPayload) => {
+      const currentAsm = activeAssessmentRef.current;
+      if (!currentAsm) return;
+      if (!payload.pages || payload.pages.length === 0) return;
+
+      setLastAsasVisionPayload(payload);
+      setVisionErrorBanner(null);
+      setVisionLoadingStage('Mengoptimalkan gambar...');
+
+      try {
+        const scans: LjkScanPayload[] = [];
+        const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 40));
+
+        for (let i = 0; i < payload.pages.length; i++) {
+          const page = payload.pages[i];
+          setVisionLoadingStage(
+            payload.pages.length > 1
+              ? `Memindai pola jawaban LJK (${i + 1}/${payload.pages.length}) dengan Gemini Vision...`
+              : 'Memindai pola jawaban dengan Gemini Vision...'
+          );
+
+          const resp = await fetchWithVisionRetry<{
+            success: boolean;
+            usedModel?: string;
+            precisionMode?: VisionPrecisionMode;
+            data: AsasVisionScanResult;
+          }>(
+            '/api/gemini/scan-asas-ljk',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                imageBase64: page.optimizedDataUrl,
+                originalImageBase64: payload.sendOriginalAndOptimized ? page.originalDataUrl : undefined,
+                includeOriginal: payload.sendOriginalAndOptimized,
+                questionCount: totalSoal,
+                precisionMode: visionPrecisionMode,
+                studentName: selectedStudentRef.current?.nama,
+                subjectName: currentAsm.mataPelajaran,
+              }),
+            },
+            { maxAttempts: 2, timeoutMs: 70000 }
+          );
+
+          setVisionLoadingStage('Menghitung skor...');
+          const aiData = resp.data;
+          const jawabanMap: Record<string, LjkAnswerValue> = {};
+          const nomorMeragukan: number[] = [];
+
+          for (let n = 1; n <= totalSoal; n++) {
+            const found = aiData.hasilJawaban?.find((h) => h.nomor === n);
+            const code: LjkAnswerValue = found?.jawaban || 'KOSONG';
+            jawabanMap[String(n)] = code;
+            if (
+              found?.needsReview ||
+              code === 'GANDA' ||
+              (typeof found?.confidence === 'number' && found.confidence < 85)
+            ) {
+              nomorMeragukan.push(n);
+            }
+          }
+
+          const targetStudent = selectedStudentRef.current || classStudentsRef.current?.[0] || null;
+          scans.push({
+            id: `ljk-vision-${Date.now()}-${i}`,
+            imageDataUrl: page.optimizedDataUrl,
+            originalImageDataUrl: page.originalDataUrl,
+            usedModel: resp.usedModel,
+            precisionMode: resp.precisionMode || visionPrecisionMode,
+            kualitasGambar: aiData.kualitasGambar,
+            peringatanUmum: aiData.peringatanUmum,
+            totalTerdeteksi: aiData.totalTerdeteksi,
+            hasilJawaban: aiData.hasilJawaban || [],
+            nama_terbaca_mentah: '',
+            nomor_peserta: '',
+            tanggal_lahir: '',
+            program_studi: '',
+            kode_soal: '',
+            jawaban: jawabanMap,
+            nomor_meragukan: nomorMeragukan,
+            catatan_kualitas_gambar:
+              aiData.peringatanUmum ||
+              `Kualitas Citra: ${aiData.kualitasGambar}. ${nomorMeragukan.length} item ditandai untuk tinjauan cepat.`,
+            matchResult: {
+              bestMatch: targetStudent,
+              similarity: targetStudent ? 100 : 0,
+              isAutoMatched: Boolean(targetStudent),
+              statusLabel: targetStudent ? 'Siswa Terpilih' : 'Pilih Siswa',
+              matchReason: 'Mode Area Bawah LJK',
+              normalizedScanName: '',
+              topCandidates: [],
+            },
+            selectedStudentId: targetStudent?.id || '',
+          });
+        }
+
+        setLjkVerificationQueue(scans);
+        setLjkQueueIndex(0);
+        setIsLjkModalOpen(true);
+        showToast(
+          'Scan LJK Selesai!',
+          `AI Vision selesai memindai ${scans.length} lembar LJK. Silakan verifikasi jawaban sebelum menyimpan.`,
+          'success'
+        );
+      } catch (err: any) {
+        const msg = err?.message || 'Gagal memindai LJK dengan Gemini AI Vision.';
+        setVisionErrorBanner(msg);
+        showToast('Gagal Memindai LJK', msg, 'error');
+      } finally {
+        setVisionLoadingStage('');
+      }
+    },
+    [currentMaxQ, visionPrecisionMode, showToast]
+  );
+
+  const handleUpdateLjkAnswer = useCallback((scanId: string, nomor: number, value: LjkAnswerValue) => {
+    setLjkVerificationQueue((prev) =>
+      prev.map((scan) => {
+        if (scan.id !== scanId) return scan;
+        const nextJawaban = { ...scan.jawaban, [String(nomor)]: value };
+        const nextMeragukan = (scan.nomor_meragukan || []).filter((n) => n !== nomor);
+        const nextHasil = (scan.hasilJawaban || []).map((item) =>
+          item.nomor === nomor
+            ? {
+                ...item,
+                jawaban: value,
+                needsReview: value === 'GANDA',
+                confidence: 100,
+                catatan: 'Diverifikasi guru',
+              }
+            : item
+        );
+        return {
+          ...scan,
+          jawaban: nextJawaban,
+          nomor_meragukan: nextMeragukan,
+          hasilJawaban: nextHasil,
+        };
+      })
+    );
+  }, []);
+
+  const handleChangeLjkStudent = useCallback((scanId: string, studentId: string) => {
+    setLjkVerificationQueue((prev) =>
+      prev.map((scan) => (scan.id === scanId ? { ...scan, selectedStudentId: studentId } : scan))
+    );
+    if (studentId) {
+      setSelectedStudentId(studentId);
+    }
+  }, []);
+
+  const handleNavigateLjkQueue = useCallback((direction: 'prev' | 'next') => {
+    setLjkQueueIndex((idx) => {
+      if (direction === 'prev') return Math.max(0, idx - 1);
+      return Math.min(Math.max(0, ljkVerificationQueue.length - 1), idx + 1);
+    });
+  }, [ljkVerificationQueue.length]);
+
+  const handleSaveLjkScan = useCallback(
+    async (scanId: string, reopenCamera: boolean) => {
+      const scan = ljkVerificationQueue.find((s) => s.id === scanId);
+      if (!scan) return;
+      const targetStudent = classStudents.find((s) => s.id === scan.selectedStudentId);
+      if (!targetStudent) {
+        showToast('Pilih Siswa', 'Silakan pilih nama siswa pemilik LJK ini terlebih dahulu.', 'warning');
+        return;
+      }
+
+      setIsSavingLjkScan(true);
+      try {
+        const totalSoal = Math.max(1, Math.min(50, currentMaxQ || 40));
+        const rawSeq = Array.from({ length: totalSoal }, (_, idx) => {
+          const v = scan.jawaban[String(idx + 1)] || 'KOSONG';
+          if (v === 'GANDA') return 'G';
+          if (v === 'KOSONG') return '-';
+          return v;
+        }).join('');
+
+        await handleSaveSingleStudentPaper(targetStudent, rawSeq, {
+          statusLabel: 'Sudah Dikoreksi (Gemini AI Vision LJK)',
+          ljkScanMeta: {
+            totalTerdeteksi: scan.totalTerdeteksi,
+            kualitasGambar: scan.kualitasGambar,
+            peringatanUmum: scan.peringatanUmum,
+            precisionMode: scan.precisionMode,
+            nomorMeragukan: scan.nomor_meragukan,
+            catatanKualitasGambar: scan.catatan_kualitas_gambar,
+            hasilJawaban: scan.hasilJawaban,
+          },
+        });
+
+        const hasMoreInQueue = ljkQueueIndex < ljkVerificationQueue.length - 1;
+        if (reopenCamera && hasMoreInQueue) {
+          setLjkQueueIndex((i) => i + 1);
+        } else {
+          setIsLjkModalOpen(false);
+          setLjkVerificationQueue([]);
+          if (reopenCamera) {
+            // Advance to next student automatically before reopening camera
+            const curIdx = classStudents.findIndex((s) => s.id === targetStudent.id);
+            if (curIdx >= 0 && curIdx + 1 < classStudents.length) {
+              setSelectedStudentId(classStudents[curIdx + 1].id);
+            }
+            setVisionScannerMode('ASAS');
+            setVisionScannerOpen(true);
+          }
+        }
+      } finally {
+        setIsSavingLjkScan(false);
+      }
+    },
+    [
+      ljkVerificationQueue,
+      ljkQueueIndex,
+      classStudents,
+      currentMaxQ,
+      handleSaveSingleStudentPaper,
+      showToast,
+    ]
+  );
+
   const handleWebRtcImagesReceived = useCallback(async (incomingImages: string | string[]) => {
     const rawArr = Array.isArray(incomingImages) ? incomingImages : [incomingImages];
     if (rawArr.length === 0) return;
@@ -2297,13 +2559,47 @@ export const MassGradingView: React.FC = () => {
     });
     if (imagesArr.length === 0) return;
 
-    // Foto via WebRTC hanya digunakan khusus untuk ASTS (Esai). Pilihan Ganda hanya menggunakan input abjad A-E.
     const currentAsmCheck = activeAssessmentRef.current;
-    if (isPaperOrMcqModeRef.current || !currentAsmCheck || currentAsmCheck.jenis !== 'ASTS') {
+    if (!currentAsmCheck) return;
+
+    // Jika sedang di mode ASAS / PAPER, proses foto LJK masuk melalui pipeline Gemini AI Vision ASAS
+    if (isPaperOrMcqModeRef.current) {
+      setIsWebrtcModalOpen(false);
+      try {
+        setVisionLoadingStage('Mengoptimalkan gambar...');
+        const processedPages = [];
+        for (let i = 0; i < imagesArr.length; i++) {
+          const proc = await processVisionCapture(imagesArr[i], {
+            mode: 'ASAS',
+            applyRoiCrop: false,
+            maxDimension: 1800,
+          });
+          processedPages.push({
+            id: `webrtc-ljk-${Date.now()}-${i}`,
+            originalDataUrl: proc.originalDataUrl,
+            optimizedDataUrl: proc.optimizedDataUrl,
+            metrics: proc.metrics,
+            width: proc.width,
+            height: proc.height,
+          });
+        }
+        await handleScanAsasLjkPages({
+          mode: 'ASAS',
+          pages: processedPages,
+          sendOriginalAndOptimized: true,
+        });
+      } catch (err: any) {
+        setVisionLoadingStage('');
+        showToast('Gagal Memproses Foto LJK', err?.message || 'Terjadi kesalahan saat memproses citra LJK.', 'error');
+      }
+      return;
+    }
+
+    if (currentAsmCheck.jenis !== 'ASTS') {
       setIsWebrtcModalOpen(false);
       showToast(
-        'Khusus Asesmen ASTS',
-        'Scan foto via WebRTC hanya tersedia untuk koreksi esai ASTS. Pilihan Ganda menggunakan input abjad A–E.',
+        'Khusus Asesmen ASTS / ASAS',
+        'Scan foto via WebRTC hanya tersedia untuk asesmen ASTS atau ASAS.',
         'info'
       );
       return;
@@ -2318,6 +2614,11 @@ export const MassGradingView: React.FC = () => {
     const nextCaptured = [...capturedImagesRef.current, ...imagesArr];
     capturedImagesRef.current = nextCaptured;
     setCapturedImages(nextCaptured);
+    setAstsReviewPages((prev) => [
+      ...prev,
+      ...imagesArr.map((img) => ({ optimized: img, original: img })),
+    ]);
+    setVisionErrorBanner(null);
 
     // Instant Real-Time Sync to Cloud Database upon receiving image (executed cleanly outside state updater)
     if (currentStudent && currentAssessment) {
@@ -2436,142 +2737,199 @@ export const MassGradingView: React.FC = () => {
     }
   }, [capturedImages, selectedStudent, activeAssessment, saveAssessment, showToast]);
 
-  const handleRunAIGrading = useCallback(async () => {
-    if (!activeAssessment || !selectedStudent) {
-      showToast('Pilih Siswa', 'Silakan pilih siswa yang akan dinilai.', 'warning');
-      return;
-    }
-
-    if (capturedImages.length === 0) {
-      showToast('Unggah Lembar Jawaban', 'Silakan unggah minimal 1 lembar/foto jawaban siswa.', 'warning');
-      return;
-    }
-
-    setIsGrading(true);
-    showToast(
-      'AI Vision Bekerja...',
-      `Membaca ${capturedImages.length} lembar jawaban siswa secara bertahap...`,
-      'info'
-    );
-
-    try {
-      const isASTS = activeAssessment.jenis === 'ASTS';
-      const rubrikOrKeys = isASTS
-        ? (activeAssessment.essayRubrik || []).map((r) => {
-            const flex = analyzeEssayFlexibility(r.soal, r.kunciJawaban, r.skorMaks);
-            return {
-              ...r,
-              tipeEssay: flex.type,
-              kataKunciUtama: flex.extractedKeywords,
-              aiGradingInstruction: flex.aiGradingInstruction,
-            };
-          })
-        : activeAssessment.mcqQuestions;
-
-      const res = await fetch('/api/gemini/grade-sheet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imagesBase64: capturedImages,
-          studentName: selectedStudent.nama,
-          nisn: selectedStudent.nisn,
-          kelas: selectedStudent.kelas,
-          assessmentType: activeAssessment.jenis,
-          rubrikOrKeys: rubrikOrKeys,
-          kktp: activeAssessment.kktp || 75,
-          enableAiDetection,
-          aiPenaltyPercent,
-        }),
-      });
-
-      const json = await res.json();
-      if (json.success && json.result) {
-        // Enforce Taksonomi Bloom & KKTP Formula without student name
-        json.result.capaianKompetensi = sanitizeCapaianKompetensi(
-          json.result.capaianKompetensi,
-          selectedStudent.nama,
-          json.result.tuntas,
-          activeAssessment.mataPelajaran,
-          json.result.nilaiAkhir
-        );
-
-        const resData = json.result;
-        setGradingResult(resData);
-
-        // INSTANT AUTOMATIC SAVE TO DATABASE & NILAI RAPORT WITHOUT MANUAL SAVE
-        const autoSub: Submission = {
-          id: `sub-${Date.now()}`,
-          studentId: selectedStudent.id,
-          studentName: selectedStudent.nama,
-          nisn: selectedStudent.nisn,
-          kelas: selectedStudent.kelas,
-          nilaiAkhir: resData.nilaiAkhir,
-          nilaiMurni: resData.nilaiMurni || resData.nilaiAkhir,
-          aiDetected: resData.aiDetected || false,
-          aiProbability: resData.aiProbability || 0,
-          aiPenaltyPercent: resData.aiPenaltyPercent || 0,
-          aiPenaltyDeduction: resData.aiPenaltyDeduction || 0,
-          aiExplanation: resData.aiExplanation,
-          tuntas: resData.tuntas,
-          statusKoreksi: 'Sudah Dikoreksi (Gemini AI Vision)',
-          waktuKoreksi: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          capaianKompetensi: resData.capaianKompetensi,
-          itemScores: resData.itemScores,
-          studentAnswers: resData.studentAnswers,
-          scannedImage: undefined, // Purge photo after successful AI evaluation
-          scannedImages: [],      // Purge photo sheets to safeguard system storage
-        };
-
-        const existingSubIdx = activeAssessment.submissions.findIndex(
-          (s) => s.studentId === selectedStudent.id || s.studentName === selectedStudent.nama
-        );
-
-        let updatedSubmissions = [...activeAssessment.submissions];
-        if (existingSubIdx >= 0) {
-          updatedSubmissions[existingSubIdx] = autoSub;
-        } else {
-          updatedSubmissions.push(autoSub);
-        }
-
-        const updatedAssessment: Assessment = {
-          ...activeAssessment,
-          submissions: updatedSubmissions,
-        };
-
-        await saveAssessment(updatedAssessment);
-        removeDraft(`grading_${activeAssessment.id}_${selectedStudent.id}`);
-        setCapturedImages([]);
-
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.7 },
-        });
-
-        showToast(
-          'Koreksi Selesai & Rapor Terkirim!',
-          `Nilai Akhir: ${resData.nilaiAkhir} (${resData.tuntas ? 'TUNTAS' : 'BELUM TUNTAS'}). Nilai & Capaian Pembelajaran otomatis terkirim & disimpan langsung ke Raport!`,
-          'success'
-        );
-      } else {
-        showToast('Gagal Koreksi', json.message || 'AI tidak dapat membaca lembar jawaban.', 'error');
+  const handleRunAIGrading = useCallback(
+    async (overridePages?: { optimized: string[]; original?: string[]; sendBoth?: boolean }) => {
+      if (!activeAssessment || !selectedStudent) {
+        showToast('Pilih Siswa', 'Silakan pilih siswa yang akan dinilai.', 'warning');
+        return;
       }
-    } catch (err: any) {
-      console.error('Grading error:', err);
-      showToast('Kesalahan Server', 'Gagal memproses penilaian: ' + err.message, 'error');
-    } finally {
-      setIsGrading(false);
-    }
-  }, [
-    activeAssessment,
-    selectedStudent,
-    capturedImages,
-    enableAiDetection,
-    aiPenaltyPercent,
-    saveAssessment,
-    removeDraft,
-    showToast,
-  ]);
+
+      const imagesToGrade = overridePages?.optimized?.length ? overridePages.optimized : capturedImages;
+      if (imagesToGrade.length === 0) {
+        showToast('Unggah Lembar Jawaban', 'Silakan unggah atau potret minimal 1 lembar jawaban siswa.', 'warning');
+        return;
+      }
+
+      const originalToSend =
+        overridePages?.sendBoth && overridePages.original?.length
+          ? overridePages.original
+          : astsReviewPages.length === imagesToGrade.length
+            ? astsReviewPages.map((p) => p.original)
+            : undefined;
+
+      setIsGrading(true);
+      setVisionErrorBanner(null);
+      setVisionLoadingStage('Mengoptimalkan gambar...');
+
+      try {
+        const isASTS = activeAssessment.jenis === 'ASTS';
+        const rubrikOrKeys = isASTS
+          ? (activeAssessment.essayRubrik || []).map((r) => {
+              const flex = analyzeEssayFlexibility(r.soal, r.kunciJawaban, r.skorMaks);
+              return {
+                ...r,
+                tipeEssay: flex.type,
+                kataKunciUtama: flex.extractedKeywords,
+                aiGradingInstruction: flex.aiGradingInstruction,
+              };
+            })
+          : activeAssessment.mcqQuestions;
+
+        setVisionLoadingStage('Memindai pola jawaban dengan Gemini Vision...');
+
+        const json = await fetchWithVisionRetry<{ success: boolean; result: any; message?: string }>(
+          '/api/gemini/grade-sheet',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imagesBase64: imagesToGrade,
+              originalImagesBase64: originalToSend,
+              precisionMode: visionPrecisionMode,
+              studentName: selectedStudent.nama,
+              nisn: selectedStudent.nisn,
+              kelas: selectedStudent.kelas,
+              assessmentType: activeAssessment.jenis,
+              rubrikOrKeys,
+              kktp: activeAssessment.kktp || 75,
+              enableAiDetection,
+              aiPenaltyPercent,
+            }),
+          },
+          { maxAttempts: 2, timeoutMs: 85000 }
+        );
+
+        setVisionLoadingStage('Menghitung skor...');
+
+        if (json.success && json.result) {
+          json.result.capaianKompetensi = sanitizeCapaianKompetensi(
+            json.result.capaianKompetensi,
+            selectedStudent.nama,
+            json.result.tuntas,
+            activeAssessment.mataPelajaran,
+            json.result.nilaiAkhir
+          );
+
+          const resData = json.result;
+          setGradingResult(resData);
+          setAstsReviewActivePage(0);
+
+          // INSTANT AUTOMATIC SAVE TO DATABASE & NILAI RAPORT (purging heavy base64 in cloud DB while keeping local astsReviewPages for split-screen preview!)
+          const autoSub: Submission = {
+            id: `sub-${Date.now()}`,
+            studentId: selectedStudent.id,
+            studentName: selectedStudent.nama,
+            nisn: selectedStudent.nisn,
+            kelas: selectedStudent.kelas,
+            nilaiAkhir: resData.nilaiAkhir,
+            nilaiMurni: resData.nilaiMurni || resData.nilaiAkhir,
+            kualitasTulisan: resData.kualitasTulisan,
+            umpanBalikUmum: resData.umpanBalikUmum,
+            aiDetected: resData.aiDetected || false,
+            aiProbability: resData.aiProbability || 0,
+            aiPenaltyPercent: resData.aiPenaltyPercent || 0,
+            aiPenaltyDeduction: resData.aiPenaltyDeduction || 0,
+            aiExplanation: resData.aiExplanation,
+            tuntas: resData.tuntas,
+            statusKoreksi: 'Sudah Dikoreksi (Gemini AI Vision)',
+            waktuKoreksi: new Date().toISOString().replace('T', ' ').substring(0, 16),
+            capaianKompetensi: resData.capaianKompetensi,
+            itemScores: resData.itemScores,
+            studentAnswers: resData.studentAnswers,
+            scannedImage: undefined, // Purge photo after successful AI evaluation
+            scannedImages: [],      // Purge photo sheets to safeguard system storage
+          };
+
+          const existingSubIdx = activeAssessment.submissions.findIndex(
+            (s) => s.studentId === selectedStudent.id || s.studentName === selectedStudent.nama
+          );
+
+          const updatedSubmissions = [...activeAssessment.submissions];
+          if (existingSubIdx >= 0) {
+            updatedSubmissions[existingSubIdx] = autoSub;
+          } else {
+            updatedSubmissions.push(autoSub);
+          }
+
+          const updatedAssessment: Assessment = {
+            ...activeAssessment,
+            submissions: updatedSubmissions,
+          };
+
+          await saveAssessment(updatedAssessment);
+          removeDraft(`grading_${activeAssessment.id}_${selectedStudent.id}`);
+          setCapturedImages([]);
+
+          confetti({
+            particleCount: 50,
+            spread: 60,
+            origin: { y: 0.7 },
+          });
+
+          showToast(
+            'Koreksi Selesai & Rapor Terkirim!',
+            `Nilai Akhir: ${resData.nilaiAkhir} (${resData.tuntas ? 'TUNTAS' : 'BELUM TUNTAS'}). Nilai & Capaian Pembelajaran otomatis tersimpan. Silakan tinjau foto & rincian butir soal di bawah.`,
+            'success'
+          );
+        } else {
+          const msg = json.message || 'AI tidak dapat membaca lembar jawaban.';
+          setVisionErrorBanner(msg);
+          showToast('Gagal Koreksi', msg, 'error');
+        }
+      } catch (err: any) {
+        console.error('Grading error:', err);
+        const msg = err?.message || 'Gagal memproses penilaian AI Vision.';
+        setVisionErrorBanner(msg);
+        showToast('Kendala AI Vision', msg, 'error');
+      } finally {
+        setIsGrading(false);
+        setVisionLoadingStage('');
+      }
+    },
+    [
+      activeAssessment,
+      selectedStudent,
+      capturedImages,
+      astsReviewPages,
+      visionPrecisionMode,
+      enableAiDetection,
+      aiPenaltyPercent,
+      saveAssessment,
+      removeDraft,
+      showToast,
+    ]
+  );
+
+  const handleVisionScannerConfirm = useCallback(
+    async (payload: SmartVisionSubmitPayload) => {
+      setVisionScannerOpen(false);
+      if (payload.mode === 'ASAS') {
+        await handleScanAsasLjkPages(payload);
+        return;
+      }
+
+      // Mode ASTS (Esai Multi-Halaman)
+      const optimizedList = payload.pages.map((p) => p.optimizedDataUrl);
+      const originalList = payload.pages.map((p) => p.originalDataUrl);
+      const reviewList = payload.pages.map((p) => ({
+        optimized: p.optimizedDataUrl,
+        original: p.originalDataUrl,
+      }));
+
+      setCapturedImages(optimizedList);
+      capturedImagesRef.current = optimizedList;
+      setAstsReviewPages(reviewList);
+      setAstsReviewActivePage(0);
+      setVisionErrorBanner(null);
+
+      await handleRunAIGrading({
+        optimized: optimizedList,
+        original: originalList,
+        sendBoth: payload.sendOriginalAndOptimized,
+      });
+    },
+    [handleScanAsasLjkPages, handleRunAIGrading]
+  );
 
   const handleSaveSubmission = useCallback(async () => {
     if (!activeAssessment || !selectedStudent || !gradingResult) return;
@@ -2599,6 +2957,8 @@ export const MassGradingView: React.FC = () => {
       kelas: selectedStudent.kelas,
       nilaiAkhir: gradingResult.nilaiAkhir,
       nilaiMurni: gradingResult.nilaiMurni || gradingResult.nilaiAkhir,
+      kualitasTulisan: gradingResult.kualitasTulisan,
+      umpanBalikUmum: gradingResult.umpanBalikUmum,
       aiDetected: gradingResult.aiDetected || false,
       aiProbability: gradingResult.aiProbability || 0,
       aiPenaltyPercent: gradingResult.aiPenaltyPercent || 0,
@@ -2643,6 +3003,8 @@ export const MassGradingView: React.FC = () => {
       const nextId = classStudents[currentIdx + 1].id;
       setSelectedStudentId(nextId);
       setCapturedImages([]);
+      setAstsReviewPages([]);
+      setAstsReviewActivePage(0);
       setGradingResult(null);
 
       setTimeout(() => {
@@ -2660,7 +3022,7 @@ export const MassGradingView: React.FC = () => {
       console.error('Grading save error:', err);
       showToast('Kendala Sinkronisasi', 'Gagal menyinkronkan data ke cloud: ' + err.message, 'error');
     }
-  }, [activeAssessment, selectedStudent, gradingResult, capturedImages, classStudents, saveAssessment, removeDraft, showToast]);
+  }, [activeAssessment, selectedStudent, gradingResult, capturedImages, classStudents, saveAssessment, removeDraft, showToast, currentUser?.nama]);
 
   const handleSaveDraftSubmission = useCallback(async () => {
     if (!activeAssessment || !selectedStudent) return;
@@ -2696,6 +3058,8 @@ export const MassGradingView: React.FC = () => {
       kelas: selectedStudent.kelas,
       nilaiAkhir: gradingResult ? gradingResult.nilaiAkhir : (existingSubmission?.nilaiAkhir || 0),
       nilaiMurni: gradingResult ? (gradingResult.nilaiMurni || gradingResult.nilaiAkhir) : (existingSubmission?.nilaiMurni || 0),
+      kualitasTulisan: gradingResult?.kualitasTulisan || existingSubmission?.kualitasTulisan,
+      umpanBalikUmum: gradingResult?.umpanBalikUmum || existingSubmission?.umpanBalikUmum,
       aiDetected: gradingResult?.aiDetected || false,
       aiProbability: gradingResult?.aiProbability || 0,
       aiPenaltyPercent: gradingResult?.aiPenaltyPercent || 0,
@@ -2739,13 +3103,15 @@ export const MassGradingView: React.FC = () => {
     } catch (err: any) {
       console.error('Draft save error:', err);
     }
-  }, [activeAssessment, selectedStudent, gradingResult, existingSubmission, capturedImages, saveAssessment, saveDraft, showToast]);
+  }, [activeAssessment, selectedStudent, gradingResult, existingSubmission, capturedImages, saveAssessment, saveDraft, showToast, currentUser?.nama]);
 
   const handleDeleteSubmission = useCallback(async (stdId: string) => {
     if (!activeAssessment || !selectedStudent) return;
     removeDraft(`grading_${activeAssessment.id}_${stdId}`);
     setGradingResult(null);
     setCapturedImages([]);
+    setAstsReviewPages([]);
+    setAstsReviewActivePage(0);
     await deleteSubmission(activeAssessment.id, stdId);
   }, [activeAssessment, selectedStudent, deleteSubmission, removeDraft]);
 
@@ -2759,6 +3125,9 @@ export const MassGradingView: React.FC = () => {
       }
     }
     setCapturedImages([]);
+    setAstsReviewPages([]);
+    setAstsReviewActivePage(0);
+    setVisionErrorBanner(null);
     setGradingResult(null);
   }, [state, setSelectedAssessmentId]);
 
@@ -3304,7 +3673,25 @@ export const MassGradingView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisionErrorBanner(null);
+                        setVisionScannerMode('ASAS');
+                        setVisionScannerOpen(true);
+                      }}
+                      disabled={Boolean(visionLoadingStage)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50"
+                      title="Scan area bawah LJK (bulatan/silang/centang A–E) langsung via Kamera WebRTC AI Vision"
+                    >
+                      {visionLoadingStage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                      <span>Scan LJK AI Vision</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setShowBulkPasteModal(true)}
@@ -3325,6 +3712,109 @@ export const MassGradingView: React.FC = () => {
                     </button>
                   </div>
                 </div>
+
+                {/* ASAS AI Vision Control Bar: Mode Kecepatan, Kamera HP WebRTC & Status Pemindaian */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center shrink-0">
+                      <ScanEye className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-white">
+                          Scanner LJK Area Bawah (Gemini AI Vision)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                          Toleran Bulatan / Arsiran / Silang (X) / Centang (✓)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Arahkan kamera tepat ke blok bulatan jawaban A–E di area bawah LJK untuk deteksi super teliti &amp; verifikasi interaktif.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => setVisionPrecisionMode('fast')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                          visionPrecisionMode === 'fast'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Mode Cepat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisionPrecisionMode('super_teliti')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                          visionPrecisionMode === 'super_teliti'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Super Teliti
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsWebrtcModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer transition-colors"
+                      title="Hubungkan kamera HP Android sebagai pemindai LJK jarak jauh"
+                    >
+                      <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Kirim dari HP</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisionErrorBanner(null);
+                        setVisionScannerMode('ASAS');
+                        setVisionScannerOpen(true);
+                      }}
+                      disabled={Boolean(visionLoadingStage)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {visionLoadingStage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                      <span>Buka Kamera WebRTC</span>
+                    </button>
+                  </div>
+                </div>
+
+                {visionLoadingStage && (
+                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 flex items-center gap-2.5 text-xs font-bold">
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
+                    <span>{visionLoadingStage}</span>
+                  </div>
+                )}
+
+                {visionErrorBanner && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span className="font-semibold break-words">{visionErrorBanner}</span>
+                    </div>
+                    {lastAsasVisionPayload && (
+                      <button
+                        type="button"
+                        onClick={() => handleScanAsasLjkPages(lastAsasVisionPayload)}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Coba Pindai Ulang</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* 2. BAGIAN ATAS: KUNCI JAWABAN MASTER & BOBOT MAKSIMAL */}
                 <div className="p-4.5 rounded-2xl bg-indigo-50/70 border-2 border-indigo-200 space-y-3">
@@ -3995,8 +4485,21 @@ export const MassGradingView: React.FC = () => {
                         ))}
                       </div>
 
-                      {/* Add More Sheets from HP Android / Tablet Button */}
+                      {/* Add More Sheets from Kamera AI Vision / HP Android / Tablet Button */}
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-2 border-t border-indigo-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVisionErrorBanner(null);
+                            setVisionScannerMode('ASTS');
+                            setVisionScannerOpen(true);
+                          }}
+                          className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>+ Kamera AI Vision (WebRTC HD)</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => setIsWebrtcModalOpen(true)}
@@ -4085,44 +4588,70 @@ export const MassGradingView: React.FC = () => {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-100 text-[11px] text-slate-500">
                         <span>Waktu Penilaian: {existingSubmission.waktuKoreksi || 'Tercatat Sah'}</span>
-                        <button
-                          type="button"
-                          onClick={() => setIsWebrtcModalOpen(true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 rounded-lg font-bold border border-indigo-200 transition-colors cursor-pointer"
-                          title="Potret ulang jika ingin mengubah atau mengoreksi ulang jawaban siswa ini"
-                        >
-                          <Camera className="w-3.5 h-3.5 text-indigo-600" />
-                          <span>Ambil Foto Baru (Jika Ingin Koreksi Ulang)</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVisionErrorBanner(null);
+                              setVisionScannerMode('ASTS');
+                              setVisionScannerOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-emerald-800 hover:text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-lg font-bold border border-emerald-300 transition-colors cursor-pointer"
+                            title="Buka Kamera WebRTC AI Vision untuk memindai ulang lembar uraian"
+                          >
+                            <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>Kamera AI Vision</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsWebrtcModalOpen(true)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 rounded-lg font-bold border border-indigo-200 transition-colors cursor-pointer"
+                            title="Potret ulang via HP Android jika ingin mengubah atau mengoreksi ulang jawaban siswa ini"
+                          >
+                            <Smartphone className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Ambil Foto Baru via HP</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
                     /* No Images Yet Area (Ungraded) */
                     <div className="my-3 space-y-3 text-center">
                       <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/30">
-                        <Smartphone className="w-7 h-7" />
+                        <Camera className="w-7 h-7" />
                       </div>
 
                       <div>
                         <h4 className="font-bold text-xs text-slate-900">
                           {isAndroidOrTablet
-                            ? 'Potret Lembar Jawaban Siswa (Kamera HP Android & Tablet)'
-                            : 'Pantau Progress Unggah Lembar Jawaban dari HP Android & Tablet'}
+                            ? 'Potret Lembar Jawaban Siswa (Kamera AI Vision & HP Android)'
+                            : 'Kamera AI Vision (WebRTC HD) atau Hubungkan Kamera HP Android'}
                         </h4>
                         <p className="text-[11px] text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                          {isAndroidOrTablet
-                            ? 'Gunakan kamera HP Android atau Tablet Anda untuk memotret lembar jawaban. Satu siswa dapat memiliki lebih dari 1 lembar foto.'
-                            : 'Pemotretan lembar jawaban diprioritaskan menggunakan kamera HP Android & Tablet (Semua merk: Samsung, Xiaomi, Oppo, Vivo, Realme, Infinix, Tecno, Poco, dll., dan semua spesifikasi). Layar laptop ini untuk memantau progress foto secara langsung.'}
+                          Gunakan Kamera AI Vision langsung di perangkat ini (dilengkapi sensor fokus, flash, zoom &amp; multi-halaman) atau hubungkan kamera HP Android/Tablet via QR Code.
                         </p>
                       </div>
 
                       {/* Action buttons depending on device */}
                       <div className="flex flex-wrap justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVisionErrorBanner(null);
+                            setVisionScannerMode('ASTS');
+                            setVisionScannerOpen(true);
+                          }}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-extrabold shadow-md cursor-pointer transition-all"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>Buka Kamera AI Vision (Multi-Halaman)</span>
+                        </button>
+
                         {isAndroidOrTablet ? (
                           <>
                             <label className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer transition-colors">
                               <Camera className="w-3.5 h-3.5" />
-                              <span>Buka Kamera HP Android</span>
+                              <span>Kamera Sistem HP</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -4149,22 +4678,22 @@ export const MassGradingView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setIsWebrtcModalOpen(true)}
-                              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white rounded-2xl text-xs font-bold shadow-md cursor-pointer transition-all hover:scale-102 ${
+                              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all ${
                                 mobileScannerStatus === 'connected'
-                                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  ? 'bg-emerald-700 hover:bg-emerald-800'
                                   : 'bg-indigo-600 hover:bg-indigo-700'
                               }`}
                             >
-                              <Camera className="w-4 h-4 text-white/90" />
+                              <Smartphone className="w-4 h-4 text-white/90" />
                               <span>
                                 {mobileScannerStatus === 'connected'
                                   ? 'HP Terhubung • Lihat Status / QR Code'
-                                  : 'Buka QR Code: Hubungkan HP Android / Tablet'}
+                                  : 'Hubungkan Kamera HP Android (QR Code)'}
                               </span>
                             </button>
 
                             {allowLaptopUpload && (
-                              <div className="pt-2">
+                              <div className="pt-1">
                                 <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
                                   <Upload className="w-3.5 h-3.5 text-indigo-600" />
                                   <span>Pilih Berkas Foto dari Laptop (Bisa Lebih Dari 1 Lembar)</span>
@@ -4212,9 +4741,46 @@ export const MassGradingView: React.FC = () => {
                   )}
                 </div>
 
-                {/* Quick AI Trigger & Dimension Info */}
-                <div className="flex flex-col justify-between p-5 bg-slate-900 text-white rounded-3xl border border-slate-800 shadow-md">
+                {/* Quick AI Trigger, Precision Toggle & Dimension Info */}
+                <div className="flex flex-col justify-between p-5 bg-slate-900 text-white rounded-3xl border border-slate-800 shadow-md gap-4">
                   <div className="space-y-3">
+                    {/* Precision Mode Selector */}
+                    <div className="p-3 bg-slate-950/70 rounded-2xl border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+                          <ScanEye className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Mode Pembacaan Gemini AI Vision</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-indigo-300">
+                          {visionPrecisionMode === 'super_teliti' ? 'Pro · Akurasi Maksimal' : 'Flash · Cepat'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVisionPrecisionMode('fast')}
+                          className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold cursor-pointer transition-colors ${
+                            visionPrecisionMode === 'fast'
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          Mode Cepat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVisionPrecisionMode('super_teliti')}
+                          className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold cursor-pointer transition-colors ${
+                            visionPrecisionMode === 'super_teliti'
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          Mode Super Teliti
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <ShieldAlert className="w-4 h-4 text-amber-400" />
@@ -4273,11 +4839,62 @@ export const MassGradingView: React.FC = () => {
                     )}
 
                     <p className="text-[10px] text-slate-400 leading-relaxed">
-                      Sistem terintegrasi Google Gemini AI akan membedah pola kata/kalimat. Jika terdeteksi (&ge;60%), nilai murni otomatis dipotong penalti <strong className="text-amber-300">{enableAiDetection ? `${aiPenaltyPercent}%` : '0%'}</strong>.
+                      Sistem terintegrasi Google Gemini AI akan membedah tulisan tangan siswa &amp; pola kalimat. Jika terdeteksi AI (&ge;60%), nilai murni otomatis dipotong penalti <strong className="text-amber-300">{enableAiDetection ? `${aiPenaltyPercent}%` : '0%'}</strong>.
                     </p>
                   </div>
 
+                  {/* Action Triggers: Step Status, Error Retry & Koreksi Button */}
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    {visionLoadingStage && (
+                      <div className="p-2.5 rounded-xl bg-indigo-950/90 border border-indigo-700/60 text-indigo-200 flex items-center gap-2 text-xs font-semibold">
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400 shrink-0" />
+                        <span>{visionLoadingStage}</span>
+                      </div>
+                    )}
 
+                    {visionErrorBanner && (
+                      <div className="p-2.5 rounded-xl bg-rose-950/90 border border-rose-700/70 text-rose-200 text-xs space-y-1.5">
+                        <div className="flex items-start gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                          <span className="break-words">{visionErrorBanner}</span>
+                        </div>
+                        {capturedImages.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRunAIGrading()}
+                            disabled={isGrading}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Coba Pindai Ulang</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleRunAIGrading()}
+                      disabled={isGrading || capturedImages.length === 0 || !selectedStudent}
+                      className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs shadow-lg cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-all"
+                    >
+                      {isGrading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>{visionLoadingStage || 'Memproses AI Vision...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4 text-emerald-200" />
+                          <span>
+                            {capturedImages.length > 0
+                              ? `Koreksi Otomatis AI Vision (${capturedImages.length} Lembar)`
+                              : 'Potret / Unggah Foto Dulu untuk Koreksi'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -4592,171 +5209,342 @@ export const MassGradingView: React.FC = () => {
                 </div>
               )}
 
-              {/* Question-by-Question Breakdown for ASTS (Essay) */}
+              {/* Question-by-Question Breakdown & Split Zoomable Photo Preview for ASTS (Essay) */}
               {gradingResult.itemScores && gradingResult.itemScores.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div>
                       <h4 className="font-bold text-xs text-slate-900">
-                        Rincian Butir Soal Uraian ({gradingResult.itemScores.length} Soal) & Transkripsi Hasil Scan AI Vision
+                        Rincian Butir Soal Uraian ({gradingResult.itemScores.length} Soal) &amp; Transkripsi Hasil Scan AI Vision
                       </h4>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        Transkripsi tulisan tangan siswa dapat dicek dan diedit kembali manual. Skor dan alasan akan otomatis tergenerate ulang.
+                        Transkripsi tulisan tangan siswa dapat dicek berdampingan dengan foto asli dan diedit manual. Skor otomatis terhitung ulang.
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                      Gemini AI Vision Ultra-Tinggi
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {gradingResult.kualitasTulisan && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                            gradingResult.kualitasTulisan === 'JELAS'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : gradingResult.kualitasTulisan === 'CUKUP'
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : 'bg-rose-50 text-rose-800 border-rose-300'
+                          }`}
+                        >
+                          Tulisan: {gradingResult.kualitasTulisan === 'SULIT_DIBACA' ? 'Sulit Dibaca' : gradingResult.kualitasTulisan}
+                        </span>
+                      )}
+                      {typeof gradingResult.totalSkor === 'number' && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+                          Total Skor Butir: {gradingResult.totalSkor}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Gemini AI Vision
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3.5 max-h-96 overflow-y-auto p-1 bg-slate-50/70 rounded-2xl border border-slate-200">
-                    {gradingResult.itemScores.map((itm: any) => {
-                      const rubrikItem = activeAssessment.essayRubrik?.find((r) => r.nomor === itm.nomor);
-                      const maxScore = rubrikItem ? rubrikItem.skorMaks : 10;
-                      return (
-                        <div key={itm.nomor} className="p-4 bg-white rounded-2xl border border-slate-200 text-xs space-y-3 shadow-xs">
-                          {/* Item Header & Score Controls */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-                            <div className="flex items-center gap-2">
-                              <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0">
-                                {itm.nomor}
-                              </span>
-                              <h5 className="font-bold text-slate-900 text-xs">
-                                Butir Soal Essay Nomor {itm.nomor}
-                              </h5>
-                            </div>
+                  {gradingResult.umpanBalikUmum && (
+                    <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-950">
+                      <span className="font-bold block text-[11px] text-indigo-800 mb-0.5">
+                        Umpan Balik Umum AI Vision:
+                      </span>
+                      <p className="leading-relaxed break-words">{gradingResult.umpanBalikUmum}</p>
+                    </div>
+                  )}
 
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] text-slate-500 font-semibold">{t('grading.score', 'Skor')}:</span>
-                              <input
-                                type="number"
-                                min="0"
-                                max={maxScore}
-                                value={itm.skor}
-                                onChange={(e) => handleItemScoreChange(itm.nomor, Number(e.target.value))}
-                                className="w-14 p-1 text-center font-black text-sm text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
-                              />
-                              <span className="text-xs text-slate-400 font-bold">/ {maxScore}</span>
-
-                              {/* Quick Score Preset Buttons: 0, 50%, Max */}
-                              <div className="flex items-center gap-1 ml-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleItemScoreChange(itm.nomor, 0)}
-                                  className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                  title="Beri skor 0"
-                                >
-                                  0
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleItemScoreChange(itm.nomor, Math.round(maxScore / 2))}
-                                  className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                  title="Beri skor separuh"
-                                >
-                                  50%
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleItemScoreChange(itm.nomor, maxScore)}
-                                  className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 cursor-pointer"
-                                  title="Beri skor maksimal"
-                                >
-                                  100%
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Rubric Reference (if available) */}
-                          {rubrikItem && (
-                            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-700 space-y-1">
-                              {rubrikItem.soal && (
-                                <div className="font-semibold text-slate-800 leading-snug">
-                                  <span className="text-slate-400 font-mono block text-[10px] uppercase font-bold mb-0.5">Soal:</span>
-                                  <FormattedQuestionText text={rubrikItem.soal} />
-                                </div>
-                              )}
-                              {rubrikItem.kunciJawaban && (
-                                <div className="text-slate-600 leading-snug mt-1">
-                                  <span className="text-emerald-700 font-bold block text-[10px] uppercase mb-0.5">{t('grading.rubric_reference', 'Kunci / Rubrik Acuan')}:</span>
-                                  <FormattedQuestionText text={rubrikItem.kunciJawaban} />
-                                </div>
-                              )}
-                              {rubrikItem.catatanJawaban && (
-                                <p className="text-amber-800 leading-snug bg-amber-50/70 p-1.5 rounded-lg border border-amber-200/60 mt-1">
-                                  <span className="text-amber-900 font-bold">Catatan Patokan Guru: </span>
-                                  {rubrikItem.catatanJawaban}
-                                </p>
-                              )}
-
-                              {/* Essay Flexibility & Open-Ended Badge */}
-                              {(() => {
-                                const flexInfo = analyzeEssayFlexibility(rubrikItem.soal, rubrikItem.kunciJawaban, maxScore);
-                                return (
-                                  <div className={`mt-1.5 p-2 rounded-lg border text-[10.5px] ${flexInfo.typeBadgeClass}`}>
-                                    <span className="font-bold block">{flexInfo.typeLabel}</span>
-                                    <span className="opacity-90 block mt-0.5">{flexInfo.typeDescription}</span>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          )}
-
-                          {/* Transkripsi Tulisan Tangan Siswa Hasil AI Vision */}
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
-                                <ScanEye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                <span className="break-words">{t('grading.transcription_title', 'Jawaban Siswa (Transkripsi Gemini AI Vision Ultra-Tinggi)')}:</span>
-                              </span>
-                              <span className="text-[10px] text-slate-400 italic shrink-0">{t('grading.transcription_editable', 'Dapat dicek dan diedit manual')}</span>
-                            </div>
-                            <AutoResizeTextarea
-                              minRows={2}
-                              value={itm.jawabanSiswa || ''}
-                              onChange={(e) => handleItemAnswerTextChange(itm.nomor, e.target.value)}
-                              placeholder="Transkripsi tulisan tangan siswa dari foto scan..."
-                              className="w-full p-2.5 bg-indigo-50/20 border border-indigo-200 rounded-xl text-xs text-slate-900 leading-relaxed font-sans focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
-                            />
-                          </div>
-
-                          {/* Alasan / Justifikasi Pemberian Skor */}
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
-                                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                                <span className="break-words">{t('grading.reason_title', 'Alasan Pemberian Skor (Justifikasi & Umpan Balik Akademis)')}:</span>
-                              </span>
+                  <div className={astsReviewPages.length > 0 ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : 'block'}>
+                    {/* Split Zoomable Photo Preview (Active when ASTS photos were captured in this session) */}
+                    {astsReviewPages.length > 0 && (
+                      <div className="lg:col-span-5 lg:sticky lg:top-4 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden flex flex-col">
+                        <div className="px-3 py-2 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-white">
+                              Lembar {astsReviewActivePage + 1}/{astsReviewPages.length}
+                            </span>
+                            <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const autoReason = generateDynamicReasoning(
-                                    itm.nomor,
-                                    itm.skor,
-                                    maxScore,
-                                    itm.jawabanSiswa,
-                                    rubrikItem?.kunciJawaban,
-                                    rubrikItem?.catatanJawaban
-                                  );
-                                  handleItemFeedbackChange(itm.nomor, autoReason);
-                                }}
-                                className="text-[10px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 transition-colors cursor-pointer shrink-0"
+                                onClick={() => setAstsReviewLayer('optimized')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                  astsReviewLayer === 'optimized'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'text-slate-300 hover:text-white'
+                                }`}
                               >
-                                {t('grading.regenerate_reason', 'Regenerate Alasan Otomatis')}
+                                Teroptimasi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAstsReviewLayer('original')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                  astsReviewLayer === 'original'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                Asli
                               </button>
                             </div>
-                            <AutoResizeTextarea
-                              minRows={2}
-                              value={itm.feedback || ''}
-                              onChange={(e) => handleItemFeedbackChange(itm.nomor, e.target.value)}
-                              placeholder="Alasan justifikasi skor guru..."
-                              className="w-full p-2.5 bg-amber-50/20 border border-amber-200 rounded-xl text-xs text-slate-700 leading-relaxed focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
-                            />
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setAstsReviewZoom((z) => Math.max(100, z - 50))}
+                              disabled={astsReviewZoom <= 100}
+                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                              title="Perkecil"
+                            >
+                              <ZoomOut className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="text-[10px] font-mono text-emerald-300 font-bold px-1">
+                              {astsReviewZoom}%
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setAstsReviewZoom((z) => Math.min(300, z + 50))}
+                              disabled={astsReviewZoom >= 300}
+                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                              title="Perbesar"
+                            >
+                              <ZoomIn className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAstsReviewPages([])}
+                              className="p-1 rounded bg-slate-800 hover:bg-rose-700 text-slate-300 hover:text-white cursor-pointer ml-1"
+                              title="Tutup pratinjau foto"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
-                      );
-                    })}
+
+                        {astsReviewPages.length > 1 && (
+                          <div className="px-2.5 py-1.5 bg-slate-950/50 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto">
+                            {astsReviewPages.map((_, pIdx) => (
+                              <button
+                                key={pIdx}
+                                type="button"
+                                onClick={() => setAstsReviewActivePage(pIdx)}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer shrink-0 ${
+                                  astsReviewActivePage === pIdx
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                }`}
+                              >
+                                Hal {pIdx + 1}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="h-[340px] lg:h-[520px] overflow-auto bg-black p-2 flex items-start justify-start">
+                          <img
+                            src={
+                              astsReviewLayer === 'original'
+                                ? astsReviewPages[astsReviewActivePage]?.original ||
+                                  astsReviewPages[astsReviewActivePage]?.optimized
+                                : astsReviewPages[astsReviewActivePage]?.optimized
+                            }
+                            alt={`Lembar ASTS ${astsReviewActivePage + 1}`}
+                            style={{ width: `${astsReviewZoom}%` }}
+                            className="max-w-none h-auto rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div
+                      className={`${
+                        astsReviewPages.length > 0 ? 'lg:col-span-7' : ''
+                      } grid grid-cols-1 gap-3.5 max-h-[560px] overflow-y-auto p-1 bg-slate-50/70 rounded-2xl border border-slate-200`}
+                    >
+                      {gradingResult.itemScores.map((itm: any) => {
+                        const rubrikItem = activeAssessment.essayRubrik?.find((r) => r.nomor === itm.nomor);
+                        const maxScore = rubrikItem ? rubrikItem.skorMaks : (itm.skorMaksimal || 10);
+                        const confRead = typeof itm.confidenceBaca === 'number' ? itm.confidenceBaca : undefined;
+                        const pctAccuracy =
+                          typeof itm.persentaseKetepatan === 'number'
+                            ? itm.persentaseKetepatan
+                            : maxScore > 0
+                              ? Math.round((Number(itm.skor || 0) / maxScore) * 100)
+                              : 0;
+                        const itemNeedsReview = Boolean(itm.needsReview) || (confRead !== undefined && confRead < 80);
+
+                        return (
+                          <div
+                            key={itm.nomor}
+                            className={`p-4 bg-white rounded-2xl border text-xs space-y-3 shadow-xs ${
+                              itemNeedsReview ? 'border-amber-400 ring-1 ring-amber-300 bg-amber-50/20' : 'border-slate-200'
+                            }`}
+                          >
+                            {/* Item Header & Score Controls */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0">
+                                  {itm.nomor}
+                                </span>
+                                <h5 className="font-bold text-slate-900 text-xs">
+                                  Butir Soal Essay Nomor {itm.nomor}
+                                </h5>
+                                {itemNeedsReview && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                                    <AlertTriangle className="w-3 h-3" />
+                                    Perlu Tinjau
+                                  </span>
+                                )}
+                                {confRead !== undefined && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                                      confRead >= 80
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : 'bg-amber-100 text-amber-800 border border-amber-300'
+                                    }`}
+                                  >
+                                    Baca: {Math.round(confRead)}%
+                                  </span>
+                                )}
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold tabular-nums">
+                                  Ketepatan: {pctAccuracy}%
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] text-slate-500 font-semibold">{t('grading.score', 'Skor')}:</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={maxScore}
+                                  value={itm.skor}
+                                  onChange={(e) => handleItemScoreChange(itm.nomor, Number(e.target.value))}
+                                  className="w-14 p-1 text-center font-black text-sm text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                                />
+                                <span className="text-xs text-slate-400 font-bold">/ {maxScore}</span>
+
+                                {/* Quick Score Preset Buttons: 0, 50%, Max */}
+                                <div className="flex items-center gap-1 ml-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleItemScoreChange(itm.nomor, 0)}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                    title="Beri skor 0"
+                                  >
+                                    0
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleItemScoreChange(itm.nomor, Math.round(maxScore / 2))}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                    title="Beri skor separuh"
+                                  >
+                                    50%
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleItemScoreChange(itm.nomor, maxScore)}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 cursor-pointer"
+                                    title="Beri skor maksimal"
+                                  >
+                                    100%
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Rubric Reference (if available) */}
+                            {rubrikItem && (
+                              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-700 space-y-1">
+                                {rubrikItem.soal && (
+                                  <div className="font-semibold text-slate-800 leading-snug">
+                                    <span className="text-slate-400 font-mono block text-[10px] uppercase font-bold mb-0.5">Soal:</span>
+                                    <FormattedQuestionText text={rubrikItem.soal} />
+                                  </div>
+                                )}
+                                {rubrikItem.kunciJawaban && (
+                                  <div className="text-slate-600 leading-snug mt-1">
+                                    <span className="text-emerald-700 font-bold block text-[10px] uppercase mb-0.5">{t('grading.rubric_reference', 'Kunci / Rubrik Acuan')}:</span>
+                                    <FormattedQuestionText text={rubrikItem.kunciJawaban} />
+                                  </div>
+                                )}
+                                {rubrikItem.catatanJawaban && (
+                                  <p className="text-amber-800 leading-snug bg-amber-50/70 p-1.5 rounded-lg border border-amber-200/60 mt-1">
+                                    <span className="text-amber-900 font-bold">Catatan Patokan Guru: </span>
+                                    {rubrikItem.catatanJawaban}
+                                  </p>
+                                )}
+
+                                {/* Essay Flexibility & Open-Ended Badge */}
+                                {(() => {
+                                  const flexInfo = analyzeEssayFlexibility(rubrikItem.soal, rubrikItem.kunciJawaban, maxScore);
+                                  return (
+                                    <div className={`mt-1.5 p-2 rounded-lg border text-[10.5px] ${flexInfo.typeBadgeClass}`}>
+                                      <span className="font-bold block">{flexInfo.typeLabel}</span>
+                                      <span className="opacity-90 block mt-0.5">{flexInfo.typeDescription}</span>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            )}
+
+                            {/* Transkripsi Tulisan Tangan Siswa Hasil AI Vision */}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
+                                  <ScanEye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  <span className="break-words">{t('grading.transcription_title', 'Jawaban Siswa (Transkripsi Gemini AI Vision Ultra-Tinggi)')}:</span>
+                                </span>
+                                <span className="text-[10px] text-slate-400 italic shrink-0">{t('grading.transcription_editable', 'Dapat dicek dan diedit manual')}</span>
+                              </div>
+                              <AutoResizeTextarea
+                                minRows={2}
+                                value={itm.jawabanSiswa || ''}
+                                onChange={(e) => handleItemAnswerTextChange(itm.nomor, e.target.value)}
+                                placeholder="Transkripsi tulisan tangan siswa dari foto scan..."
+                                className="w-full p-2.5 bg-indigo-50/20 border border-indigo-200 rounded-xl text-xs text-slate-900 leading-relaxed font-sans focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                              />
+                            </div>
+
+                            {/* Alasan / Justifikasi Pemberian Skor */}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
+                                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  <span className="break-words">{t('grading.reason_title', 'Alasan Pemberian Skor (Justifikasi & Umpan Balik Akademis)')}:</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const autoReason = generateDynamicReasoning(
+                                      itm.nomor,
+                                      itm.skor,
+                                      maxScore,
+                                      itm.jawabanSiswa,
+                                      rubrikItem?.kunciJawaban,
+                                      rubrikItem?.catatanJawaban
+                                    );
+                                    handleItemFeedbackChange(itm.nomor, autoReason);
+                                  }}
+                                  className="text-[10px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 transition-colors cursor-pointer shrink-0"
+                                >
+                                  {t('grading.regenerate_reason', 'Regenerate Alasan Otomatis')}
+                                </button>
+                              </div>
+                              <AutoResizeTextarea
+                                minRows={2}
+                                value={itm.feedback || ''}
+                                onChange={(e) => handleItemFeedbackChange(itm.nomor, e.target.value)}
+                                placeholder="Alasan justifikasi skor guru..."
+                                className="w-full p-2.5 bg-amber-50/20 border border-amber-200 rounded-xl text-xs text-slate-700 leading-relaxed focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
@@ -4979,17 +5767,54 @@ export const MassGradingView: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {activeAssessment?.jenis === 'ASTS' && !isPaperOrMcqMode && (
+      {(activeAssessment?.jenis === 'ASTS' || isPaperOrMcqMode) && (
         <CrossDeviceUploadModal
           isOpen={isWebrtcModalOpen}
           onClose={() => setIsWebrtcModalOpen(false)}
           onImageReceived={handleWebRtcImageReceived}
           onImagesReceived={handleWebRtcImagesReceived}
-          isLjkMode={false}
-          title="Ambil Foto Lembar Jawaban ASTS via HP"
+          isLjkMode={isPaperOrMcqMode}
+          title={
+            isPaperOrMcqMode
+              ? 'Scan Area Bawah LJK via Kamera HP (WebRTC)'
+              : 'Ambil Foto Lembar Jawaban ASTS via HP'
+          }
           subtitle={`Kirim lembar jawaban langsung ke akun ${selectedStudent?.nama || 'Siswa'}`}
         />
       )}
+
+      {/* Unified Smart WebRTC Vision Scanner (ASAS Bottom-LJK & ASTS Multi-Page Essay) */}
+      <SmartVisionScanner
+        isOpen={visionScannerOpen}
+        mode={visionScannerMode}
+        studentName={selectedStudent?.nama}
+        subjectName={activeAssessment?.mataPelajaran}
+        questionCount={currentMaxQ}
+        onConfirmCapture={handleVisionScannerConfirm}
+        onClose={() => setVisionScannerOpen(false)}
+      />
+
+      {/* LJK AI Vision Verification Modal */}
+      <LjkVerificationModal
+        isOpen={isLjkModalOpen}
+        scan={ljkVerificationQueue[ljkQueueIndex] || null}
+        queueIndex={ljkQueueIndex}
+        queueTotal={ljkVerificationQueue.length}
+        classStudents={classStudents}
+        masterKeyString={activeMasterKeyString}
+        questionCount={currentMaxQ}
+        bobotMaksimal={masterBobotDraft || activeAssessment?.bobotMaksimal || 100}
+        kktp={activeAssessment?.kktp || 75}
+        isSaving={isSavingLjkScan}
+        onUpdateAnswer={handleUpdateLjkAnswer}
+        onChangeStudent={handleChangeLjkStudent}
+        onNavigateQueue={handleNavigateLjkQueue}
+        onSaveAndNext={handleSaveLjkScan}
+        onClose={() => {
+          setIsLjkModalOpen(false);
+          setLjkVerificationQueue([]);
+        }}
+      />
 
       {/* Lightbox / Full-size photo viewer modal */}
       <AnimatePresence>

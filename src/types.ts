@@ -509,11 +509,54 @@ export interface ExamSecurityConfig {
   notes?: string;
 }
 
+export type VisionPrecisionMode = 'fast' | 'super_teliti';
+
+export type AsasMarkStyle =
+  | 'BULATAN_PENUH'
+  | 'ARSIRAN_SEBAGIAN'
+  | 'SILANG'
+  | 'CENTANG'
+  | 'LAINNYA'
+  | 'TIDAK_ADA';
+
+export type AsasVisionAnswerCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
+
+export interface AsasVisionAnswerItem {
+  nomor: number;
+  jawaban: AsasVisionAnswerCode;
+  jenisTanda: AsasMarkStyle;
+  confidence: number; // 0 - 100
+  needsReview: boolean;
+  catatan: string;
+}
+
+export interface AsasVisionScanResult {
+  totalTerdeteksi: number;
+  kualitasGambar: 'BAIK' | 'CUKUP' | 'KURANG';
+  peringatanUmum: string;
+  hasilJawaban: AsasVisionAnswerItem[];
+}
+
+export interface AstsVisionDetailItem {
+  nomor: number;
+  transkripsiSiswa: string;
+  skorMaksimal: number;
+  skorDiperoleh: number;
+  persentaseKetepatan: number;
+  alasanPenilaian: string;
+  confidenceBaca: number; // 0 - 100
+  needsReview: boolean;
+}
+
 export interface ItemScore {
   nomor: number;
   skor: number;
   feedback: string;
   jawabanSiswa?: string;
+  skorMaksimal?: number;
+  persentaseKetepatan?: number;
+  confidenceBaca?: number;
+  needsReview?: boolean;
 }
 
 export interface MCQAnswerCheck {
@@ -549,7 +592,14 @@ export interface Submission {
     similarityPercent?: number;
     nomorMeragukan?: number[];
     catatanKualitasGambar?: string;
+    totalTerdeteksi?: number;
+    kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
+    peringatanUmum?: string;
+    precisionMode?: VisionPrecisionMode;
+    hasilJawaban?: AsasVisionAnswerItem[];
   };
+  kualitasTulisan?: 'JELAS' | 'CUKUP' | 'SULIT_DIBACA';
+  umpanBalikUmum?: string;
   aiDetected?: boolean;
   aiProbability?: number;
   aiPenaltyPercent?: number;

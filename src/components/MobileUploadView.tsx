@@ -19,10 +19,22 @@ import {
   VideoOff,
   Aperture,
   Zap,
+  ZapOff,
   ScanEye,
+  Focus,
+  Sun,
+  ShieldCheck,
 } from 'lucide-react';
-import { compressImageBase64, optimizeLjkForOmr } from '../utils/imageCompressor';
+import { compressImageBase64 } from '../utils/imageCompressor';
 import { getNetworkSpeedStatus } from '../utils/networkOptimizer';
+import {
+  ASAS_DEFAULT_ROI,
+  ASTS_DEFAULT_ROI,
+  FrameQualityMetrics,
+  analyzeVideoFrameQuality,
+  mapViewportRoiToSourceRoi,
+  processVisionCapture,
+} from '../utils/visionPreprocessor';
 
 const AUTO_SEND_STORAGE_KEY = 'simantri_hp_auto_send';
 const LJK_MODE_STORAGE_KEY = 'simantri_hp_ljk_mode';
@@ -123,13 +135,31 @@ export const MobileUploadView: React.FC = () => {
     return params.get('scanMode') === 'ljk';
   });
 
-  // Live rear-camera viewfinder state (getUserMedia + instant shutter capture)
+  // Live rear-camera viewfinder state (getUserMedia + hardware controls + quality sensor)
   const [liveCameraActive, setLiveCameraActive] = useState<boolean>(false);
   const [cameraStarting, setCameraStarting] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string>('');
+  const [torchSupported, setTorchSupported] = useState<boolean>(false);
+  const [torchOn, setTorchOn] = useState<boolean>(false);
+  const [hwZoomRange, setHwZoomRange] = useState<{ min: number; max: number } | null>(null);
+  const [zoomValue, setZoomValue] = useState<number>(1);
+  const [tapFocusPoint, setTapFocusPoint] = useState<{ x: number; y: number } | null>(null);
+  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState<boolean>(false);
+  const [quality, setQuality] = useState<FrameQualityMetrics>({
+    brightness: 120,
+    sharpness: 0,
+    isLowLight: false,
+    isBlurry: true,
+    isReadyToCapture: false,
+    lightWarning: null,
+    focusLabel: 'Menyiapkan kamera...',
+  });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const qualityTimerRef = useRef<number | null>(null);
+  const stableStreakRef = useRef<number>(0);
+  const autoCaptureCooldownRef = useRef<number>(0);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dcRef = useRef<RTCDataChannel | null>(null);
   const lastSignalIdRef = useRef<number>(0);
@@ -162,6 +192,10 @@ export const MobileUploadView: React.FC = () => {
   }, []);
 
   const stopLiveCamera = useCallback(() => {
+    if (qualityTimerRef.current !== null) {
+      window.clearInterval(qualityTimerRef.current);
+      qualityTimerRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -169,6 +203,10 @@ export const MobileUploadView: React.FC = () => {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setTorchOn(false);
+    setTorchSupported(false);
+    setHwZoomRange(null);
+    setZoomValue(1);
     setLiveCameraActive(false);
   }, []);
 
@@ -197,6 +235,23 @@ export const MobileUploadView: React.FC = () => {
     }
   }, []);
 
+  const applyCameraTrackCaps = useCallback(async (stream: MediaStream) => {
+    const track = stream.getVideoTracks()[0];
+    if (!track || typeof track.getCapabilities !== 'function') return;
+    try {
+      const caps: any = track.getCapabilities();
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {});
+      }
+      setTorchSupported(Boolean(caps.torch));
+      if (caps.zoom && typeof caps.zoom.max === 'number') {
+        setHwZoomRange({ min: caps.zoom.min || 1, max: caps.zoom.max });
+      } else {
+        setHwZoomRange(null);
+      }
+    } catch {}
+  }, []);
+
   const startLiveCamera = useCallback(async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraError('Kamera langsung browser tidak didukung pada perangkat ini. Gunakan tombol "Kamera Sistem" di bawah.');
@@ -206,15 +261,24 @@ export const MobileUploadView: React.FC = () => {
     setCameraError('');
     try {
       stopLiveCamera();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+      }
       streamRef.current = stream;
+      await applyCameraTrackCaps(stream);
       setLiveCameraActive(true);
       setTimeout(() => {
         if (videoRef.current) {
@@ -228,7 +292,55 @@ export const MobileUploadView: React.FC = () => {
     } finally {
       setCameraStarting(false);
     }
-  }, [stopLiveCamera]);
+  }, [stopLiveCamera, applyCameraTrackCaps]);
+
+  const toggleTorch = useCallback(async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as any] });
+      setTorchOn(next);
+    } catch {}
+  }, [torchOn, torchSupported]);
+
+  const handleSetZoom = useCallback(async (targetZoom: number) => {
+    setZoomValue(targetZoom);
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (track && hwZoomRange) {
+      const clamped = Math.max(hwZoomRange.min, Math.min(hwZoomRange.max, targetZoom));
+      await track.applyConstraints({ advanced: [{ zoom: clamped } as any] }).catch(() => {});
+    }
+  }, [hwZoomRange]);
+
+  const handleTapFocus = useCallback(async (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const xPct = Math.max(10, Math.min(90, ((e.clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(10, Math.min(90, ((e.clientY - rect.top) / rect.height) * 100));
+    setTapFocusPoint({ x: xPct, y: yPct });
+    setTimeout(() => setTapFocusPoint(null), 950);
+
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || typeof track.getCapabilities !== 'function') return;
+    try {
+      const caps: any = track.getCapabilities();
+      if (Array.isArray(caps.focusMode)) {
+        const mode = caps.focusMode.includes('single-shot')
+          ? 'single-shot'
+          : caps.focusMode.includes('continuous')
+            ? 'continuous'
+            : null;
+        if (mode) {
+          await track.applyConstraints({ advanced: [{ focusMode: mode } as any] }).catch(() => {});
+          if (mode === 'single-shot' && caps.focusMode.includes('continuous')) {
+            setTimeout(() => {
+              track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {});
+            }, 600);
+          }
+        }
+      }
+    } catch {}
+  }, []);
 
   const toggleAutoSend = () => {
     setAutoSendAfterCapture((prev) => {
@@ -814,28 +926,54 @@ export const MobileUploadView: React.FC = () => {
     [sendViaWebRtcChunked, uploadViaEdgeRelayWithRetry, uploadViaLocalBusBatches]
   );
 
-  const handleCaptureLiveFrame = async () => {
+  const handleCaptureLiveFrame = useCallback(async () => {
     const video = videoRef.current;
     if (!video || video.readyState < 2) return;
     setIsCompressing(true);
     setSendSuccess(false);
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 960;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const rawDataUrl = canvas.toDataURL('image/jpeg', isLjkMode ? 0.92 : 0.9);
-        const compressed = isLjkMode
-          ? await optimizeLjkForOmr(rawDataUrl)
-          : await compressImageBase64(rawDataUrl);
-        if (compressed) {
-          if (autoSendAfterCapture) {
-            await sendImageListToLaptop([compressed], false);
-          } else {
-            setCapturedImages((prev) => [...prev, compressed]);
-          }
+      const targetMode = isLjkMode ? 'ASAS' : 'ASTS';
+      const viewportRoi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
+      const rect = video.getBoundingClientRect();
+      const mappedRoi = mapViewportRoiToSourceRoi(
+        video.videoWidth || 1280,
+        video.videoHeight || 960,
+        rect.width || video.videoWidth || 1280,
+        rect.height || video.videoHeight || 960,
+        viewportRoi,
+        'contain'
+      );
+
+      // Apply software zoom fallback if device camera lacks hardware zoom
+      let effectiveRoi = mappedRoi;
+      if (!hwZoomRange && zoomValue > 1) {
+        const zFactor = 1 / zoomValue;
+        const cx = mappedRoi.x + mappedRoi.w / 2;
+        const cy = mappedRoi.y + mappedRoi.h / 2;
+        const zw = mappedRoi.w * zFactor;
+        const zh = mappedRoi.h * zFactor;
+        effectiveRoi = {
+          x: Math.max(0, Math.min(1 - zw, cx - zw / 2)),
+          y: Math.max(0, Math.min(1 - zh, cy - zh / 2)),
+          w: zw,
+          h: zh,
+        };
+      }
+
+      const processed = await processVisionCapture(video, {
+        mode: targetMode,
+        roi: effectiveRoi,
+        applyRoiCrop: true,
+        maxDimension: isLjkMode ? 1800 : 1920,
+        jpegQuality: 0.93,
+      });
+
+      const finalImg = processed.optimizedDataUrl;
+      if (finalImg) {
+        if (autoSendAfterCapture) {
+          await sendImageListToLaptop([finalImg], false);
+        } else {
+          setCapturedImages((prev) => [...prev, finalImg]);
         }
       }
     } catch {
@@ -843,7 +981,49 @@ export const MobileUploadView: React.FC = () => {
     } finally {
       setIsCompressing(false);
     }
-  };
+  }, [isLjkMode, hwZoomRange, zoomValue, autoSendAfterCapture, sendImageListToLaptop]);
+
+  // Real-time Brightness + Laplacian Sharpness Quality Sensor & Optional Auto-Capture
+  useEffect(() => {
+    if (!liveCameraActive) {
+      if (qualityTimerRef.current !== null) {
+        window.clearInterval(qualityTimerRef.current);
+        qualityTimerRef.current = null;
+      }
+      return;
+    }
+
+    const roi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
+    qualityTimerRef.current = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return;
+      const metrics = analyzeVideoFrameQuality(video, roi);
+      setQuality(metrics);
+
+      if (autoCaptureEnabled && !isCompressing && !isSending) {
+        const now = Date.now();
+        if (metrics.isReadyToCapture && now - autoCaptureCooldownRef.current > 2400) {
+          stableStreakRef.current += 1;
+          if (stableStreakRef.current >= 5) {
+            stableStreakRef.current = 0;
+            autoCaptureCooldownRef.current = now;
+            handleCaptureLiveFrame();
+          }
+        } else if (!metrics.isReadyToCapture) {
+          stableStreakRef.current = 0;
+        }
+      } else {
+        stableStreakRef.current = 0;
+      }
+    }, 180);
+
+    return () => {
+      if (qualityTimerRef.current !== null) {
+        window.clearInterval(qualityTimerRef.current);
+        qualityTimerRef.current = null;
+      }
+    };
+  }, [liveCameraActive, isLjkMode, autoCaptureEnabled, isCompressing, isSending, handleCaptureLiveFrame]);
 
   const handleCaptureMultiple = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -855,11 +1035,17 @@ export const MobileUploadView: React.FC = () => {
     try {
       const newImages: string[] = [];
       for (const file of files) {
-        const compressed = isLjkMode
-          ? await optimizeLjkForOmr(file)
-          : await compressImageBase64(file);
-        if (compressed) {
-          newImages.push(compressed);
+        if (isLjkMode) {
+          const proc = await processVisionCapture(file, {
+            mode: 'ASAS',
+            applyRoiCrop: false,
+            maxDimension: 1800,
+            jpegQuality: 0.93,
+          });
+          if (proc.optimizedDataUrl) newImages.push(proc.optimizedDataUrl);
+        } else {
+          const compressed = await compressImageBase64(file);
+          if (compressed) newImages.push(compressed);
         }
       }
 
@@ -1139,57 +1325,167 @@ export const MobileUploadView: React.FC = () => {
 
         {isScannerReady && (
           <div className="w-full space-y-3">
-            {/* Live HTML5 Rear Camera Viewfinder */}
+            {/* Live HTML5 Rear Camera Viewfinder with Quality Sensor & ROI Overlay */}
             {liveCameraActive && (
               <div className="w-full bg-black border-2 border-indigo-500/50 rounded-3xl overflow-hidden shadow-2xl relative">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  autoPlay
-                  className="w-full aspect-3/4 object-cover bg-black"
-                />
-                {isLjkMode && (
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-4">
-                    <div className="relative w-full h-[78%] border-2 border-dashed border-emerald-400/90 rounded-lg">
-                      <span className="absolute -top-2 -left-2 w-4 h-4 rounded-full border-2 border-emerald-400 bg-slate-950/80" />
-                      <span className="absolute -top-2 -right-2 w-4 h-4 rounded-full border-2 border-emerald-400 bg-slate-950/80" />
-                      <span className="absolute -bottom-2 -left-2 w-4 h-4 rounded-full border-2 border-emerald-400 bg-slate-950/80" />
-                      <span className="absolute -bottom-2 -right-2 w-4 h-4 rounded-full border-2 border-emerald-400 bg-slate-950/80" />
-                      <div className="absolute top-2 inset-x-2 text-center">
-                        <span className="inline-block bg-slate-950/80 text-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded">
-                          Sejajarkan 4 Bulatan Sudut LJK
-                        </span>
+                {/* Quality & Sensor Bar */}
+                <div className="px-3 py-2 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span
+                    className={`inline-flex items-center gap-1.5 font-extrabold ${
+                      quality.isReadyToCapture
+                        ? 'text-emerald-300'
+                        : quality.isLowLight
+                          ? 'text-amber-300'
+                          : 'text-rose-300'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>{quality.lightWarning || quality.focusLabel}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {torchSupported && (
+                      <button
+                        type="button"
+                        onClick={toggleTorch}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                          torchOn
+                            ? 'bg-amber-500 border-amber-400 text-slate-950'
+                            : 'bg-slate-800 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {torchOn ? <Zap className="w-3 h-3" /> : <ZapOff className="w-3 h-3" />}
+                        <span>{torchOn ? 'Flash ON' : 'Flash'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAutoCaptureEnabled((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                        autoCaptureEnabled
+                          ? 'bg-emerald-600 border-emerald-400 text-white'
+                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      <Sun className="w-3 h-3" />
+                      <span>{autoCaptureEnabled ? 'Auto-Capture ON' : 'Auto'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Video Viewport (Click/Tap to Focus) */}
+                <div
+                  onClick={handleTapFocus}
+                  className="relative w-full bg-black flex items-center justify-center overflow-hidden cursor-crosshair"
+                >
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    autoPlay
+                    style={
+                      !hwZoomRange && zoomValue > 1
+                        ? { transform: `scale(${zoomValue})`, transformOrigin: 'center center' }
+                        : undefined
+                    }
+                    className="w-full max-h-[60dvh] object-contain bg-black"
+                  />
+
+                  {/* Tap-to-Focus Reticle */}
+                  {tapFocusPoint && (
+                    <div
+                      style={{ left: `${tapFocusPoint.x}%`, top: `${tapFocusPoint.y}%` }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full border-2 border-amber-400 shadow-[0_0_0_2px_rgba(0,0,0,0.5)] pointer-events-none flex items-center justify-center"
+                    >
+                      <Focus className="w-5 h-5 text-amber-300" />
+                    </div>
+                  )}
+
+                  {/* ROI Overlay */}
+                  {isLjkMode ? (
+                    <div className="absolute inset-0 pointer-events-none">
+                      <div
+                        style={{
+                          left: `${ASAS_DEFAULT_ROI.x * 100}%`,
+                          top: `${ASAS_DEFAULT_ROI.y * 100}%`,
+                          width: `${ASAS_DEFAULT_ROI.w * 100}%`,
+                          height: `${ASAS_DEFAULT_ROI.h * 100}%`,
+                          boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.58)',
+                        }}
+                        className="absolute border-2 border-emerald-400 rounded-xl"
+                      >
+                        <div className="absolute -top-6 inset-x-0 text-center">
+                          <span className="inline-block bg-emerald-600/95 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-md shadow">
+                            Arahkan ke AREA BAWAH LJK (Blok Jawaban A–E)
+                          </span>
+                        </div>
                       </div>
                     </div>
+                  ) : (
+                    <div className="absolute inset-0 pointer-events-none">
+                      <div
+                        style={{
+                          left: `${ASTS_DEFAULT_ROI.x * 100}%`,
+                          top: `${ASTS_DEFAULT_ROI.y * 100}%`,
+                          width: `${ASTS_DEFAULT_ROI.w * 100}%`,
+                          height: `${ASTS_DEFAULT_ROI.h * 100}%`,
+                        }}
+                        className="absolute border border-indigo-400/60 rounded-xl"
+                      >
+                        <span className="absolute -top-1 -left-1 w-4 h-4 border-t-2 border-l-2 border-indigo-400 rounded-tl-md" />
+                        <span className="absolute -top-1 -right-1 w-4 h-4 border-t-2 border-r-2 border-indigo-400 rounded-tr-md" />
+                        <span className="absolute -bottom-1 -left-1 w-4 h-4 border-b-2 border-l-2 border-indigo-400 rounded-bl-md" />
+                        <span className="absolute -bottom-1 -right-1 w-4 h-4 border-b-2 border-r-2 border-indigo-400 rounded-br-md" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Camera Controls: Zoom & Shutter */}
+                <div className="p-3 bg-slate-950/95 border-t border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-center gap-1.5">
+                    {[1, 1.5, 2, 2.5].map((z) => (
+                      <button
+                        key={z}
+                        type="button"
+                        onClick={() => handleSetZoom(z)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer ${
+                          Math.abs(zoomValue - z) < 0.1
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {z}x
+                      </button>
+                    ))}
                   </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/90 via-black/50 to-transparent flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={stopLiveCamera}
-                    className="px-3 py-2 rounded-xl bg-slate-800/90 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700 cursor-pointer"
-                  >
-                    <VideoOff className="w-4 h-4" />
-                    <span>Tutup Kamera</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCaptureLiveFrame}
-                    disabled={isCompressing || isSending}
-                    className="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-black shadow-lg flex items-center gap-2 cursor-pointer"
-                  >
-                    {isCompressing || isSending ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Aperture className="w-5 h-5" />
-                    )}
-                    <span>
-                      {autoSendAfterCapture
-                        ? `Jepret & Kirim (${sentCount})`
-                        : `Jepret Lembar (${capturedImages.length})`}
-                    </span>
-                  </button>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={stopLiveCamera}
+                      className="px-3 py-2 rounded-xl bg-slate-800/90 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700 cursor-pointer"
+                    >
+                      <VideoOff className="w-4 h-4" />
+                      <span>Tutup</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCaptureLiveFrame}
+                      disabled={isCompressing || isSending}
+                      className="flex-1 px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-black shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {isCompressing || isSending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Aperture className="w-5 h-5" />
+                      )}
+                      <span>
+                        {autoSendAfterCapture
+                          ? `Jepret & Kirim (${sentCount})`
+                          : `Jepret Lembar (${capturedImages.length})`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

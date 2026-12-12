@@ -15,8 +15,11 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  Filter,
+  Sparkles,
 } from 'lucide-react';
-import { Student } from '../types';
+import { AsasMarkStyle, AsasVisionAnswerItem, Student, VisionPrecisionMode } from '../types';
 import {
   formatScoreDisplay,
   gradePaperSequence,
@@ -29,7 +32,13 @@ export type LjkAnswerValue = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
 export interface LjkScanPayload {
   id: string;
   imageDataUrl: string;
+  originalImageDataUrl?: string;
   usedModel?: string;
+  precisionMode?: VisionPrecisionMode;
+  kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
+  peringatanUmum?: string;
+  totalTerdeteksi?: number;
+  hasilJawaban?: AsasVisionAnswerItem[];
   nama_terbaca_mentah: string;
   nomor_peserta: string;
   tanggal_lahir: string;
@@ -69,6 +78,27 @@ const OPTIONS: Array<{ value: LjkAnswerValue; label: string }> = [
   { value: 'KOSONG', label: '-' },
 ];
 
+const ZOOM_LEVELS = [100, 150, 200, 300] as const;
+
+function formatMarkStyle(style?: AsasMarkStyle): string {
+  switch (style) {
+    case 'BULATAN_PENUH':
+      return 'Penuh';
+    case 'ARSIRAN_SEBAGIAN':
+      return 'Arsiran';
+    case 'SILANG':
+      return 'Silang (X)';
+    case 'CENTANG':
+      return 'Centang (✓)';
+    case 'LAINNYA':
+      return 'Tanda Lain';
+    case 'TIDAK_ADA':
+      return 'Kosong';
+    default:
+      return '';
+  }
+}
+
 export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
   isOpen,
   scan,
@@ -86,13 +116,29 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
   onSaveAndNext,
   onClose,
 }) => {
-  const [zoomImage, setZoomImage] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState<number>(150);
+  const [imageLayer, setImageLayer] = useState<'optimized' | 'original'>('optimized');
+  const [showPhotoPanelMobile, setShowPhotoPanelMobile] = useState<boolean>(true);
+  const [onlyFlaggedFilter, setOnlyFlaggedFilter] = useState<boolean>(false);
 
   const activeCount = Math.max(1, Math.min(50, questionCount || 40));
   const cleanMasterKey = useMemo(
     () => sanitizeMasterKeySequence(masterKeyString).slice(0, activeCount).padEnd(activeCount, 'A'),
     [masterKeyString, activeCount]
   );
+
+  // Lookup per-nomor metadata from AI Vision response
+  const visionItemMap = useMemo(() => {
+    const map = new Map<number, AsasVisionAnswerItem>();
+    if (scan?.hasilJawaban) {
+      for (const item of scan.hasilJawaban) {
+        if (item && Number.isFinite(item.nomor)) {
+          map.set(item.nomor, item);
+        }
+      }
+    }
+    return map;
+  }, [scan?.hasilJawaban]);
 
   // Convert current scan.jawaban map into a 1-char-per-question sequence for grading preview
   const sequence = useMemo(() => {
@@ -110,7 +156,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     [sequence, cleanMasterKey, bobotMaksimal]
   );
 
-  // Organize 5 columns x 10 rows (1-10, 11-20, 21-30, 31-40, 41-50)
+  // Organize columns by 10s (1-10, 11-20, 21-30, 31-40, 41-50)
   const columns = useMemo(() => {
     const colCount = activeCount > 40 ? 5 : Math.ceil(activeCount / 10);
     const cols: number[][] = [];
@@ -124,34 +170,84 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     return cols;
   }, [activeCount]);
 
+  // Count flagged / low-confidence / GANDA / KOSONG items
+  const flaggedNumbers = useMemo(() => {
+    const set = new Set<number>(scan?.nomor_meragukan || []);
+    if (scan) {
+      for (let n = 1; n <= activeCount; n++) {
+        const val = scan.jawaban[String(n)] || 'KOSONG';
+        const meta = visionItemMap.get(n);
+        if (
+          val === 'GANDA' ||
+          meta?.needsReview ||
+          (typeof meta?.confidence === 'number' && meta.confidence < 85)
+        ) {
+          set.add(n);
+        }
+      }
+    }
+    return set;
+  }, [scan, activeCount, visionItemMap]);
+
   if (!isOpen || !scan) return null;
 
   const selectedStudent = classStudents.find((s) => s.id === scan.selectedStudentId) || null;
-  const doubtfulSet = new Set<number>(scan.nomor_meragukan || []);
   const isTuntas = graded.nilaiAkhir >= (kktp || 75);
   const hasNextInQueue = queueIndex < queueTotal - 1;
+  const hasIdentityOcr = Boolean(scan.nama_terbaca_mentah || scan.nomor_peserta);
+
+  const kualitas = scan.kualitasGambar;
+  const kualitasBadgeCls =
+    kualitas === 'BAIK'
+      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+      : kualitas === 'CUKUP'
+        ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+        : kualitas === 'KURANG'
+          ? 'bg-rose-500/25 text-rose-200 border-rose-400/50'
+          : 'bg-slate-800 text-slate-300 border-slate-700';
+
+  const activePhotoSrc =
+    imageLayer === 'original' && scan.originalImageDataUrl
+      ? scan.originalImageDataUrl
+      : scan.imageDataUrl;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex justify-center p-2 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Verifikasi Cepat Hasil Scan LJK"
     >
-      <div className="w-full max-w-6xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]">
+      <div className="w-full max-w-[1440px] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]">
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
               <ScanEye className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-white break-words">
-                Verifikasi Cepat Hasil Scan LJK (OMR Digital)
-              </h3>
-              <p className="text-xs text-slate-300 break-words [overflow-wrap:anywhere]">
-                {scan.catatan_kualitas_gambar || 'Periksa identitas & bulatan kuning sebelum menyimpan nilai'}
-                {scan.usedModel ? ` · Model: ${scan.usedModel}` : ''}
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-white break-words">
+                  Verifikasi Hasil Scan LJK (Gemini AI Vision)
+                </h3>
+                {kualitas && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${kualitasBadgeCls}`}
+                  >
+                    Kualitas: {kualitas}
+                  </span>
+                )}
+                {scan.precisionMode && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-indigo-400/40 bg-indigo-500/20 text-indigo-200 text-[11px] font-bold">
+                    <Sparkles className="w-3 h-3" />
+                    {scan.precisionMode === 'super_teliti' ? 'Mode Super Teliti' : 'Mode Cepat'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-300 break-words [overflow-wrap:anywhere] mt-0.5">
+                {scan.catatan_kualitas_gambar ||
+                  'Periksa item berwarna kuning/merah di samping foto LJK sebelum menyimpan nilai ke SiMantri.'}
+                {scan.usedModel ? ` · ${scan.usedModel}` : ''}
               </p>
             </div>
           </div>
@@ -194,371 +290,528 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
           </div>
         </div>
 
-        {/* Modal Scrollable Body */}
-        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 bg-slate-50">
-          {/* 1. Identity Header + Photo Preview */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            {/* Left: Identity & Student Fuzzy Matching (8 cols) */}
-            <div className="lg:col-span-8 min-w-0 bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-slate-100">
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-500 block">
-                    Nama Terbaca dari LJK (Bulatan &amp; Kotak)
-                  </span>
-                  <div className="text-base font-extrabold text-slate-900 font-mono tracking-wide mt-0.5 break-all">
-                    {scan.nama_terbaca_mentah || '(Tidak terbaca)'}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                    <span>
-                      No. Peserta:{' '}
-                      <strong className="font-mono text-slate-900">
-                        {scan.nomor_peserta || '-'}
-                      </strong>
-                    </span>
-                    {scan.tanggal_lahir && (
-                      <span>
-                        Tgl Lahir: <strong className="font-mono">{scan.tanggal_lahir}</strong>
-                      </span>
-                    )}
-                    {scan.program_studi && scan.program_studi !== 'KOSONG' && (
-                      <span>
-                        Jurusan: <strong>{scan.program_studi}</strong>
-                      </span>
-                    )}
-                    {scan.kode_soal && scan.kode_soal !== 'KOSONG' && (
-                      <span>
-                        Kode: <strong>{scan.kode_soal}</strong>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Match Status & Student Selector */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      Siswa Terpilih (Database Kelas)
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
-                        scan.matchResult.isAutoMatched
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-300'
-                      }`}
-                    >
-                      {scan.matchResult.isAutoMatched ? (
-                        <UserCheck className="w-3 h-3 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                      )}
-                      <span>{scan.matchResult.statusLabel}</span>
-                    </span>
-                  </div>
-
-                  <select
-                    value={scan.selectedStudentId}
-                    onChange={(e) => onChangeStudent(scan.id, e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 hover:bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden cursor-pointer"
-                  >
-                    <option value="">-- Pilih Nama Siswa --</option>
-                    {classStudents.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.noUrut ? `${st.noUrut}. ` : ''}
-                        {st.nama} ({st.kelas})
-                      </option>
-                    ))}
-                  </select>
-
-                  {selectedStudent && (
-                    <div className="text-[11px] text-slate-600">
-                      NISN: <span className="font-mono">{selectedStudent.nisn || '-'}</span> · Kelas:{' '}
-                      <strong>{selectedStudent.kelas}</strong>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Top 3 Fuzzy Candidates Quick-Pick */}
-              {scan.matchResult.topCandidates.length > 0 && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-500 block">
-                    3 Kandidat Nama Terdekat (Klik 1x untuk ganti cepat):
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {scan.matchResult.topCandidates.map((cand) => {
-                      const active = cand.student.id === scan.selectedStudentId;
-                      return (
-                        <button
-                          key={cand.student.id}
-                          type="button"
-                          onClick={() => onChangeStudent(scan.id, cand.student.id)}
-                          className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer min-w-0 ${
-                            active
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                              : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'
-                          }`}
-                        >
-                          <div className="text-xs font-bold break-words [overflow-wrap:anywhere]">{cand.student.nama}</div>
-                          <div
-                            className={`text-[10px] mt-0.5 tabular-nums ${
-                              active ? 'text-indigo-100' : 'text-slate-500'
-                            }`}
-                          >
-                            Kemiripan {cand.similarity}% · {cand.student.kelas}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Right: LJK Photo Thumbnail (4 cols) */}
-            <div className="lg:col-span-4 min-w-0 bg-white rounded-2xl border border-slate-200 p-3 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">Pratinjau Foto LJK</span>
-                <button
-                  type="button"
-                  onClick={() => setZoomImage((z) => !z)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
-                >
-                  {zoomImage ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-                  <span>{zoomImage ? 'Perkecil' : 'Perbesar'}</span>
-                </button>
-              </div>
-              <div
-                onClick={() => setZoomImage((z) => !z)}
-                className="relative w-full h-40 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 cursor-pointer flex items-center justify-center"
-              >
-                <img
-                  src={scan.imageDataUrl}
-                  alt={`Foto LJK ${scan.nama_terbaca_mentah || 'Siswa'}`}
-                  className="w-full h-full object-contain"
-                />
-              </div>
-            </div>
-          </div>
-
-          {zoomImage && (
-            <div className="bg-slate-900 rounded-2xl p-3 border border-slate-700">
-              <div className="flex items-center justify-between text-xs text-slate-300 mb-2">
-                <span>Zoom Detail LJK (Klik Perkecil untuk menyembunyikan)</span>
-                <button
-                  type="button"
-                  onClick={() => setZoomImage(false)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold cursor-pointer"
-                >
-                  Tutup Zoom
-                </button>
-              </div>
-              <div className="max-h-[420px] overflow-auto rounded-xl bg-black flex justify-center">
-                <img
-                  src={scan.imageDataUrl}
-                  alt="Zoom LJK"
-                  className="max-w-none w-auto h-auto max-h-[820px]"
-                />
+        {/* Modal Body: Responsive Split Screen on lg+ */}
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 bg-slate-50">
+          {/* General Warning Banner if AI reported issues or low image quality */}
+          {(scan.peringatanUmum || kualitas === 'KURANG') && (
+            <div
+              className={`mb-4 rounded-xl border p-3 flex items-start gap-2.5 text-xs ${
+                kualitas === 'KURANG'
+                  ? 'bg-rose-50 border-rose-300 text-rose-900'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <span className="font-bold">Catatan Pemindaian AI Vision: </span>
+                <span className="break-words">
+                  {scan.peringatanUmum ||
+                    'Kualitas gambar kurang ideal. Mohon periksa kembali jawaban dengan tanda kuning/merah di grid.'}
+                </span>
               </div>
             </div>
           )}
 
-          {/* 2. Live Score Breakdown Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Benar</span>
-              </div>
-              <div className="text-xl font-extrabold text-emerald-900 tabular-nums mt-1">
-                {graded.jumlahBenar}
-              </div>
-            </div>
-
-            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-800">
-                <XCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Salah</span>
-              </div>
-              <div className="text-xl font-extrabold text-rose-900 tabular-nums mt-1">
-                {graded.jumlahSalah}
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <Minus className="w-3.5 h-3.5 shrink-0" />
-                <span>Kosong</span>
-              </div>
-              <div className="text-xl font-extrabold text-slate-800 tabular-nums mt-1">
-                {graded.jumlahKosong}
-              </div>
-            </div>
-
-            <div className="bg-amber-50 border border-amber-300 rounded-xl p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>Ganda / Ragu</span>
-              </div>
-              <div className="text-xl font-extrabold text-amber-900 tabular-nums mt-1">
-                {graded.jumlahGanda}{' '}
-                <span className="text-xs font-semibold text-amber-700">
-                  ({doubtfulSet.size} ragu)
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3">
-              <div className="text-xs font-semibold text-indigo-800">Skor Mentah (×2)</div>
-              <div className="text-xl font-extrabold text-indigo-950 tabular-nums mt-1">
-                {formatScoreDisplay(graded.skorMentah)} / {formatScoreDisplay(graded.skorMaksimal)}
-              </div>
-            </div>
-
-            <div
-              className={`rounded-xl p-3 border ${
-                isTuntas
-                  ? 'bg-emerald-600 border-emerald-700 text-white'
-                  : 'bg-rose-600 border-rose-700 text-white'
-              }`}
+          {/* Mobile Photo Panel Toggle */}
+          <div className="lg:hidden mb-3 flex items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2">
+            <span className="text-xs font-bold text-slate-700">Foto Cropped LJK (Bisa Di-Zoom)</span>
+            <button
+              type="button"
+              onClick={() => setShowPhotoPanelMobile((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold cursor-pointer"
             >
-              <div className="text-xs font-semibold opacity-90">Nilai Akhir (Skala 100)</div>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-2xl font-black tabular-nums">
-                  {formatScoreDisplay(graded.nilaiAkhir)}
-                </span>
-                <span className="text-[11px] font-bold opacity-95">
-                  {isTuntas ? 'Tuntas' : 'Remidi'}
-                </span>
-              </div>
-            </div>
+              <Eye className="w-3.5 h-3.5" />
+              <span>{showPhotoPanelMobile ? 'Sembunyikan Foto' : 'Tampilkan Foto'}</span>
+            </button>
           </div>
 
-          {/* 3. Interactive 5-Column OMR Grid */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div>
-                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                  Grid Interaktif Jawaban LJK (Nomor 1 s.d. {activeCount})
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  Susunan 5 kolom sesuai posisi kertas LJK. Klik huruf A–E atau tanda &quot;-&quot; untuk koreksi manual instan.
-                </p>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* LEFT PANEL (5 cols on lg): Sticky Zoomable & Pannable Cropped LJK Photo */}
+            <div
+              className={`lg:col-span-5 min-w-0 lg:sticky lg:top-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden flex flex-col ${
+                showPhotoPanelMobile ? 'block' : 'hidden lg:flex'
+              }`}
+            >
+              <div className="px-3 py-2.5 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-200">Foto LJK</span>
+                  {scan.originalImageDataUrl && (
+                    <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => setImageLayer('optimized')}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                          imageLayer === 'optimized'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Teroptimasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImageLayer('original')}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                          imageLayer === 'original'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Asli
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Zoom Controls */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setZoomPercent((z) => Math.max(100, z - 50))}
+                    disabled={zoomPercent <= 100}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                    title="Perkecil"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  {ZOOM_LEVELS.map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setZoomPercent(z)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold tabular-nums cursor-pointer ${
+                        zoomPercent === z
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {z}%
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setZoomPercent((z) => Math.min(300, z + 50))}
+                    disabled={zoomPercent >= 300}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                    title="Perbesar"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-                <span className="inline-flex items-center gap-1 text-emerald-700">
-                  <Check className="w-3.5 h-3.5" /> Hijau: Benar
-                </span>
-                <span className="inline-flex items-center gap-1 text-rose-700">
-                  <X className="w-3.5 h-3.5" /> Merah: Salah
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-600">
-                  <Minus className="w-3.5 h-3.5" /> Abu: Kosong
-                </span>
-                <span className="inline-flex items-center gap-1 text-amber-800">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Kuning: Ganda / Meragukan
-                </span>
+
+              <div className="relative bg-black h-[300px] sm:h-[380px] lg:h-[calc(100dvh-16rem)] overflow-auto p-2 flex items-start justify-start">
+                <img
+                  src={activePhotoSrc}
+                  alt={`Foto LJK ${selectedStudent?.nama || scan.nama_terbaca_mentah || 'Siswa'}`}
+                  style={{ width: `${zoomPercent}%` }}
+                  className="max-w-none h-auto rounded-lg select-none"
+                />
+              </div>
+              <div className="px-3 py-1.5 bg-slate-950/60 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                <span>Geser foto untuk memeriksa detail bulatan / silang / coretan siswa.</span>
+                {typeof scan.totalTerdeteksi === 'number' && (
+                  <span className="font-mono text-slate-300 shrink-0">
+                    Terbaca: {scan.totalTerdeteksi}/{activeCount}
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
-              {columns.map((colNums, colIdx) => (
-                <div
-                  key={colIdx}
-                  className="bg-slate-50 rounded-xl border border-slate-200 p-2 space-y-1.5"
-                >
-                  <div className="text-[11px] font-bold text-slate-600 px-1.5 py-1 border-b border-slate-200 flex items-center justify-between">
-                    <span>Kolom {colIdx + 1}</span>
-                    <span className="font-mono tabular-nums">
-                      No. {colNums[0]}–{colNums[colNums.length - 1]}
-                    </span>
+            {/* RIGHT PANEL (7 cols on lg): Student Match, Score Strip & Interactive 1-N Grid */}
+            <div className="lg:col-span-7 min-w-0 space-y-4">
+              {/* 1. Student Selector & Optional OCR Identity */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Siswa Terpilih (Database Kelas)
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
+                          selectedStudent
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-300'
+                        }`}
+                      >
+                        {selectedStudent ? (
+                          <UserCheck className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>
+                          {hasIdentityOcr
+                            ? scan.matchResult.statusLabel
+                            : selectedStudent
+                              ? 'Siswa Dipilih'
+                              : 'Pilih Siswa'}
+                        </span>
+                      </span>
+                    </div>
+
+                    <select
+                      value={scan.selectedStudentId}
+                      onChange={(e) => onChangeStudent(scan.id, e.target.value)}
+                      className="w-full px-3 py-2.5 bg-slate-50 hover:bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden cursor-pointer"
+                    >
+                      <option value="">-- Pilih Nama Siswa --</option>
+                      {classStudents.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.noUrut ? `${st.noUrut}. ` : ''}
+                          {st.nama} ({st.kelas})
+                        </option>
+                      ))}
+                    </select>
+
+                    {selectedStudent && (
+                      <div className="text-[11px] text-slate-600">
+                        NISN: <span className="font-mono">{selectedStudent.nisn || '-'}</span> · Kelas:{' '}
+                        <strong>{selectedStudent.kelas}</strong>
+                      </div>
+                    )}
                   </div>
 
-                  {colNums.map((nomor) => {
-                    const currentVal: LjkAnswerValue = scan.jawaban[String(nomor)] || 'KOSONG';
-                    const keyChar = cleanMasterKey[nomor - 1] || 'A';
-                    const isDoubtful = doubtfulSet.has(nomor) || currentVal === 'GANDA';
-                    const isBlank = currentVal === 'KOSONG';
-                    const isCorrect = !isBlank && currentVal !== 'GANDA' && currentVal === keyChar;
-
-                    let rowStyle = 'bg-white border-slate-200 text-slate-800';
-                    if (isDoubtful) {
-                      rowStyle = 'bg-amber-100/90 border-amber-400 text-amber-950 ring-1 ring-amber-400';
-                    } else if (isBlank) {
-                      rowStyle = 'bg-slate-100 border-slate-200 text-slate-600';
-                    } else if (isCorrect) {
-                      rowStyle = 'bg-emerald-50 border-emerald-300 text-emerald-950';
-                    } else {
-                      rowStyle = 'bg-rose-50 border-rose-300 text-rose-950';
-                    }
-
-                    return (
-                      <div
-                        key={nomor}
-                        className={`rounded-lg border p-1.5 space-y-1 transition-colors ${rowStyle}`}
-                      >
-                        <div className="flex items-center justify-between text-[11px] px-0.5">
-                          <span className="font-bold tabular-nums flex items-center gap-1">
-                            <span>#{nomor}</span>
-                            {isDoubtful && (
-                              <span
-                                className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-amber-900"
-                                title={currentVal === 'GANDA' ? 'Jawaban ganda pada LJK' : 'Terdeteksi meragukan'}
-                              >
-                                <AlertTriangle className="w-3 h-3 text-amber-700" />
-                                <span>{currentVal === 'GANDA' ? 'GANDA' : 'Ragu'}</span>
-                              </span>
-                            )}
-                            {!isDoubtful && !isBlank && (
-                              isCorrect ? (
-                                <Check className="w-3 h-3 text-emerald-700" />
-                              ) : (
-                                <X className="w-3 h-3 text-rose-700" />
-                              )
-                            )}
-                          </span>
-                          <span className="text-[10px] font-bold text-indigo-800 font-mono">
-                            Kunci: {keyChar}
-                          </span>
+                  {/* OCR Identity Summary (only detailed when full LJK header was scanned) */}
+                  <div className="min-w-0 bg-slate-50 rounded-xl border border-slate-200 p-3">
+                    {hasIdentityOcr ? (
+                      <>
+                        <span className="text-[11px] font-semibold text-slate-500 block">
+                          Identitas Terbaca dari Header LJK
+                        </span>
+                        <div className="text-sm font-extrabold text-slate-900 font-mono tracking-wide mt-0.5 break-all">
+                          {scan.nama_terbaca_mentah || '(Tidak terbaca)'}
                         </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                          <span>
+                            No. Peserta:{' '}
+                            <strong className="font-mono text-slate-900">
+                              {scan.nomor_peserta || '-'}
+                            </strong>
+                          </span>
+                          {scan.kode_soal && scan.kode_soal !== 'KOSONG' && (
+                            <span>
+                              Kode: <strong>{scan.kode_soal}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-xs text-slate-600 space-y-1">
+                        <div className="font-bold text-slate-800">Mode Area Bawah LJK (ROI)</div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          AI memfokuskan pembacaan 100% pada grid jawaban nomor 1–{activeCount}. Pastikan nama siswa di kolom kiri sudah sesuai.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-                        <div className="grid grid-cols-6 gap-1">
-                          {OPTIONS.map((opt) => {
-                            const selected = currentVal === opt.value;
-                            let btnCls =
-                              'bg-white/90 hover:bg-slate-200 text-slate-700 border-slate-300';
-                            if (selected) {
-                              if (opt.value === 'KOSONG') {
-                                btnCls = 'bg-slate-700 text-white border-slate-700';
-                              } else if (opt.value === keyChar) {
-                                btnCls = 'bg-emerald-600 text-white border-emerald-700';
-                              } else {
-                                btnCls = 'bg-rose-600 text-white border-rose-700';
-                              }
+                {/* Top 3 Fuzzy Candidates Quick-Pick if available */}
+                {scan.matchResult?.topCandidates?.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-500 block">
+                      Kandidat Nama Terdekat (Klik 1x untuk ganti cepat):
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {scan.matchResult.topCandidates.map((cand) => {
+                        const active = cand.student.id === scan.selectedStudentId;
+                        return (
+                          <button
+                            key={cand.student.id}
+                            type="button"
+                            onClick={() => onChangeStudent(scan.id, cand.student.id)}
+                            className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer min-w-0 ${
+                              active
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'
+                            }`}
+                          >
+                            <div className="text-xs font-bold break-words [overflow-wrap:anywhere]">
+                              {cand.student.nama}
+                            </div>
+                            <div
+                              className={`text-[10px] mt-0.5 tabular-nums ${
+                                active ? 'text-indigo-100' : 'text-slate-500'
+                              }`}
+                            >
+                              Kemiripan {cand.similarity}% · {cand.student.kelas}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Live Score Breakdown Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-800">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Benar</span>
+                  </div>
+                  <div className="text-lg font-extrabold text-emerald-900 tabular-nums mt-0.5">
+                    {graded.jumlahBenar}
+                  </div>
+                </div>
+
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-800">
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Salah</span>
+                  </div>
+                  <div className="text-lg font-extrabold text-rose-900 tabular-nums mt-0.5">
+                    {graded.jumlahSalah}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-2.5">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                    <Minus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Kosong</span>
+                  </div>
+                  <div className="text-lg font-extrabold text-slate-800 tabular-nums mt-0.5">
+                    {graded.jumlahKosong}
+                  </div>
+                </div>
+
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Perlu Tinjau</span>
+                  </div>
+                  <div className="text-lg font-extrabold text-amber-900 tabular-nums mt-0.5">
+                    {flaggedNumbers.size}
+                    <span className="text-[10px] font-semibold text-amber-700 ml-1">
+                      ({graded.jumlahGanda} ganda)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5">
+                  <div className="text-[11px] font-semibold text-indigo-800">Skor Mentah</div>
+                  <div className="text-base font-extrabold text-indigo-950 tabular-nums mt-0.5">
+                    {formatScoreDisplay(graded.skorMentah)}/{formatScoreDisplay(graded.skorMaksimal)}
+                  </div>
+                </div>
+
+                <div
+                  className={`rounded-xl p-2.5 border ${
+                    isTuntas
+                      ? 'bg-emerald-600 border-emerald-700 text-white'
+                      : 'bg-rose-600 border-rose-700 text-white'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold opacity-90">Nilai Akhir</div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-black tabular-nums">
+                      {formatScoreDisplay(graded.nilaiAkhir)}
+                    </span>
+                    <span className="text-[10px] font-bold opacity-95">
+                      {isTuntas ? 'Tuntas' : 'Remidi'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. Interactive Answer Grid */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                      Grid Verifikasi Jawaban (Nomor 1 s.d. {activeCount})
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Item kuning/merah memiliki keyakinan &lt;85% atau terdeteksi ganda/coretan. Klik huruf A–E untuk koreksi instan.
+                    </p>
+                  </div>
+
+                  {/* Quick Flagged Filter Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFlaggedFilter((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer shrink-0 transition-colors ${
+                      onlyFlaggedFilter
+                        ? 'bg-amber-600 border-amber-700 text-white'
+                        : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    <span>
+                      {onlyFlaggedFilter
+                        ? `Menampilkan Ragu (${flaggedNumbers.size})`
+                        : `Filter Perlu Tinjau (${flaggedNumbers.size})`}
+                    </span>
+                  </button>
+                </div>
+
+                {onlyFlaggedFilter && flaggedNumbers.size === 0 ? (
+                  <div className="py-8 text-center text-xs text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 font-semibold">
+                    Tidak ada nomor yang ditandai ragu atau bermasalah. Semua jawaban terbaca jelas!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {columns.map((colNums, colIdx) => {
+                      const visibleNums = onlyFlaggedFilter
+                        ? colNums.filter((n) => flaggedNumbers.has(n))
+                        : colNums;
+                      if (visibleNums.length === 0) return null;
+
+                      return (
+                        <div
+                          key={colIdx}
+                          className="bg-slate-50 rounded-xl border border-slate-200 p-2 space-y-1.5 min-w-0"
+                        >
+                          <div className="text-[11px] font-bold text-slate-600 px-1.5 py-1 border-b border-slate-200 flex items-center justify-between">
+                            <span>Kolom {colIdx + 1}</span>
+                            <span className="font-mono tabular-nums">
+                              No. {colNums[0]}–{colNums[colNums.length - 1]}
+                            </span>
+                          </div>
+
+                          {visibleNums.map((nomor) => {
+                            const currentVal: LjkAnswerValue = scan.jawaban[String(nomor)] || 'KOSONG';
+                            const keyChar = cleanMasterKey[nomor - 1] || 'A';
+                            const meta = visionItemMap.get(nomor);
+                            const conf = meta?.confidence;
+                            const isLowConf = typeof conf === 'number' && conf < 85;
+                            const isVeryLowConf = typeof conf === 'number' && conf < 65;
+                            const isDoubtful =
+                              flaggedNumbers.has(nomor) ||
+                              currentVal === 'GANDA' ||
+                              Boolean(meta?.needsReview) ||
+                              isLowConf;
+                            const isBlank = currentVal === 'KOSONG';
+                            const isCorrect =
+                              !isBlank && currentVal !== 'GANDA' && currentVal === keyChar;
+
+                            let rowStyle = 'bg-white border-slate-200 text-slate-800';
+                            if (isVeryLowConf || (kualitas === 'KURANG' && isDoubtful)) {
+                              rowStyle =
+                                'bg-rose-50 border-rose-400 text-rose-950 ring-1 ring-rose-300';
+                            } else if (isDoubtful) {
+                              rowStyle =
+                                'bg-amber-100/90 border-amber-400 text-amber-950 ring-1 ring-amber-400';
+                            } else if (isBlank) {
+                              rowStyle = 'bg-slate-100 border-slate-200 text-slate-600';
+                            } else if (isCorrect) {
+                              rowStyle = 'bg-emerald-50 border-emerald-300 text-emerald-950';
+                            } else {
+                              rowStyle = 'bg-rose-50/70 border-rose-200 text-rose-950';
                             }
+
+                            const markLabel = formatMarkStyle(meta?.jenisTanda);
+
                             return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                onClick={() => onUpdateAnswer(scan.id, nomor, opt.value)}
-                                className={`h-7 rounded-md border text-[11px] font-extrabold transition-colors cursor-pointer ${btnCls}`}
-                                title={`Set No. ${nomor} = ${opt.value}`}
+                              <div
+                                key={nomor}
+                                className={`rounded-lg border p-1.5 space-y-1 transition-colors ${rowStyle}`}
                               >
-                                {opt.label}
-                              </button>
+                                <div className="flex items-center justify-between gap-1 text-[11px] px-0.5">
+                                  <span className="font-bold tabular-nums flex items-center gap-1 min-w-0">
+                                    <span>#{nomor}</span>
+                                    {isDoubtful && (
+                                      <span
+                                        className={`inline-flex items-center gap-0.5 text-[10px] font-extrabold ${
+                                          isVeryLowConf ? 'text-rose-800' : 'text-amber-900'
+                                        }`}
+                                        title={meta?.catatan || 'Perlu dicek guru'}
+                                      >
+                                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                                        <span>
+                                          {currentVal === 'GANDA'
+                                            ? 'GANDA'
+                                            : isVeryLowConf
+                                              ? 'Buram'
+                                              : 'Tinjau'}
+                                        </span>
+                                      </span>
+                                    )}
+                                    {!isDoubtful &&
+                                      !isBlank &&
+                                      (isCorrect ? (
+                                        <Check className="w-3 h-3 text-emerald-700 shrink-0" />
+                                      ) : (
+                                        <X className="w-3 h-3 text-rose-700 shrink-0" />
+                                      ))}
+                                    {typeof conf === 'number' && (
+                                      <span
+                                        className={`text-[10px] font-mono px-1 rounded ${
+                                          conf >= 85
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : conf >= 65
+                                              ? 'bg-amber-200/80 text-amber-900'
+                                              : 'bg-rose-200 text-rose-900'
+                                        }`}
+                                      >
+                                        {Math.round(conf)}%
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="text-[10px] font-bold text-indigo-800 font-mono shrink-0">
+                                    Kunci: {keyChar}
+                                  </span>
+                                </div>
+
+                                {(markLabel || meta?.catatan) && (
+                                  <div className="px-0.5 text-[10px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
+                                    {markLabel && (
+                                      <span className="font-semibold text-slate-700">
+                                        Tanda: {markLabel}
+                                      </span>
+                                    )}
+                                    {meta?.catatan && (
+                                      <span className="italic text-slate-600 break-words">
+                                        {meta.catatan}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <div className="grid grid-cols-6 gap-1">
+                                  {OPTIONS.map((opt) => {
+                                    const selected = currentVal === opt.value;
+                                    let btnCls =
+                                      'bg-white/90 hover:bg-slate-200 text-slate-700 border-slate-300';
+                                    if (selected) {
+                                      if (opt.value === 'KOSONG') {
+                                        btnCls = 'bg-slate-700 text-white border-slate-700';
+                                      } else if (opt.value === keyChar) {
+                                        btnCls = 'bg-emerald-600 text-white border-emerald-700';
+                                      } else {
+                                        btnCls = 'bg-rose-600 text-white border-rose-700';
+                                      }
+                                    }
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        onClick={() => onUpdateAnswer(scan.id, nomor, opt.value)}
+                                        className={`h-7 rounded-md border text-[11px] font-extrabold transition-colors cursor-pointer ${btnCls}`}
+                                        title={`Set No. ${nomor} = ${opt.value}`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
                             );
                           })}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="px-4 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -575,8 +828,12 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               onClick={() => onSaveAndNext(scan.id, false)}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50 flex-1 min-w-0 sm:flex-initial"
             >
-              {isSaving ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Save className="w-4 h-4 shrink-0" />}
-              <span>Simpan &amp; Tutup</span>
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Save className="w-4 h-4 shrink-0" />
+              )}
+              <span>Simpan Nilai ke SiMantri</span>
             </button>
 
             <button

@@ -4505,6 +4505,8 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     const {
       imageBase64,
       imagesBase64,
+      originalImagesBase64,
+      precisionMode = 'fast',
       studentName,
       kelas,
       mataPelajaran,
@@ -4517,6 +4519,8 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       aiPenaltyPercent = 25,
     } = req.body;
     const currentSubject = (mataPelajaran || mapel || '').trim();
+    const isSuperTeliti = precisionMode === 'super_teliti';
+    const preferredModel = isSuperTeliti ? 'gemini-2.5-pro' : 'gemini-4-hydrogen';
 
     const parts: any[] = [];
 
@@ -4525,10 +4529,11 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       ? imagesBase64
       : imageBase64 ? [imageBase64] : [];
 
-    imageList.forEach((imgData) => {
+    imageList.forEach((imgData, idx) => {
       if (!imgData) return;
       const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(imgData, 'image/jpeg');
       if (cleanBase64) {
+        parts.push({ text: `[Halaman Jawaban Teroptimasi #${idx + 1}]` });
         parts.push({
           inlineData: {
             mimeType: resolvedMime,
@@ -4538,12 +4543,30 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       }
     });
 
+    // Optional paired original images (when "Kirim Gambar Asli + Teroptimasi" is active)
+    if (Array.isArray(originalImagesBase64) && originalImagesBase64.length > 0) {
+      originalImagesBase64.forEach((origData, idx) => {
+        if (!origData) return;
+        const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(origData, 'image/jpeg');
+        if (cleanBase64) {
+          parts.push({ text: `[Referensi Citra Asli Sebelum Optimasi Halaman #${idx + 1}]` });
+          parts.push({
+            inlineData: {
+              mimeType: resolvedMime,
+              data: cleanBase64,
+            },
+          });
+        }
+      });
+    }
+
     // Attach reference image keys if present in rubrikOrKeys
     if (Array.isArray(rubrikOrKeys)) {
       rubrikOrKeys.forEach((item: any) => {
         if (item?.kunciGambarUrl && typeof item.kunciGambarUrl === 'string' && item.kunciGambarUrl.startsWith('data:')) {
           const { mimeType: refMime, data: cleanRefBase64 } = extractMimeAndBase64(item.kunciGambarUrl, 'image/jpeg');
           if (cleanRefBase64) {
+            parts.push({ text: `[Kunci Gambar Referensi Soal No. ${item.nomor}]` });
             parts.push({
               inlineData: {
                 mimeType: refMime,
@@ -4556,70 +4579,70 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     }
 
     if (assessmentType === 'ASTS') {
-      // ASTS Essay grading + ChatGPT / Gemini AI Origin Detection for Multi-Page Answer Sheets
+      // ASTS Essay grading + Multi-Page Batch Analysis + Structured detailNomor + AI Origin Detection
       const pageInfo = imageList.length > 1 ? ` (Terdapat ${imageList.length} halaman/lembar jawaban diunggah)` : '';
       const prompt = `Anda adalah Asisten Guru Penguji Ahli & Pakar Forensik Tulisan Tangan SMAN 3 Tumijajar berbasis Pembelajaran Mendalam (Deep Learning).
 Gunakan kemampuan AI Vision Ultra-Tinggi untuk membaca, mengurai, dan mengoreksi seluruh lembar jawaban essay siswa "${studentName}" (Kelas: ${kelas}, KKTP: ${kktp})${pageInfo}.
 
 KEMAMPUAN FORENSIK TULISAN TANGAN, LUKISAN/GAMBAR & FOTO HP / LAPTOP:
-1. Bacalah seluruh tulisan tangan siswa dengan akurasi maksimal, meskipun:
+1. Bacalah seluruh tulisan tangan siswa lintas seluruh halaman secara berurutan dari halaman 1 hingga halaman terakhir dengan akurasi maksimal, meskipun:
    - Tulisan tangan siswa kurang jelas, tidak rapi, tergesa-gesa, huruf sambung, atau sebagian goresan pena/pensil tipis/pudar.
-   - Foto diambil dari kamera HP/laptop dengan pencahayaan minim, remang-remang, miring, atau terdapat bayangan tangan/gadget.
+   - Foto diambil dalam pencahayaan minim, agak miring, atau berbayang.
    - Hubungkan makna kalimat dan kata-kata di sekitar untuk merekonstruksi kata yang hurufnya sulit dibaca secara kontekstual.
-2. Untuk rumus Matematika, Fisika, Kimia (simbol kalkulus, eksponen, indeks bawah, reaksi molekul): lakukan pembacaan teliti dan bedakan angka yang mirip (seperti 1/l, 0/O, 2/Z, 5/S, 6/b, +/t).
-3. Untuk Pendidikan Agama Islam (PAI) & Tulisan Aksara Arab (Huruf Hijaiyah, Harakat/Tanda Baca, Ayat Al-Qur'an, Hadits, Lafaz Kaligrafi): kenali dan baca tulisan tangan Arab siswa dari kanan ke kiri secara komprehensif, evaluasi harakat dan ketepatan kaidah tajwid/makna jika dipersyaratkan pada kunci jawaban.
-4. KOREKSI HIGH-ACCURACY GAMBAR / DIAGRAM / LUKISAN SISWA TERHADAP KUNCI GAMBAR REFERENSI GURU:
-   - Jika terdapat butir soal yang meminta siswa membuat/menggambar diagram/sketsa/grafik/lukisan dan/atau terdapat Kunci Gambar Referensi Guru (kunciGambarUrl):
-   - Bandingkan secara cermat foto hasil gambar/lukisan siswa dengan Gambar Kunci Referensi Guru dan petunjuk/panduan gambar.
-   - Deteksi kelengkapan bagian/komponen gambar, kepresisian bentuk visual, kebenaran struktur, dan kejelasan label/keterangan.
-   - Berikan skor berkeadilan (0 s.d skorMaks) dan sertakan penjelasan akademis transparan pada "feedback" mengenai alasan persis pemberian nilai tersebut (misal: "Gambar diagram sel tumbuhan yang dilukis siswa mencakup dinding sel, vakuola, dan kloroplas yang presisi sesuai kunci gambar referensi, namun bagian mitokondria belum diberi label, sehingga diberikan nilai 85/100").
+2. Untuk rumus Matematika, Fisika, Kimia (simbol kalkulus, eksponen, indeks bawah, reaksi molekul): lakukan pembacaan teliti dan bedakan angka yang mirip (1/l, 0/O, 2/Z, 5/S, 6/b, +/t).
+3. Untuk Pendidikan Agama Islam (PAI) & Tulisan Aksara Arab (Huruf Hijaiyah, Harakat/Tanda Baca, Ayat Al-Qur'an, Hadits, Lafaz Kaligrafi): baca dari kanan ke kiri secara komprehensif.
+4. KOREKSI GAMBAR / DIAGRAM / LUKISAN SISWA TERHADAP KUNCI GAMBAR REFERENSI GURU:
+   - Jika terdapat soal gambar/diagram atau Kunci Gambar Referensi Guru (kunciGambarUrl), bandingkan kelengkapan komponen, ketepatan struktur, dan labelnya.
 
-Acuan Rubrik, Kunci Jawaban & Catatan Patokan Khusus Guru:
+Acuan Rubrik, Kunci Jawaban, Skor Maksimal & Catatan Khusus Guru:
 ${JSON.stringify(rubrikOrKeys, null, 2)}
 
 ${studentTextAnswers ? `Jawaban teks alternatif/tambahan:\n${JSON.stringify(studentTextAnswers, null, 2)}` : ''}
 
-Instruksi Penilaian:
-1. TRANSKRIPSI TULISAN TANGAN SISWA KE BENTUK TEKS (JAWABAN SISWA) APA ADANYA (VERBATIM):
-   - Untuk setiap butir soal essay, WAJIB transkripsikan teks tulisan tangan siswa persis APA ADANYA (VERBATIM) kata demi kata sesuai yang tertulis di lembar jawaban foto ke dalam field "jawabanSiswa".
-   - DILARANG KERAS memperbaiki tata bahasa siswa, memparafrase, menyunting, menambah-nambahi, mempercantik kalimat, atau mengarang jawaban yang tidak ditulis oleh siswa. Tuliskan jawaban siswa murni apa adanya agar guru dapat melihat fakta persis lembar jawaban siswa tersebut.
-   - Jika siswa salah mengeja, menulis singkat, typo, atau menggunakan bahasa mereka sendiri, catatlah apa adanya sesuai tulisan siswa.
-   - Jika siswa mengosongkan / tidak menjawab nomor soal tertentu, isi field "jawabanSiswa" dengan "(Tidak dijawab / kosong)". DILARANG KERAS mengarang jawaban jika siswa tidak menjawab!
-   - Jika siswa menyertakan sketsa/gambar/diagram, tuliskan transkripsi teks beserta catatan sketsa apa adanya (misal: "[Siswa melukis sketsa diagram sel dengan bagian ...] ").
-2. SANDINGKAN KUNCI JAWABAN, CATATAN GURU & ESSAY TERBUKA:
-   - Evaluasi setiap butir soal essay. Jika soal bersifat Essay Terbuka (meminta penjelasan, analisis, uraikan, contoh, pendapat, atau argumen), JANGAN kaku berpatokan pada kecocokan kata per kata dengan kunci jawaban.
-   - Berikan kelonggaran toleransi dan skor proporsional jika siswa menuliskan kata kunci utama, memberikan contoh-contoh lain yang relevan dari kehidupan sehari-hari, atau menggunakan variasi kalimat/bahasa pribadi mereka sendiri.
-   - Apresiasi pemahaman dan logika siswa dengan memberikan skor parsial yang adil (tidak pelit nilai).
-   - Sandingkan jawaban siswa dengan KUNCI JAWABAN dan CATATAN GURU untuk menentukan skor (skala 0 s.d skorMaks) serta penjelasan akademis di field "feedback".
-3. Hitung Nilai Murni awal (Skala 0 - 100).
-4. DETEKSI PENGGUNAAN AI GENERATOR (ChatGPT / Google Gemini / Claude / LLM):
-   Analisis apakah pola susunan kata/kalimat/jawaban siswa terindikasi kuat disalin atau bersumber dari ChatGPT / Gemini AI.
-   Hitung:
-   - "aiDetected" (boolean): true jika probabilitas penggunaan AI >= 60%.
-   - "aiProbability" (integer 0-100): persentase kemiripan jawaban dengan buatan ChatGPT/Gemini AI.
+Instruksi Penilaian & Output JSON Terstruktur:
+1. Evaluasi kualitas keterbacaan tulisan tangan keseluruhan ke field "kualitasTulisan": "JELAS" | "CUKUP" | "SULIT_DIBACA".
+2. Untuk SETIAP butir soal di rubrik, kembalikan pada "detailNomor":
+   - "nomor": nomor soal sesuai rubrik.
+   - "transkripsiSiswa": transkripsi tulisan tangan siswa persis APA ADANYA (VERBATIM) kata demi kata! DILARANG memperbaiki tata bahasa atau mengarang jawaban. Jika tidak dijawab isi "(Tidak dijawab / kosong)".
+   - "skorMaksimal": skor maksimum soal tersebut sesuai rubrik (skorMaks).
+   - "skorDiperoleh": skor yang diperoleh siswa (0 s.d skorMaksimal). Berikan skor parsial yang adil jika soal Essay Terbuka dan siswa menjawab dengan kata kunci/makna yang benar.
+   - "persentaseKetepatan": persentase ketepatan jawaban siswa (0 - 100).
+   - "alasanPenilaian": alasan akademis singkat & konstruktif mengapa skor tersebut diberikan.
+   - "confidenceBaca": tingkat keyakinan AI dalam membaca tulisan tangan siswa (0 - 100).
+   - "needsReview": true jika tulisan sangat buram/sulit dibaca (confidenceBaca < 80) atau ada coretan yang meragukan, false jika terbaca yakin.
+3. Hitung "totalSkor" = jumlah seluruh "skorDiperoleh" dan "nilaiMurni" (Skala 0 - 100 dari totalSkor / totalSkorMaksimal * 100).
+4. Berikan "umpanBalikUmum": ringkasan masukan pembelajaran yang membangun bagi siswa (maks 2-3 kalimat).
+5. DETEKSI PENGGUNAAN AI GENERATOR (ChatGPT / Gemini / LLM):
+   - "aiDetected" (boolean): true jika probabilitas kemiripan LLM >= 60%.
+   - "aiProbability" (integer 0-100)
    - "aiExplanation" (string): alasan akademis singkat.
-5. ATURAN MUTLAK PERUMUSAN "CAPAIAN KOMPETENSI" (CK) BERDASARKAN RENTANG KKTP RESMI:
-   - DILARANG KERAS menyertakan nama siswa dalam kalimat Capaian Kompetensi (CK)!
-   - WAJIB gunakan rumus awalan baku sesuai rentang perolehan nilai siswa:
-     * Nilai 81 - 100 : Wajib diawali persis dengan "Peserta didik sangat mampu [uraian penguasaan mendalam materi...]"
-     * Nilai 71 - 80  : Wajib diawali persis dengan "Peserta didik mampu [uraian penguasaan materi secara mandiri...]"
-     * Nilai 61 - 70  : Wajib diawali persis dengan "Peserta didik cukup mampu [uraian pemahaman konsep, perlu penguatan...]"
-     * Nilai 0 - 60   : Wajib diawali persis dengan "Peserta didik kurang mampu [uraian konsep dasar, perlu bimbingan/remedial...]"
-   - Gunakan kata kerja Taksonomi Bloom dan prinsip Pembelajaran Mendalam (Deep Learning).
+6. ATURAN MUTLAK "CAPAIAN KOMPETENSI" (CK) BERDASARKAN RENTANG KKTP:
+   - DILARANG menyertakan nama siswa!
+   - Wajib awali sesuai rentang nilai akhir:
+     * 81 - 100: "Peserta didik sangat mampu ..."
+     * 71 - 80 : "Peserta didik mampu ..."
+     * 61 - 70 : "Peserta didik cukup mampu ..."
+     * 0 - 60  : "Peserta didik kurang mampu ..."
 
-Kembalikan dalam format JSON.`;
+Kembalikan seluruh hasil dalam JSON valid sesuai schema.`;
 
       parts.push({ text: prompt });
 
-      const { response } = await generateContentWithFallback({
-        preferredModel: 'gemini-4-hydrogen',
+      const { response, usedModel } = await generateContentWithFallback({
+        preferredModel,
         contents: { parts },
         config: {
-          systemInstruction: 'Anda adalah korektor AI Vision presisi tinggi. Baca setiap lembar foto dari halaman 1 hingga akhir, transkripsikan tulisan tangan siswa apa adanya secara verbatim, dan pastikan jumlah serta nomor itemScores sesuai rubrik.',
+          temperature: 0.1,
+          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
+          systemInstruction:
+            'Anda adalah korektor AI Vision presisi tinggi untuk lembar jawaban esai multi-halaman. Baca setiap halaman berurutan, transkripsikan tulisan tangan siswa apa adanya secara verbatim, dan pastikan setiap nomor di detailNomor sesuai persis dengan rubrik.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
+              kualitasTulisan: { type: Type.STRING },
+              totalSkor: { type: Type.INTEGER },
+              umpanBalikUmum: { type: Type.STRING },
               nilaiMurni: { type: Type.INTEGER },
               nilaiAkhir: { type: Type.INTEGER },
               aiDetected: { type: Type.BOOLEAN },
@@ -4627,42 +4650,113 @@ Kembalikan dalam format JSON.`;
               aiExplanation: { type: Type.STRING },
               tuntas: { type: Type.BOOLEAN },
               capaianKompetensi: { type: Type.STRING },
-              itemScores: {
+              detailNomor: {
                 type: Type.ARRAY,
                 items: {
                   type: Type.OBJECT,
                   properties: {
                     nomor: { type: Type.INTEGER },
-                    jawabanSiswa: { type: Type.STRING },
-                    skor: { type: Type.INTEGER },
-                    feedback: { type: Type.STRING },
+                    transkripsiSiswa: { type: Type.STRING },
+                    skorMaksimal: { type: Type.INTEGER },
+                    skorDiperoleh: { type: Type.INTEGER },
+                    persentaseKetepatan: { type: Type.INTEGER },
+                    alasanPenilaian: { type: Type.STRING },
+                    confidenceBaca: { type: Type.INTEGER },
+                    needsReview: { type: Type.BOOLEAN },
                   },
-                  required: ['nomor', 'skor', 'feedback', 'jawabanSiswa'],
+                  required: [
+                    'nomor',
+                    'transkripsiSiswa',
+                    'skorMaksimal',
+                    'skorDiperoleh',
+                    'persentaseKetepatan',
+                    'alasanPenilaian',
+                    'confidenceBaca',
+                    'needsReview',
+                  ],
                 },
               },
             },
-            required: ['nilaiAkhir', 'capaianKompetensi', 'itemScores'],
+            required: ['kualitasTulisan', 'detailNomor', 'totalSkor', 'umpanBalikUmum', 'nilaiAkhir', 'capaianKompetensi'],
           },
         },
       });
 
       const parsed = safeParseGeminiJson<any>(response.text, {});
-      // Reconcile raw score accurately from itemScores if rubrikOrKeys totals are available
-      let computedRawFromItems: number | null = null;
-      if (Array.isArray(parsed.itemScores) && parsed.itemScores.length > 0 && Array.isArray(rubrikOrKeys) && rubrikOrKeys.length > 0) {
-        const totalMax = rubrikOrKeys.reduce((acc: number, r: any) => acc + (Number(r.skorMaks) || 0), 0);
-        const totalGot = parsed.itemScores.reduce((acc: number, it: any) => acc + Math.max(0, Number(it.skor) || 0), 0);
-        if (totalMax > 0) {
-          computedRawFromItems = Math.min(100, Math.round((totalGot / totalMax) * 100));
-        }
-      }
+      const rawDetails: any[] = Array.isArray(parsed.detailNomor)
+        ? parsed.detailNomor
+        : Array.isArray(parsed.itemScores)
+        ? parsed.itemScores
+        : [];
+
+      const normalizedDetails = rawDetails.map((d: any, idx: number) => {
+        const nomor = Number(d.nomor) || idx + 1;
+        const rubrikMatch = Array.isArray(rubrikOrKeys)
+          ? rubrikOrKeys.find((r: any) => Number(r.nomor) === nomor)
+          : undefined;
+        const skorMaksimal = Math.max(1, Number(d.skorMaksimal ?? rubrikMatch?.skorMaks ?? 10));
+        const skorDiperoleh = Math.max(0, Math.min(skorMaksimal, Math.round(Number(d.skorDiperoleh ?? d.skor ?? 0))));
+        const confidenceBaca = Math.max(0, Math.min(100, Math.round(Number(d.confidenceBaca ?? 88))));
+        const persentaseKetepatan = Math.max(
+          0,
+          Math.min(100, Math.round(Number(d.persentaseKetepatan ?? (skorMaksimal > 0 ? (skorDiperoleh / skorMaksimal) * 100 : 0))))
+        );
+        const transkripsiSiswa = String(d.transkripsiSiswa ?? d.jawabanSiswa ?? '(Tidak dijawab / kosong)').trim();
+        const alasanPenilaian = String(d.alasanPenilaian ?? d.feedback ?? '').trim();
+        const needsReview = Boolean(d.needsReview) || confidenceBaca < 80;
+
+        return {
+          nomor,
+          transkripsiSiswa,
+          skorMaksimal,
+          skorDiperoleh,
+          persentaseKetepatan,
+          alasanPenilaian,
+          confidenceBaca,
+          needsReview,
+        };
+      });
+
+      const totalSkor = normalizedDetails.reduce((acc, it) => acc + it.skorDiperoleh, 0);
+      const totalMaxRubrik = Array.isArray(rubrikOrKeys) && rubrikOrKeys.length > 0
+        ? rubrikOrKeys.reduce((acc: number, r: any) => acc + (Number(r.skorMaks) || 0), 0)
+        : normalizedDetails.reduce((acc, it) => acc + it.skorMaksimal, 0);
+
+      const computedRawFromItems =
+        totalMaxRubrik > 0
+          ? Math.min(100, Math.round((totalSkor / totalMaxRubrik) * 100))
+          : null;
+
       const rawScore = computedRawFromItems ?? Number(parsed.nilaiMurni ?? parsed.nilaiAkhir ?? 0);
-      const isAiDetected = parsed.aiDetected || false;
-      const aiProb = parsed.aiProbability || 0;
-      const appliedPenaltyPercent = (enableAiDetection && isAiDetected) ? Number(aiPenaltyPercent) : 0;
+      const isAiDetected = Boolean(parsed.aiDetected);
+      const aiProb = Number(parsed.aiProbability || 0);
+      const appliedPenaltyPercent = enableAiDetection && isAiDetected ? Number(aiPenaltyPercent) : 0;
       const penaltyDeduction = Math.round((rawScore * appliedPenaltyPercent) / 100);
       const finalNilai = Math.max(0, rawScore - penaltyDeduction);
 
+      const rawQual = String(parsed.kualitasTulisan || 'BAIK').toUpperCase();
+      const kualitasTulisan: 'JELAS' | 'CUKUP' | 'SULIT_DIBACA' =
+        rawQual === 'SULIT_DIBACA' ? 'SULIT_DIBACA' : rawQual === 'CUKUP' ? 'CUKUP' : 'JELAS';
+
+      // Synchronize both detailNomor (new contract) and itemScores (existing SiMantri contract)
+      const itemScores = normalizedDetails.map((d) => ({
+        nomor: d.nomor,
+        jawabanSiswa: d.transkripsiSiswa,
+        skor: d.skorDiperoleh,
+        feedback: d.alasanPenilaian,
+        skorMaksimal: d.skorMaksimal,
+        persentaseKetepatan: d.persentaseKetepatan,
+        confidenceBaca: d.confidenceBaca,
+        needsReview: d.needsReview,
+      }));
+
+      parsed.usedModel = usedModel;
+      parsed.precisionMode = precisionMode;
+      parsed.kualitasTulisan = kualitasTulisan;
+      parsed.totalSkor = totalSkor;
+      parsed.umpanBalikUmum = String(parsed.umpanBalikUmum || '').trim();
+      parsed.detailNomor = normalizedDetails;
+      parsed.itemScores = itemScores;
       parsed.nilaiMurni = rawScore;
       parsed.aiDetected = isAiDetected;
       parsed.aiProbability = aiProb;
@@ -4679,7 +4773,7 @@ Kembalikan dalam format JSON.`;
         currentSubject
       );
 
-      return res.json({ success: true, result: parsed });
+      return res.json({ success: true, usedModel, result: parsed });
     } else {
       // ASAS Multiple Choice grading
       const prompt = `Anda adalah Sistem Pengoreksi LJK/Lembar Jawaban Pilihan Ganda ASAS SMAN 3 Tumijajar.
@@ -4715,10 +4809,12 @@ Kembalikan dalam JSON.`;
 
       parts.push({ text: prompt });
 
-      const { response } = await generateContentWithFallback({
-        preferredModel: 'gemini-4-hydrogen',
+      const { response, usedModel } = await generateContentWithFallback({
+        preferredModel,
         contents: { parts },
         config: {
+          temperature: 0.0,
+          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
           systemInstruction: 'Baca pilihan jawaban siswa secara verbatim tanpa mengubah atau mencocokkan ke kunci secara paksa.',
           responseMimeType: 'application/json',
           responseSchema: {
@@ -4778,7 +4874,7 @@ Kembalikan dalam JSON.`;
         currentSubject
       );
 
-      return res.json({ success: true, result: parsed });
+      return res.json({ success: true, usedModel, result: parsed });
     }
   } catch (err: any) {
     console.error('Gemini grade sheet error:', err);
@@ -4790,7 +4886,7 @@ Kembalikan dalam JSON.`;
   }
 });
 
-// 8b. Gemini AI Vision OMR Digital Scanner for Lembar Jawaban Komputer (LJK) ASAS/Kertas
+// 8b. Gemini AI Vision OMR Digital Scanner for Lembar Jawaban Komputer (LJK) ASAS/Kertas (Legacy Full-LJK)
 app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
   try {
     const {
@@ -4943,6 +5039,215 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
         : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
         ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
         : 'Gagal memindai LJK dengan AI Vision: ' + (errMsg || 'Kesalahan jaringan');
+    return res.status(500).json({ success: false, message: friendlyMessage });
+  }
+});
+
+// 8c. Patented ASAS Bottom-LJK Answer Block Scanner (Smart ROI + Absolute Mark Tolerance)
+app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
+  try {
+    const {
+      imageBase64,
+      originalImageBase64,
+      includeOriginal = false,
+      questionCount = 40,
+      precisionMode = 'fast',
+      studentName = '',
+      subjectName = '',
+    } = req.body || {};
+
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Foto area jawaban LJK belum tersedia atau tidak valid.',
+      });
+    }
+
+    const activeCount = Math.max(1, Math.min(60, Math.floor(Number(questionCount) || 40)));
+    const isSuperTeliti = precisionMode === 'super_teliti';
+    const preferredModel = isSuperTeliti ? 'gemini-2.5-pro' : 'gemini-4-hydrogen';
+
+    const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
+    const parts: any[] = [
+      { text: '[Citra Area Bawah LJK Teroptimasi (Fokus Blok Bulatan Jawaban A–E)]' },
+      {
+        inlineData: {
+          mimeType: optMime,
+          data: optBase64,
+        },
+      },
+    ];
+
+    if (includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
+      const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
+      if (origBase64) {
+        parts.push({ text: '[Citra Asli Area Bawah LJK (Untuk Verifikasi Silang Goresan Tipis/Coretan)]' });
+        parts.push({
+          inlineData: {
+            mimeType: origMime,
+            data: origBase64,
+          },
+        });
+      }
+    }
+
+    const systemInstruction = `Anda adalah Mesin Pengoreksi LJK ASAS Ultra-Presisi SiMantri.
+FOKUS EKSTRAKSI MUTLAK:
+1. Fokuskan penglihatan HANYA pada AREA BAWAH LJK yang berisi matriks nomor soal (1 sampai ${activeCount}) dan opsi pilihan ganda [A, B, C, D, E]. Abaikan header identitas jika masih tampak di tepi atas.
+2. PEMETAAN GRID SPASIAL ANTI-GESER:
+   - Petakan susunan kolom-baris secara vertikal per blok kolom (misal kolom 1: no 1-10, kolom 2: no 11-20, kolom 3: no 21-30, kolom 4: no 31-40, kolom 5: no 41-50, atau sesuai layout kolom yang terlihat pada gambar).
+   - Jaga kelurusan baris meskipun kertas agak miring, melengkung, atau pencahayaan redup/berbayang agar nomor soal tidak pernah tertukar baris.
+3. TOLERANSI MUTLAK BENTUK TANDA JAWABAN SISWA:
+   Siswa tidak selalu menghitamkan penuh. Deteksi dan akui SEMUA jenis tanda jawaban berikut secara sah:
+   - "BULATAN_PENUH": Bulatan dihitamkan/diarsir penuh dengan pensil 2B, pulpen hitam/biru.
+   - "ARSIRAN_SEBAGIAN": Arsiran tipis, tidak penuh, atau hanya sebagian dalam bulatan.
+   - "SILANG": Tanda silang (X) di dalam atau menembus bulatan huruf.
+   - "CENTANG": Tanda centang (✓) pada bulatan/huruf.
+   - "LAINNYA": Lingkaran luar mengitari huruf, titik tebal di tengah bulatan, atau coretan garis miring (/).
+   - "TIDAK_ADA": Tidak ada tanda apapun pada baris nomor tersebut -> wajib diisi jawaban "KOSONG".
+4. ATURAN KASUS KHUSUS:
+   - Jika satu opsi dicoret/dihapus jelas dan ada opsi lain yang ditandai mantap sebagai pengganti -> pilih jawaban pengganti yang mantap, set "needsReview": true, dan tulis "catatan": "Ada coretan/koreksi pada opsi sebelumnya".
+   - Jika tidak ada tanda pada opsi manapun -> "jawaban": "KOSONG", "jenisTanda": "TIDAK_ADA".
+   - Jika dua atau lebih opsi memiliki tanda sama kuat tanpa pencoretan yang jelas -> "jawaban": "GANDA", "needsReview": true.
+   - DILARANG menebak secara acak. Jika sangat meragukan, beri "confidence" rendah (<85) dan set "needsReview": true.`;
+
+    const prompt = `Pindai matriks jawaban pilihan ganda LJK ASAS pada gambar terlampir (Target: Nomor 1 hingga ${activeCount}${studentName ? `, Siswa: ${studentName}` : ''}${subjectName ? `, Mapel: ${subjectName}` : ''}).
+
+Evaluasi kualitas foto ke "kualitasGambar" ("BAIK" | "CUKUP" | "KURANG") dan beri "peringatanUmum" jika foto agak buram/gelap/miring (atau string kosong jika baik).
+Kembalikan array "hasilJawaban" tepat untuk seluruh nomor 1 s.d. ${activeCount} dengan rincian:
+- "nomor": integer 1..${activeCount}
+- "jawaban": "A" | "B" | "C" | "D" | "E" | "KOSONG" | "GANDA"
+- "jenisTanda": "BULATAN_PENUH" | "ARSIRAN_SEBAGIAN" | "SILANG" | "CENTANG" | "LAINNYA" | "TIDAK_ADA"
+- "confidence": integer 0..100
+- "needsReview": boolean (true jika ragu, confidence < 85, ada bekas hapusan/coretan, atau GANDA)
+- "catatan": string singkat (isi string kosong jika normal)
+
+Set "totalTerdeteksi" sama dengan jumlah nomor yang berhasil dipetakan (${activeCount}).`;
+
+    parts.push({ text: prompt });
+
+    const { response, usedModel } = await generateContentWithFallback({
+      preferredModel,
+      contents: { parts },
+      config: {
+        temperature: 0.0,
+        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            totalTerdeteksi: { type: Type.INTEGER },
+            kualitasGambar: { type: Type.STRING },
+            peringatanUmum: { type: Type.STRING },
+            hasilJawaban: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  jawaban: { type: Type.STRING },
+                  jenisTanda: { type: Type.STRING },
+                  confidence: { type: Type.INTEGER },
+                  needsReview: { type: Type.BOOLEAN },
+                  catatan: { type: Type.STRING },
+                },
+                required: ['nomor', 'jawaban', 'jenisTanda', 'confidence', 'needsReview', 'catatan'],
+              },
+            },
+          },
+          required: ['totalTerdeteksi', 'kualitasGambar', 'peringatanUmum', 'hasilJawaban'],
+        },
+      },
+    });
+
+    const parsed = safeParseGeminiJson<any>(response.text, {});
+    const rawItems: any[] = Array.isArray(parsed.hasilJawaban) ? parsed.hasilJawaban : [];
+    const byNomor = new Map<number, any>();
+    for (const item of rawItems) {
+      const n = Math.floor(Number(item?.nomor));
+      if (n >= 1 && n <= activeCount && !byNomor.has(n)) {
+        byNomor.set(n, item);
+      }
+    }
+
+    const VALID_ANS = new Set(['A', 'B', 'C', 'D', 'E', 'KOSONG', 'GANDA']);
+    const VALID_MARKS = new Set([
+      'BULATAN_PENUH',
+      'ARSIRAN_SEBAGIAN',
+      'SILANG',
+      'CENTANG',
+      'LAINNYA',
+      'TIDAK_ADA',
+    ]);
+
+    const normalizedHasil = Array.from({ length: activeCount }, (_, idx) => {
+      const nomor = idx + 1;
+      const raw = byNomor.get(nomor) || {};
+      let ans = String(raw.jawaban ?? 'KOSONG').trim().toUpperCase();
+      if (ans === '-' || ans === 'X' || ans === 'BLANK' || ans === '') ans = 'KOSONG';
+      else if (ans === 'G' || ans.includes('GANDA') || /^[A-E]\s*[,/]\s*[A-E]/.test(ans)) ans = 'GANDA';
+      else if (!VALID_ANS.has(ans) && VALID_ANS.has(ans[0])) ans = ans[0];
+      else if (!VALID_ANS.has(ans)) ans = 'KOSONG';
+
+      let jenisTanda = String(raw.jenisTanda ?? (ans === 'KOSONG' ? 'TIDAK_ADA' : 'BULATAN_PENUH'))
+        .trim()
+        .toUpperCase();
+      if (!VALID_MARKS.has(jenisTanda)) {
+        jenisTanda = ans === 'KOSONG' ? 'TIDAK_ADA' : 'LAINNYA';
+      }
+
+      const confidence = Math.max(
+        0,
+        Math.min(100, Math.round(Number(raw.confidence ?? (ans === 'KOSONG' ? 85 : 90))))
+      );
+      const catatan = String(raw.catatan ?? '').trim();
+      const needsReview =
+        Boolean(raw.needsReview) ||
+        ans === 'GANDA' ||
+        confidence < 85 ||
+        Boolean(catatan && /coret|hapus|ragu|tipis|ganda/i.test(catatan));
+
+      return {
+        nomor,
+        jawaban: ans as 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA',
+        jenisTanda: jenisTanda as
+          | 'BULATAN_PENUH'
+          | 'ARSIRAN_SEBAGIAN'
+          | 'SILANG'
+          | 'CENTANG'
+          | 'LAINNYA'
+          | 'TIDAK_ADA',
+        confidence,
+        needsReview,
+        catatan,
+      };
+    });
+
+    const rawQuality = String(parsed.kualitasGambar ?? 'BAIK').trim().toUpperCase();
+    const kualitasGambar: 'BAIK' | 'CUKUP' | 'KURANG' =
+      rawQuality === 'KURANG' ? 'KURANG' : rawQuality === 'CUKUP' ? 'CUKUP' : 'BAIK';
+
+    return res.json({
+      success: true,
+      usedModel,
+      precisionMode,
+      data: {
+        totalTerdeteksi: normalizedHasil.length,
+        kualitasGambar,
+        peringatanUmum: String(parsed.peringatanUmum ?? '').trim(),
+        hasilJawaban: normalizedHasil,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Gemini Scan ASAS LJK Error]:', err);
+    const errMsg = err?.message || String(err);
+    const friendlyMessage =
+      errMsg.includes('GEMINI_API_KEY') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
+        ? 'API Key Gemini belum aktif atau tidak valid. Silakan periksa konfigurasi di menu Settings > Secrets.'
+        : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
+        ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
+        : 'Gagal memindai area jawaban LJK ASAS: ' + (errMsg || 'Kesalahan jaringan');
     return res.status(500).json({ success: false, message: friendlyMessage });
   }
 });
