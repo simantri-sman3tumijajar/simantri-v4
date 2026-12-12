@@ -56,7 +56,13 @@ import { TeacherPenaltyModal } from './TeacherPenaltyModal';
 import { PaperMcqDualModePanel } from './PaperMcqDualModePanel';
 import { SmartVisionScanner, SmartVisionSubmitPayload } from './SmartVisionScanner';
 import { LjkVerificationModal, LjkScanPayload, LjkAnswerValue } from './LjkVerificationModal';
-import { fetchWithVisionRetry, processVisionCapture } from '../utils/visionPreprocessor';
+import {
+  extractPureBase64,
+  fetchWithVisionRetry,
+  processVisionCapture,
+  validateJpegBase64DataUrl,
+} from '../utils/visionPreprocessor';
+import { parseAndNormalizeLJKResponse } from '../utils/ljkResponseNormalizer';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import { AutoResizeTextarea } from './AutoResizeTextarea';
@@ -380,6 +386,7 @@ export const MassGradingView: React.FC = () => {
   const [visionScannerOpen, setVisionScannerOpen] = useState<boolean>(false);
   const [visionScannerMode, setVisionScannerMode] = useState<'ASAS' | 'ASTS'>('ASTS');
   const [visionPrecisionMode, setVisionPrecisionMode] = useState<VisionPrecisionMode>('fast');
+  const [isScanningLjk, setIsScanningLjk] = useState<boolean>(false);
   const [visionLoadingStage, setVisionLoadingStage] = useState<string>('');
   const [visionErrorBanner, setVisionErrorBanner] = useState<string | null>(null);
   const [lastAsasVisionPayload, setLastAsasVisionPayload] = useState<SmartVisionSubmitPayload | null>(null);
@@ -2336,6 +2343,7 @@ export const MassGradingView: React.FC = () => {
 
       setLastAsasVisionPayload(payload);
       setVisionErrorBanner(null);
+      setIsScanningLjk(true);
       setVisionLoadingStage('Mengoptimalkan gambar...');
 
       try {
@@ -2344,6 +2352,20 @@ export const MassGradingView: React.FC = () => {
 
         for (let i = 0; i < payload.pages.length; i++) {
           const page = payload.pages[i];
+          const optBase64Len = extractPureBase64(page.optimizedDataUrl).length;
+          console.debug('[ASAS LJK Scan] Mengirim halaman:', {
+            pageIndex: i + 1,
+            dimensions: `${page.width}x${page.height}`,
+            optBase64Len,
+            includeOriginal: payload.sendOriginalAndOptimized,
+          });
+
+          if (!validateJpegBase64DataUrl(page.optimizedDataUrl, 1000)) {
+            throw new Error(
+              'Hasil potongan gambar LJK kosong atau resolusi terlalu kecil. Tunggu kamera siap lalu potret ulang.'
+            );
+          }
+
           setVisionLoadingStage(
             payload.pages.length > 1
               ? `Memindai pola jawaban LJK (${i + 1}/${payload.pages.length}) dengan Gemini Vision...`
@@ -2354,7 +2376,7 @@ export const MassGradingView: React.FC = () => {
             success: boolean;
             usedModel?: string;
             precisionMode?: VisionPrecisionMode;
-            data: AsasVisionScanResult;
+            data?: AsasVisionScanResult;
           }>(
             '/api/gemini/scan-asas-ljk',
             {
@@ -2374,12 +2396,30 @@ export const MassGradingView: React.FC = () => {
           );
 
           setVisionLoadingStage('Menghitung skor...');
-          const aiData = resp.data;
+          const aiData = parseAndNormalizeLJKResponse(resp, totalSoal);
+          const daftarJawaban = Array.isArray(aiData?.hasilJawaban) ? aiData.hasilJawaban : [];
+
+          console.debug('[ASAS LJK Scan] Respons normalisasi:', {
+            pageIndex: i + 1,
+            usedModel: resp?.usedModel,
+            totalTerdeteksi: aiData.totalTerdeteksi,
+            daftarJawabanCount: daftarJawaban.length,
+            kualitasGambar: aiData.kualitasGambar,
+          });
+
+          if (daftarJawaban.length === 0) {
+            const emptyMsg =
+              'Pola bulatan jawaban tidak terdeteksi di area kotak. Pastikan blok A–E berada di dalam bingkai dan cahaya cukup, lalu coba pindai ulang.';
+            setVisionErrorBanner(emptyMsg);
+            showToast('Pola LJK Tidak Terdeteksi', emptyMsg, 'warning');
+            return;
+          }
+
           const jawabanMap: Record<string, LjkAnswerValue> = {};
           const nomorMeragukan: number[] = [];
 
           for (let n = 1; n <= totalSoal; n++) {
-            const found = aiData.hasilJawaban?.find((h) => h.nomor === n);
+            const found = daftarJawaban.find((h) => h.nomor === n);
             const code: LjkAnswerValue = found?.jawaban || 'KOSONG';
             jawabanMap[String(n)] = code;
             if (
@@ -2396,12 +2436,12 @@ export const MassGradingView: React.FC = () => {
             id: `ljk-vision-${Date.now()}-${i}`,
             imageDataUrl: page.optimizedDataUrl,
             originalImageDataUrl: page.originalDataUrl,
-            usedModel: resp.usedModel,
-            precisionMode: resp.precisionMode || visionPrecisionMode,
+            usedModel: resp?.usedModel,
+            precisionMode: resp?.precisionMode || visionPrecisionMode,
             kualitasGambar: aiData.kualitasGambar,
             peringatanUmum: aiData.peringatanUmum,
-            totalTerdeteksi: aiData.totalTerdeteksi,
-            hasilJawaban: aiData.hasilJawaban || [],
+            totalTerdeteksi: daftarJawaban.length,
+            hasilJawaban: daftarJawaban,
             nama_terbaca_mentah: '',
             nomor_peserta: '',
             tanggal_lahir: '',
@@ -2434,10 +2474,12 @@ export const MassGradingView: React.FC = () => {
           'success'
         );
       } catch (err: any) {
+        console.debug('[ASAS LJK Scan] Exception:', err);
         const msg = err?.message || 'Gagal memindai LJK dengan Gemini AI Vision.';
         setVisionErrorBanner(msg);
         showToast('Gagal Memindai LJK', msg, 'error');
       } finally {
+        setIsScanningLjk(false);
         setVisionLoadingStage('');
       }
     },
@@ -2450,7 +2492,8 @@ export const MassGradingView: React.FC = () => {
         if (scan.id !== scanId) return scan;
         const nextJawaban = { ...scan.jawaban, [String(nomor)]: value };
         const nextMeragukan = (scan.nomor_meragukan || []).filter((n) => n !== nomor);
-        const nextHasil = (scan.hasilJawaban || []).map((item) =>
+        const existingHasil = Array.isArray(scan?.hasilJawaban) ? scan.hasilJawaban : [];
+        const nextHasil = existingHasil.map((item) =>
           item.nomor === nomor
             ? {
                 ...item,
@@ -2516,7 +2559,7 @@ export const MassGradingView: React.FC = () => {
             precisionMode: scan.precisionMode,
             nomorMeragukan: scan.nomor_meragukan,
             catatanKualitasGambar: scan.catatan_kualitas_gambar,
-            hasilJawaban: scan.hasilJawaban,
+            hasilJawaban: Array.isArray(scan?.hasilJawaban) ? scan.hasilJawaban : [],
           },
         });
 
@@ -3706,11 +3749,11 @@ export const MassGradingView: React.FC = () => {
                           setVisionScannerMode('ASAS');
                           setVisionScannerOpen(true);
                         }}
-                        disabled={Boolean(visionLoadingStage)}
+                        disabled={isScanningLjk || Boolean(visionLoadingStage)}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50 max-w-full"
                         title="Scan area bawah LJK (bulatan/silang/centang A–E) langsung via Kamera WebRTC AI Vision"
                       >
-                        {visionLoadingStage ? (
+                        {isScanningLjk || visionLoadingStage ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                         ) : (
                           <Camera className="w-3.5 h-3.5 shrink-0" />
@@ -3808,10 +3851,10 @@ export const MassGradingView: React.FC = () => {
                           setVisionScannerMode('ASAS');
                           setVisionScannerOpen(true);
                         }}
-                        disabled={Boolean(visionLoadingStage)}
+                        disabled={isScanningLjk || Boolean(visionLoadingStage)}
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 min-h-[36px] lg:min-h-0 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50 max-w-full"
                       >
-                        {visionLoadingStage ? (
+                        {isScanningLjk || visionLoadingStage ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                         ) : (
                           <Camera className="w-3.5 h-3.5 shrink-0" />
@@ -3830,20 +3873,58 @@ export const MassGradingView: React.FC = () => {
                 )}
 
                 {visionErrorBanner && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                      <span className="font-semibold break-words">{visionErrorBanner}</span>
+                  <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span className="font-semibold break-words [overflow-wrap:anywhere]">{visionErrorBanner}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {lastAsasVisionPayload && (
+                          <button
+                            type="button"
+                            onClick={() => handleScanAsasLjkPages(lastAsasVisionPayload)}
+                            disabled={isScanningLjk}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isScanningLjk ? 'animate-spin' : ''}`} />
+                            <span>Coba Pindai Ulang</span>
+                          </button>
+                        )}
+                        {capabilities.allowDirectCameraScan && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVisionErrorBanner(null);
+                              setVisionScannerMode('ASAS');
+                              setVisionScannerOpen(true);
+                            }}
+                            disabled={isScanningLjk}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>Potret Ulang</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {lastAsasVisionPayload && (
-                      <button
-                        type="button"
-                        onClick={() => handleScanAsasLjkPages(lastAsasVisionPayload)}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer shrink-0"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Coba Pindai Ulang</span>
-                      </button>
+
+                    {lastAsasVisionPayload?.pages?.[0]?.optimizedDataUrl && (
+                      <div className="p-2.5 rounded-xl bg-white border border-rose-200 flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                        <img
+                          src={lastAsasVisionPayload.pages[0].optimizedDataUrl}
+                          alt="Pratinjau ROI Crop Area LJK"
+                          className="w-full sm:w-52 max-h-36 object-contain rounded-lg border border-slate-200 bg-slate-950 shrink-0"
+                        />
+                        <div className="min-w-0 space-y-1 text-[11px] text-slate-700">
+                          <div className="font-bold text-slate-900">
+                            Pratinjau Hasil Potongan Kamera (ROI Crop · {lastAsasVisionPayload.pages[0].width}×{lastAsasVisionPayload.pages[0].height}px)
+                          </div>
+                          <p className="leading-relaxed">
+                            Periksa apakah blok bulatan jawaban A–E terlihat jelas di dalam gambar ini. Jika terpotong atau terlalu gelap, silakan potret ulang.
+                          </p>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}

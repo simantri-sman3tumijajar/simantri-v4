@@ -34,6 +34,8 @@ import {
   analyzeVideoFrameQuality,
   mapViewportRoiToSourceRoi,
   processVisionCapture,
+  validateJpegBase64DataUrl,
+  validateVideoElementReady,
 } from '../utils/visionPreprocessor';
 
 const AUTO_SEND_STORAGE_KEY = 'simantri_hp_auto_send';
@@ -928,18 +930,25 @@ export const MobileUploadView: React.FC = () => {
 
   const handleCaptureLiveFrame = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || video.readyState < 2) return;
+    if (!validateVideoElementReady(video)) {
+      setCameraError('Kamera sedang bersiap, tunggu 1 detik...');
+      window.setTimeout(() => {
+        setCameraError((prev) => (prev === 'Kamera sedang bersiap, tunggu 1 detik...' ? '' : prev));
+      }, 2500);
+      return;
+    }
+    setCameraError('');
     setIsCompressing(true);
     setSendSuccess(false);
     try {
       const targetMode = isLjkMode ? 'ASAS' : 'ASTS';
       const viewportRoi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
-      const rect = video.getBoundingClientRect();
+      const rect = video!.getBoundingClientRect();
       const mappedRoi = mapViewportRoiToSourceRoi(
-        video.videoWidth || 1280,
-        video.videoHeight || 960,
-        rect.width || video.videoWidth || 1280,
-        rect.height || video.videoHeight || 960,
+        video!.videoWidth || 1280,
+        video!.videoHeight || 960,
+        rect.width || video!.videoWidth || 1280,
+        rect.height || video!.videoHeight || 960,
         viewportRoi,
         'contain'
       );
@@ -960,7 +969,7 @@ export const MobileUploadView: React.FC = () => {
         };
       }
 
-      const processed = await processVisionCapture(video, {
+      const processed = await processVisionCapture(video!, {
         mode: targetMode,
         roi: effectiveRoi,
         applyRoiCrop: true,
@@ -969,15 +978,17 @@ export const MobileUploadView: React.FC = () => {
       });
 
       const finalImg = processed.optimizedDataUrl;
-      if (finalImg) {
-        if (autoSendAfterCapture) {
-          await sendImageListToLaptop([finalImg], false);
-        } else {
-          setCapturedImages((prev) => [...prev, finalImg]);
-        }
+      if (!validateJpegBase64DataUrl(finalImg, 1000)) {
+        throw new Error('Hasil foto terlalu kecil atau kosong. Coba potret ulang.');
       }
-    } catch {
-      setErrorMsg('Gagal menangkap frame kamera langsung.');
+
+      if (autoSendAfterCapture) {
+        await sendImageListToLaptop([finalImg], false);
+      } else {
+        setCapturedImages((prev) => [...prev, finalImg]);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal menangkap frame kamera langsung.');
     } finally {
       setIsCompressing(false);
     }
@@ -996,8 +1007,8 @@ export const MobileUploadView: React.FC = () => {
     const roi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
     qualityTimerRef.current = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2) return;
-      const metrics = analyzeVideoFrameQuality(video, roi);
+      if (!validateVideoElementReady(video)) return;
+      const metrics = analyzeVideoFrameQuality(video!, roi);
       setQuality(metrics);
 
       if (autoCaptureEnabled && !isCompressing && !isSending) {

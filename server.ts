@@ -9,6 +9,7 @@ import mammoth from 'mammoth';
 import { resolveRouteSeoMetadata } from './src/utils/seoMetadata.ts';
 import { applyDeltaToSlice, mergeEntityFieldLevelLWW } from './src/lib/sync-engine/conflictResolver.ts';
 import { extractOfficeOrTextFromBase64, parseExamContentDeterministic } from './src/utils/examDocumentParser.ts';
+import { extractGeminiResponseText, parseAndNormalizeLJKResponse } from './src/utils/ljkResponseNormalizer.ts';
 
 const isIgnorableServerLog = (str: string): boolean => {
   if (!str) return false;
@@ -3036,7 +3037,8 @@ app.post('/api/system/cleanup', (req: Request, res: Response) => {
 // 5d. Robust Multi-Model Tiered Fallback Engine & Vision Input Helpers
 const FALLBACK_MODELS = [
   'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
 ];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -3094,7 +3096,7 @@ async function generateContentWithFallback(options: {
   contents: any;
   config?: any;
   preferredModel?: string;
-}): Promise<{ response: any; usedModel: string }> {
+}): Promise<{ response: any; responseText: string; usedModel: string }> {
   if (!geminiApiKey) {
     throw new Error('Kunci API Gemini (GEMINI_API_KEY) belum dikonfigurasi pada server. Silakan periksa Settings > Secrets.');
   }
@@ -3132,9 +3134,17 @@ async function generateContentWithFallback(options: {
           config: currentConfig,
         });
 
-        if (response && response.text) {
-          console.log(`[Gemini Proxy] Success with model "${modelName}"!`);
-          return { response, usedModel: modelName };
+        const extractedText = extractGeminiResponseText(response);
+        if (extractedText) {
+          console.log(`[Gemini Proxy] Success with model "${modelName}" (len=${extractedText.length})!`);
+          return { response, responseText: extractedText, usedModel: modelName };
+        }
+
+        const finishReason = response?.candidates?.[0]?.finishReason || 'UNKNOWN';
+        console.warn(`[Gemini Proxy] Model "${modelName}" mengembalikan teks kosong (finishReason=${finishReason}).`);
+        lastError = new Error(`Model AI (${modelName}) tidak menghasilkan output teks (finishReason: ${finishReason}).`);
+        if (attempt < 2) {
+          await sleep(300);
         }
       } catch (err: any) {
         lastError = err;
@@ -4944,7 +4954,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
    - Jika lebih dari satu bulatan dihitamkan penuh -> "GANDA" (dan masukkan nomor soal ke "nomor_meragukan").
    - Jumlah soal sesi aktif saat ini adalah ${activeCount} soal: kembalikan tepat nomor "1" s.d. "${activeCount}" pada objek "jawaban"${activeCount <= 40 ? ' (abaikan nomor 41-50)' : ''}.`;
 
-    const { response, usedModel } = await generateContentWithFallback({
+    const { response, responseText, usedModel } = await generateContentWithFallback({
       preferredModel: 'gemini-4-hydrogen',
       contents: {
         parts: [
@@ -4958,6 +4968,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
         ],
       },
       config: {
+        temperature: 0.0,
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema: {
@@ -4984,7 +4995,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
       },
     });
 
-    const parsed = safeParseGeminiJson<any>(response.text, {});
+    const parsed = safeParseGeminiJson<any>(responseText || extractGeminiResponseText(response), {});
 
     const normalizedJawaban: Record<string, 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA'> = {};
     const meragukanSet = new Set<number>(
@@ -5065,9 +5076,24 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
 
     const activeCount = Math.max(1, Math.min(60, Math.floor(Number(questionCount) || 40)));
     const isSuperTeliti = precisionMode === 'super_teliti';
-    const preferredModel = isSuperTeliti ? 'gemini-2.5-pro' : 'gemini-4-hydrogen';
+    const preferredModel = isSuperTeliti ? 'gemini-4-neon' : 'gemini-4-hydrogen';
 
     const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
+    if (!optBase64 || optBase64.length <= 1000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Gambar hasil tangkapan kamera LJK kosong atau terlalu kecil. Tunggu kamera siap lalu coba potret ulang.',
+      });
+    }
+
+    console.debug('[Gemini Scan ASAS LJK] Memproses gambar:', {
+      preferredModel,
+      activeCount,
+      precisionMode,
+      optMime,
+      optBase64Len: optBase64.length,
+    });
+
     const parts: any[] = [
       { text: '[Citra Area Bawah LJK Teroptimasi (Fokus Blok Bulatan Jawaban A–E)]' },
       {
@@ -5080,7 +5106,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
 
     if (includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
       const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
-      if (origBase64) {
+      if (origBase64 && origBase64.length > 1000) {
         parts.push({ text: '[Citra Asli Area Bawah LJK (Untuk Verifikasi Silang Goresan Tipis/Coretan)]' });
         parts.push({
           inlineData: {
@@ -5109,12 +5135,13 @@ FOKUS EKSTRAKSI MUTLAK:
    - Jika satu opsi dicoret/dihapus jelas dan ada opsi lain yang ditandai mantap sebagai pengganti -> pilih jawaban pengganti yang mantap, set "needsReview": true, dan tulis "catatan": "Ada coretan/koreksi pada opsi sebelumnya".
    - Jika tidak ada tanda pada opsi manapun -> "jawaban": "KOSONG", "jenisTanda": "TIDAK_ADA".
    - Jika dua atau lebih opsi memiliki tanda sama kuat tanpa pencoretan yang jelas -> "jawaban": "GANDA", "needsReview": true.
+   - Jika pada gambar TIDAK terlihat blok bulatan jawaban LJK A-E sama sekali (misal gelap total atau bukan foto LJK), kembalikan "hasilJawaban": [] dan "totalTerdeteksi": 0.
    - DILARANG menebak secara acak. Jika sangat meragukan, beri "confidence" rendah (<85) dan set "needsReview": true.`;
 
     const prompt = `Pindai matriks jawaban pilihan ganda LJK ASAS pada gambar terlampir (Target: Nomor 1 hingga ${activeCount}${studentName ? `, Siswa: ${studentName}` : ''}${subjectName ? `, Mapel: ${subjectName}` : ''}).
 
 Evaluasi kualitas foto ke "kualitasGambar" ("BAIK" | "CUKUP" | "KURANG") dan beri "peringatanUmum" jika foto agak buram/gelap/miring (atau string kosong jika baik).
-Kembalikan array "hasilJawaban" tepat untuk seluruh nomor 1 s.d. ${activeCount} dengan rincian:
+Kembalikan array "hasilJawaban" untuk nomor 1 s.d. ${activeCount} dengan rincian:
 - "nomor": integer 1..${activeCount}
 - "jawaban": "A" | "B" | "C" | "D" | "E" | "KOSONG" | "GANDA"
 - "jenisTanda": "BULATAN_PENUH" | "ARSIRAN_SEBAGIAN" | "SILANG" | "CENTANG" | "LAINNYA" | "TIDAK_ADA"
@@ -5122,11 +5149,11 @@ Kembalikan array "hasilJawaban" tepat untuk seluruh nomor 1 s.d. ${activeCount} 
 - "needsReview": boolean (true jika ragu, confidence < 85, ada bekas hapusan/coretan, atau GANDA)
 - "catatan": string singkat (isi string kosong jika normal)
 
-Set "totalTerdeteksi" sama dengan jumlah nomor yang berhasil dipetakan (${activeCount}).`;
+Set "totalTerdeteksi" sama dengan panjang array "hasilJawaban".`;
 
     parts.push({ text: prompt });
 
-    const { response, usedModel } = await generateContentWithFallback({
+    const { response, responseText, usedModel } = await generateContentWithFallback({
       preferredModel,
       contents: { parts },
       config: {
@@ -5161,83 +5188,24 @@ Set "totalTerdeteksi" sama dengan jumlah nomor yang berhasil dipetakan (${active
       },
     });
 
-    const parsed = safeParseGeminiJson<any>(response.text, {});
-    const rawItems: any[] = Array.isArray(parsed.hasilJawaban) ? parsed.hasilJawaban : [];
-    const byNomor = new Map<number, any>();
-    for (const item of rawItems) {
-      const n = Math.floor(Number(item?.nomor));
-      if (n >= 1 && n <= activeCount && !byNomor.has(n)) {
-        byNomor.set(n, item);
-      }
+    const rawResponseText = responseText || extractGeminiResponseText(response);
+    const normalizedData = parseAndNormalizeLJKResponse(rawResponseText, activeCount);
+
+    if (normalizedData.hasilJawaban.length === 0) {
+      console.warn('[Gemini Scan ASAS LJK] 0 item jawaban terdeteksi. Raw Gemini snippet:', rawResponseText.slice(0, 600));
+    } else {
+      console.debug('[Gemini Scan ASAS LJK] Selesai:', {
+        usedModel,
+        totalTerdeteksi: normalizedData.totalTerdeteksi,
+        kualitasGambar: normalizedData.kualitasGambar,
+      });
     }
-
-    const VALID_ANS = new Set(['A', 'B', 'C', 'D', 'E', 'KOSONG', 'GANDA']);
-    const VALID_MARKS = new Set([
-      'BULATAN_PENUH',
-      'ARSIRAN_SEBAGIAN',
-      'SILANG',
-      'CENTANG',
-      'LAINNYA',
-      'TIDAK_ADA',
-    ]);
-
-    const normalizedHasil = Array.from({ length: activeCount }, (_, idx) => {
-      const nomor = idx + 1;
-      const raw = byNomor.get(nomor) || {};
-      let ans = String(raw.jawaban ?? 'KOSONG').trim().toUpperCase();
-      if (ans === '-' || ans === 'X' || ans === 'BLANK' || ans === '') ans = 'KOSONG';
-      else if (ans === 'G' || ans.includes('GANDA') || /^[A-E]\s*[,/]\s*[A-E]/.test(ans)) ans = 'GANDA';
-      else if (!VALID_ANS.has(ans) && VALID_ANS.has(ans[0])) ans = ans[0];
-      else if (!VALID_ANS.has(ans)) ans = 'KOSONG';
-
-      let jenisTanda = String(raw.jenisTanda ?? (ans === 'KOSONG' ? 'TIDAK_ADA' : 'BULATAN_PENUH'))
-        .trim()
-        .toUpperCase();
-      if (!VALID_MARKS.has(jenisTanda)) {
-        jenisTanda = ans === 'KOSONG' ? 'TIDAK_ADA' : 'LAINNYA';
-      }
-
-      const confidence = Math.max(
-        0,
-        Math.min(100, Math.round(Number(raw.confidence ?? (ans === 'KOSONG' ? 85 : 90))))
-      );
-      const catatan = String(raw.catatan ?? '').trim();
-      const needsReview =
-        Boolean(raw.needsReview) ||
-        ans === 'GANDA' ||
-        confidence < 85 ||
-        Boolean(catatan && /coret|hapus|ragu|tipis|ganda/i.test(catatan));
-
-      return {
-        nomor,
-        jawaban: ans as 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA',
-        jenisTanda: jenisTanda as
-          | 'BULATAN_PENUH'
-          | 'ARSIRAN_SEBAGIAN'
-          | 'SILANG'
-          | 'CENTANG'
-          | 'LAINNYA'
-          | 'TIDAK_ADA',
-        confidence,
-        needsReview,
-        catatan,
-      };
-    });
-
-    const rawQuality = String(parsed.kualitasGambar ?? 'BAIK').trim().toUpperCase();
-    const kualitasGambar: 'BAIK' | 'CUKUP' | 'KURANG' =
-      rawQuality === 'KURANG' ? 'KURANG' : rawQuality === 'CUKUP' ? 'CUKUP' : 'BAIK';
 
     return res.json({
       success: true,
       usedModel,
       precisionMode,
-      data: {
-        totalTerdeteksi: normalizedHasil.length,
-        kualitasGambar,
-        peringatanUmum: String(parsed.peringatanUmum ?? '').trim(),
-        hasilJawaban: normalizedHasil,
-      },
+      data: normalizedData,
     });
   } catch (err: any) {
     console.error('[Gemini Scan ASAS LJK Error]:', err);

@@ -107,14 +107,40 @@ export function mapViewportRoiToSourceRoi(
  */
 let _sensorCanvas: HTMLCanvasElement | null = null;
 
+export function validateVideoElementReady(video: HTMLVideoElement | null | undefined): boolean {
+  return Boolean(
+    video &&
+      video.readyState >= 2 &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0
+  );
+}
+
+export function extractPureBase64(dataUrl: string): string {
+  const raw = String(dataUrl || '').trim();
+  if (!raw) return '';
+  const commaIdx = raw.indexOf(',');
+  const payload = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+  return payload.replace(/\s+/g, '');
+}
+
+export function validateJpegBase64DataUrl(dataUrl: string, minLength = 1000): boolean {
+  const pure = extractBase64PayloadSafe(dataUrl);
+  return pure.length > minLength;
+}
+
+function extractBase64PayloadSafe(dataUrl: string): string {
+  return extractPureBase64(dataUrl);
+}
+
 export function analyzeVideoFrameQuality(
   video: HTMLVideoElement,
   roi?: NormalizedRoi
 ): FrameQualityMetrics {
-  const vw = video.videoWidth || 0;
-  const vh = video.videoHeight || 0;
+  const vw = video?.videoWidth || 0;
+  const vh = video?.videoHeight || 0;
 
-  if (vw === 0 || vh === 0 || video.readyState < 2) {
+  if (!validateVideoElementReady(video)) {
     return {
       brightness: 120,
       sharpness: 0,
@@ -127,13 +153,13 @@ export function analyzeVideoFrameQuality(
   }
 
   const targetRoi = roi || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-  const sx = Math.max(0, Math.floor(targetRoi.x * vw));
-  const sy = Math.max(0, Math.floor(targetRoi.y * vh));
-  const sw = Math.max(16, Math.min(vw - sx, Math.floor(targetRoi.w * vw)));
-  const sh = Math.max(16, Math.min(vh - sy, Math.floor(targetRoi.h * vh)));
+  const sx = Math.max(0, Math.min(vw - 1, Math.floor(targetRoi.x * vw)));
+  const sy = Math.max(0, Math.min(vh - 1, Math.floor(targetRoi.y * vh)));
+  const sw = Math.max(1, Math.min(vw - sx, Math.floor(targetRoi.w * vw)));
+  const sh = Math.max(1, Math.min(vh - sy, Math.floor(targetRoi.h * vh)));
 
   const sampleW = 180;
-  const sampleH = Math.max(80, Math.min(200, Math.round((sh / sw) * sampleW)));
+  const sampleH = Math.max(80, Math.min(200, Math.round((sh / Math.max(1, sw)) * sampleW)));
 
   if (!_sensorCanvas) {
     _sensorCanvas = document.createElement('canvas');
@@ -448,6 +474,9 @@ export async function processVisionCapture(
     srcW = img.naturalWidth || img.width;
     srcH = img.naturalHeight || img.height;
   } else if (source instanceof HTMLVideoElement) {
+    if (!validateVideoElementReady(source)) {
+      throw new Error('Kamera sedang bersiap, tunggu 1 detik...');
+    }
     drawSource = source;
     srcW = source.videoWidth;
     srcH = source.videoHeight;
@@ -461,11 +490,11 @@ export async function processVisionCapture(
     srcH = source.height;
   }
 
-  if (!srcW || !srcH) {
+  if (!srcW || !srcH || srcW < 16 || srcH < 16) {
     throw new Error('Resolusi gambar atau kamera belum tersedia.');
   }
 
-  // Hitung kotak ROI
+  // Hitung kotak ROI dengan penjepitan batas aman agar tidak pernah menghasilkan 0x0
   let cropX = 0;
   let cropY = 0;
   let cropW = srcW;
@@ -473,20 +502,24 @@ export async function processVisionCapture(
 
   if (applyRoiCrop) {
     const activeRoi = roi || (mode === 'ASAS' ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI);
-    cropX = Math.max(0, Math.floor(activeRoi.x * srcW));
-    cropY = Math.max(0, Math.floor(activeRoi.y * srcH));
-    cropW = Math.max(32, Math.min(srcW - cropX, Math.floor(activeRoi.w * srcW)));
-    cropH = Math.max(32, Math.min(srcH - cropY, Math.floor(activeRoi.h * srcH)));
+    cropX = Math.max(0, Math.min(srcW - 1, Math.floor(activeRoi.x * srcW)));
+    cropY = Math.max(0, Math.min(srcH - 1, Math.floor(activeRoi.y * srcH)));
+    cropW = Math.max(1, Math.min(srcW - cropX, Math.floor(activeRoi.w * srcW)));
+    cropH = Math.max(1, Math.min(srcH - cropY, Math.floor(activeRoi.h * srcH)));
   }
 
   // Terapkan software digital zoom jika kamera tidak mendukung hardware zoom
   if (digitalZoom > 1.01) {
     const zoomedW = Math.max(32, Math.round(cropW / digitalZoom));
     const zoomedH = Math.max(32, Math.round(cropH / digitalZoom));
-    cropX += Math.round((cropW - zoomedW) / 2);
-    cropY += Math.round((cropH - zoomedH) / 2);
-    cropW = zoomedW;
-    cropH = zoomedH;
+    cropX = Math.max(0, Math.min(srcW - 1, cropX + Math.round((cropW - zoomedW) / 2)));
+    cropY = Math.max(0, Math.min(srcH - 1, cropY + Math.round((cropH - zoomedH) / 2)));
+    cropW = Math.max(1, Math.min(srcW - cropX, zoomedW));
+    cropH = Math.max(1, Math.min(srcH - cropY, zoomedH));
+  }
+
+  if (cropW < 32 || cropH < 32) {
+    throw new Error('Area potongan gambar terlalu kecil atau resolusi kamera belum stabil. Coba potret ulang.');
   }
 
   // Hitung dimensi output HD (1600px - 2048px tanpa upscaling berlebihan)
@@ -513,6 +546,22 @@ export async function processVisionCapture(
   const metrics = evaluateCanvasMetrics(croppedCanvas, mode);
   const enhancedCanvas = applyAdaptiveDocumentEnhancement(croppedCanvas, mode);
   const optimizedDataUrl = enhancedCanvas.toDataURL('image/jpeg', clampedQuality);
+
+  const origBase64Len = extractPureBase64(originalDataUrl).length;
+  const optBase64Len = extractPureBase64(optimizedDataUrl).length;
+
+  console.debug('[Vision Preprocessor] Capture & ROI Crop:', {
+    mode,
+    sourceSize: `${srcW}x${srcH}`,
+    cropRect: { cropX, cropY, cropW, cropH },
+    outputSize: `${outW}x${outH}`,
+    origBase64Len,
+    optBase64Len,
+  });
+
+  if (origBase64Len <= 1000 || optBase64Len <= 1000) {
+    throw new Error('Hasil tangkapan kamera kosong atau terlalu kecil. Tunggu kamera fokus lalu coba potret ulang.');
+  }
 
   return {
     originalDataUrl,
@@ -546,18 +595,40 @@ export async function fetchWithVisionRetry<T = any>(
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
     try {
+      console.debug(`[Vision Fetch] Attempt ${attempt}/${maxAttempts} -> ${url}`);
       const response = await fetch(url, {
         ...init,
         signal: controller ? controller.signal : undefined,
       });
 
-      const data = await response.json().catch(() => null);
+      const rawText = await response.text().catch(() => '');
+      let data: any = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch (parseErr) {
+          console.debug('[Vision Fetch] Respons bukan JSON valid:', {
+            status: response.status,
+            rawSnippet: rawText.slice(0, 400),
+            parseError: parseErr instanceof Error ? parseErr.message : String(parseErr),
+          });
+        }
+      }
+
+      console.debug(`[Vision Fetch] Status HTTP ${response.status} dari ${url}`, {
+        ok: response.ok,
+        hasData: Boolean(data),
+        usedModel: data?.usedModel,
+        success: data?.success,
+      });
 
       if (!response.ok || !data?.success) {
         const msg =
           data?.message ||
-          (response.status === 503 || response.status === 429
-            ? 'Server AI Vision sedang sibuk (antrian tinggi).'
+          (response.status === 401 || response.status === 403
+            ? 'Konfigurasi API Key Gemini tidak valid atau akses ditolak.'
+            : response.status === 503 || response.status === 429
+            ? 'Server AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi sesaat lagi.'
             : `Server merespons status ${response.status}.`);
         const isTransient = response.status >= 500 || response.status === 429 || response.status === 408;
         if (isTransient && attempt < maxAttempts) {
@@ -576,6 +647,7 @@ export async function fetchWithVisionRetry<T = any>(
           ? 'Waktu pemindaian AI Vision habis (timeout). Periksa koneksi internet Anda lalu coba ulang.'
           : err?.message || 'Gagal menghubungi server AI Vision.'
       );
+      console.debug(`[Vision Fetch] Gagal pada attempt ${attempt}:`, friendlyErr.message);
       lastError = friendlyErr;
       if (attempt < maxAttempts) {
         await new Promise((r) => setTimeout(r, 900 * attempt));

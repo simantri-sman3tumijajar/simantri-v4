@@ -28,6 +28,8 @@ import {
   VisionScanMode,
   analyzeVideoFrameQuality,
   processVisionCapture,
+  validateJpegBase64DataUrl,
+  validateVideoElementReady,
 } from '../utils/visionPreprocessor';
 import { useDeviceDetector } from '../hooks/useDeviceDetector';
 
@@ -79,6 +81,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const [cameraStatus, setCameraStatus] = useState<'starting' | 'active' | 'error'>('starting');
   const [cameraError, setCameraError] = useState<string>('');
+  const [captureNotice, setCaptureNotice] = useState<string>('');
 
   // Hardware capability states
   const [torchSupported, setTorchSupported] = useState(false);
@@ -342,15 +345,26 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
   // Capture current video frame with Smart ROI Crop & Adaptive Enhancement
   const handleCaptureFrame = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || video.readyState < 2 || isProcessingFrame) return;
+    if (isProcessingFrame) return;
 
+    if (!validateVideoElementReady(video)) {
+      setCaptureNotice('Kamera sedang bersiap, tunggu 1 detik...');
+      window.setTimeout(() => {
+        setCaptureNotice((prev) =>
+          prev === 'Kamera sedang bersiap, tunggu 1 detik...' ? '' : prev
+        );
+      }, 2500);
+      return;
+    }
+
+    setCaptureNotice('');
     setIsProcessingFrame(true);
     setFlashShutterEffect(true);
     window.setTimeout(() => setFlashShutterEffect(false), 180);
 
     try {
       const softwareDigitalZoom = hwZoomRange ? 1 : zoomValue;
-      const processed: ProcessedVisionCapture = await processVisionCapture(video, {
+      const processed: ProcessedVisionCapture = await processVisionCapture(video!, {
         mode,
         roi: activeRoi,
         applyRoiCrop: true,
@@ -358,6 +372,10 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         jpegQuality: 0.93,
         digitalZoom: softwareDigitalZoom,
       });
+
+      if (!validateJpegBase64DataUrl(processed.optimizedDataUrl, 1000)) {
+        throw new Error('Hasil potongan gambar terlalu kecil atau kosong. Coba potret ulang.');
+      }
 
       const pageItem: SmartVisionCapturePage = {
         id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -379,7 +397,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
       setAutoCaptureProgress(0);
       autoCaptureCooldownRef.current = Date.now() + 2500;
     } catch (err: any) {
-      setCameraError(err?.message || 'Gagal memproses tangkapan kamera.');
+      setCaptureNotice(err?.message || 'Gagal memproses tangkapan kamera.');
     } finally {
       setIsProcessingFrame(false);
     }
@@ -391,9 +409,9 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
 
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2) return;
+      if (!validateVideoElementReady(video)) return;
 
-      const metrics = analyzeVideoFrameQuality(video, activeRoi);
+      const metrics = analyzeVideoFrameQuality(video!, activeRoi);
       setQuality(metrics);
 
       const canAutoSnap =
@@ -572,6 +590,13 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
                 </button>
               )}
             </div>
+
+            {captureNotice && (
+              <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>{captureNotice}</span>
+              </div>
+            )}
 
             {/* Video Container (Dynamic Aspect Ratio — Never stretches paper) */}
             <div className="relative w-full bg-black rounded-3xl overflow-hidden border-2 border-slate-700 shadow-2xl flex items-center justify-center min-h-[300px] sm:min-h-[380px]">

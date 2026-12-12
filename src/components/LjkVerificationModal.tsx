@@ -130,17 +130,20 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
   );
 
   // Lookup per-nomor metadata from AI Vision response
+  const daftarJawaban = useMemo(
+    () => (Array.isArray(scan?.hasilJawaban) ? scan.hasilJawaban : []),
+    [scan?.hasilJawaban]
+  );
+
   const visionItemMap = useMemo(() => {
     const map = new Map<number, AsasVisionAnswerItem>();
-    if (scan?.hasilJawaban) {
-      for (const item of scan.hasilJawaban) {
-        if (item && Number.isFinite(item.nomor)) {
-          map.set(item.nomor, item);
-        }
+    for (const item of daftarJawaban) {
+      if (item && Number.isFinite(item.nomor)) {
+        map.set(item.nomor, item);
       }
     }
     return map;
-  }, [scan?.hasilJawaban]);
+  }, [daftarJawaban]);
 
   // Convert current scan.jawaban map into a 1-char-per-question sequence for grading preview
   const sequence = useMemo(() => {
@@ -294,6 +297,19 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
 
         {/* Modal Body: Responsive Split Screen on lg+ */}
         <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 bg-slate-50">
+          {/* Empty detection guidance banner (never crash when 0 answers detected) */}
+          {daftarJawaban.length === 0 && !Object.values(scan.jawaban || {}).some((v) => v !== 'KOSONG') && (
+            <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 flex items-start gap-2.5 text-xs text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <span className="font-bold">Pola Bulatan Belum Terdeteksi: </span>
+                <span>
+                  Pola bulatan jawaban tidak terdeteksi di area kotak. Pastikan blok A–E berada di dalam bingkai dan cahaya cukup, lalu coba pindai ulang.
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* General Warning Banner if AI reported issues or low image quality */}
           {(scan.peringatanUmum || kualitas === 'KURANG') && (
             <div
