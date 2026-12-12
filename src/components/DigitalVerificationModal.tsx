@@ -61,8 +61,8 @@ export const DigitalVerificationModal: React.FC<DigitalVerificationModalProps> =
           </div>
 
           {/* Table: Parameter Sistem & Keterangan Validasi */}
-          <div className="border-2 border-slate-900 rounded-2xl overflow-hidden shadow-xs">
-            <table className="w-full text-left border-collapse">
+          <div className="border-2 border-slate-900 rounded-2xl overflow-x-auto shadow-xs">
+            <table className="w-full min-w-[420px] text-left border-collapse">
               <thead>
                 <tr className="bg-slate-100 text-slate-900 font-extrabold uppercase text-[11px] sm:text-xs border-b-2 border-slate-900">
                   <th className="p-3 border-r-2 border-slate-900 w-2/5">Parameter Sistem</th>

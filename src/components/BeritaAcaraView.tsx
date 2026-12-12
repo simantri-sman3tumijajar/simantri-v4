@@ -42,6 +42,7 @@ import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
 import { parseExamFileClient, parseBeritaAcaraTextDeterministic } from '../utils/examDocumentParser';
 import { AIProgressBar, ProgressStep } from './AIProgressBar';
 import AutoResizeTextarea from './AutoResizeTextarea';
+import { useDeviceDetector } from '../hooks/useDeviceDetector';
 
 const BERITA_ACARA_STEPS: ProgressStep[] = [
   { title: 'Membaca Berkas & Foto', description: 'Menyiapkan dokumen Word, PDF, atau lembar foto Berita Acara' },
@@ -52,6 +53,7 @@ const BERITA_ACARA_STEPS: ProgressStep[] = [
 
 export const BeritaAcaraView: React.FC = () => {
   const { state, currentUser, saveBeritaAcara, deleteBeritaAcara, showToast } = useApp();
+  const { capabilities } = useDeviceDetector();
 
   const [filterType, setFilterType] = useState<'ALL' | 'ASTS' | 'ASAS'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -66,6 +68,13 @@ export const BeritaAcaraView: React.FC = () => {
 
   // Upload Modal State
   const [uploadTab, setUploadTab] = useState<'LAPTOP' | 'HP' | 'MANUAL'>('LAPTOP');
+
+  useEffect(() => {
+    if (!capabilities.allowSendFromPhone) {
+      if (isCrossDeviceModalOpen) setIsCrossDeviceModalOpen(false);
+      if (uploadTab === 'HP') setUploadTab('LAPTOP');
+    }
+  }, [capabilities.allowSendFromPhone, isCrossDeviceModalOpen, uploadTab]);
   const [isParsing, setIsParsing] = useState(false);
   const [parsingStep, setParsingStep] = useState('');
   const [parsingProgress, setParsingProgress] = useState(0);
@@ -647,13 +656,15 @@ export const BeritaAcaraView: React.FC = () => {
               <span>Unggah Berita Acara</span>
             </button>
 
-            <button
-              onClick={() => setIsCrossDeviceModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-800/90 hover:bg-slate-700 text-indigo-300 hover:text-white border border-indigo-500/30 font-bold text-sm shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
-            >
-              <QrCode className="w-4 h-4 text-emerald-400" />
-              <span>Foto via HP (QR)</span>
-            </button>
+            {capabilities.allowSendFromPhone && (
+              <button
+                onClick={() => setIsCrossDeviceModalOpen(true)}
+                className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-800/90 hover:bg-slate-700 text-indigo-300 hover:text-white border border-indigo-500/30 font-bold text-sm shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+              >
+                <QrCode className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="whitespace-nowrap">Foto via HP (QR)</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -971,19 +982,21 @@ export const BeritaAcaraView: React.FC = () => {
                     }`}
                   >
                     <Upload className="w-4 h-4" />
-                    <span>Upload Dokumen (Laptop)</span>
+                    <span>{capabilities.allowSendFromPhone ? 'Upload Dokumen (Laptop)' : 'Upload Dokumen / Foto'}</span>
                   </button>
-                  <button
-                    onClick={() => setUploadTab('HP')}
-                    className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition-all border-b-2 flex items-center gap-2 shrink-0 ${
-                      uploadTab === 'HP'
-                        ? 'bg-white border-indigo-600 text-indigo-600 shadow-sm'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <QrCode className="w-4 h-4 text-emerald-600" />
-                    <span>Kamera / File HP (Scan QR)</span>
-                  </button>
+                  {capabilities.allowSendFromPhone && (
+                    <button
+                      onClick={() => setUploadTab('HP')}
+                      className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition-all border-b-2 flex items-center gap-2 shrink-0 ${
+                        uploadTab === 'HP'
+                          ? 'bg-white border-indigo-600 text-indigo-600 shadow-sm'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <QrCode className="w-4 h-4 text-emerald-600" />
+                      <span>Kamera / File HP (Scan QR)</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => setUploadTab('MANUAL')}
                     className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition-all border-b-2 flex items-center gap-2 shrink-0 ${
@@ -1042,7 +1055,7 @@ export const BeritaAcaraView: React.FC = () => {
                         ) : (
                           <>
                             <FileText className="w-4 h-4" />
-                            <span>Pilih Berkas dari Laptop</span>
+                            <span>{capabilities.allowSendFromPhone ? 'Pilih Berkas dari Laptop' : 'Pilih Foto / Berkas dari HP'}</span>
                           </>
                         )}
                       </button>
@@ -1067,7 +1080,7 @@ export const BeritaAcaraView: React.FC = () => {
                 )}
 
                 {/* TAB 2: HP QR CODE CROSS-DEVICE */}
-                {uploadTab === 'HP' && (
+                {capabilities.allowSendFromPhone && uploadTab === 'HP' && (
                   <div className="text-center p-6 space-y-4 bg-slate-50 rounded-2xl border border-slate-200">
                     <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
                       <QrCode className="w-6 h-6" />
@@ -1433,19 +1446,19 @@ export const BeritaAcaraView: React.FC = () => {
               </div>
 
               {/* Modal Footer */}
-              <div className="p-4 sm:p-6 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <div className="p-4 sm:p-6 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <button
                   onClick={() => setIsUploadModalOpen(false)}
-                  className="px-5 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+                  className="px-5 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Batal
                 </button>
 
                 <button
                   onClick={handleSaveForm}
-                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer flex items-center gap-2"
+                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer inline-flex items-center gap-2 whitespace-nowrap"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>Simpan Berita Acara</span>
                 </button>
               </div>
@@ -1481,7 +1494,7 @@ export const BeritaAcaraView: React.FC = () => {
               </div>
 
               <div className="p-4 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto">
-                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
                   <div>
                     <span className="text-slate-500 font-medium">Kelas / Ruang:</span>
                     <p className="font-bold text-slate-900">{detailItem.kelasRuang}</p>
@@ -1763,32 +1776,34 @@ export const BeritaAcaraView: React.FC = () => {
                     <h4 className="font-bold text-xs uppercase text-slate-900 border-l-4 border-indigo-600 pl-2">
                       I. DATA KEHADIRAN PESERTA ASESMEN
                     </h4>
-                    <table className="w-full text-xs border-collapse border border-slate-300 text-left">
-                      <thead>
-                        <tr className="bg-slate-100 font-bold text-slate-800 border-b border-slate-300">
-                          <th className="p-2 border-r border-slate-300">URAIAN KEHADIRAN PESERTA</th>
-                          <th className="p-2 border-r border-slate-300 text-center w-32">JUMLAH SISWA</th>
-                          <th className="p-2 text-center">KETERANGAN</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        <tr>
-                          <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Seharusnya (Terdaftar)</td>
-                          <td className="p-2 border-r border-slate-300 text-center font-extrabold">{previewItem.jumlahPesertaSeharusnya} Orang</td>
-                          <td className="p-2 text-center text-slate-600">Sesuai DKN / Roster Kelas</td>
-                        </tr>
-                        <tr>
-                          <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Hadir</td>
-                          <td className="p-2 border-r border-slate-300 text-center font-extrabold text-emerald-700">{previewItem.jumlahPesertaHadir} Orang</td>
-                          <td className="p-2 text-center text-emerald-700 font-bold">Mengikuti Asesmen</td>
-                        </tr>
-                        <tr>
-                          <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Tidak Hadir</td>
-                          <td className="p-2 border-r border-slate-300 text-center font-extrabold text-rose-700">{previewItem.jumlahPesertaTidakHadir} Orang</td>
-                          <td className="p-2 text-center text-rose-700 font-medium">{previewItem.jumlahPesertaTidakHadir > 0 ? 'Lihat Rincian Lampiran' : 'Nihil'}</td>
-                        </tr>
-                      </tbody>
-                    </table>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[460px] text-xs border-collapse border border-slate-300 text-left">
+                        <thead>
+                          <tr className="bg-slate-100 font-bold text-slate-800 border-b border-slate-300">
+                            <th className="p-2 border-r border-slate-300">URAIAN KEHADIRAN PESERTA</th>
+                            <th className="p-2 border-r border-slate-300 text-center w-32">JUMLAH SISWA</th>
+                            <th className="p-2 text-center">KETERANGAN</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          <tr>
+                            <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Seharusnya (Terdaftar)</td>
+                            <td className="p-2 border-r border-slate-300 text-center font-extrabold">{previewItem.jumlahPesertaSeharusnya} Orang</td>
+                            <td className="p-2 text-center text-slate-600">Sesuai DKN / Roster Kelas</td>
+                          </tr>
+                          <tr>
+                            <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Hadir</td>
+                            <td className="p-2 border-r border-slate-300 text-center font-extrabold text-emerald-700">{previewItem.jumlahPesertaHadir} Orang</td>
+                            <td className="p-2 text-center text-emerald-700 font-bold">Mengikuti Asesmen</td>
+                          </tr>
+                          <tr>
+                            <td className="p-2 border-r border-slate-300 font-medium">Jumlah Peserta Tidak Hadir</td>
+                            <td className="p-2 border-r border-slate-300 text-center font-extrabold text-rose-700">{previewItem.jumlahPesertaTidakHadir} Orang</td>
+                            <td className="p-2 text-center text-rose-700 font-medium">{previewItem.jumlahPesertaTidakHadir > 0 ? 'Lihat Rincian Lampiran' : 'Nihil'}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
 
                   {/* Section II. Absent List */}
@@ -1797,28 +1812,30 @@ export const BeritaAcaraView: React.FC = () => {
                       <h4 className="font-bold text-xs uppercase text-slate-900 border-l-4 border-rose-600 pl-2">
                         II. DAFTAR SISWA YANG TIDAK HADIR
                       </h4>
-                      <table className="w-full text-xs border-collapse border border-slate-300 text-left">
-                        <thead>
-                          <tr className="bg-rose-50 font-bold text-rose-900 border-b border-slate-300">
-                            <th className="p-2 border-r border-slate-300 text-center w-10">NO</th>
-                            <th className="p-2 border-r border-slate-300">NAMA SISWA</th>
-                            <th className="p-2 border-r border-slate-300 text-center">NO. PESERTA / NISN</th>
-                            <th className="p-2 border-r border-slate-300 text-center">KELAS</th>
-                            <th className="p-2 text-center">ALASAN / KETERANGAN</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {previewItem.siswaTidakHadirDetail.map((s, idx) => (
-                            <tr key={idx}>
-                              <td className="p-2 border-r border-slate-300 text-center font-bold text-slate-500">{idx + 1}</td>
-                              <td className="p-2 border-r border-slate-300 font-bold text-slate-900">{s.nama}</td>
-                              <td className="p-2 border-r border-slate-300 text-center font-mono text-[11px] text-slate-700">{s.nomorPeserta || s.nisn || '-'}</td>
-                              <td className="p-2 border-r border-slate-300 text-center font-medium">{s.kelas || previewItem.kelasRuang}</td>
-                              <td className="p-2 text-center font-semibold text-rose-700">{s.alasan || 'Tanpa Keterangan'}</td>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[520px] text-xs border-collapse border border-slate-300 text-left">
+                          <thead>
+                            <tr className="bg-rose-50 font-bold text-rose-900 border-b border-slate-300">
+                              <th className="p-2 border-r border-slate-300 text-center w-10">NO</th>
+                              <th className="p-2 border-r border-slate-300">NAMA SISWA</th>
+                              <th className="p-2 border-r border-slate-300 text-center">NO. PESERTA / NISN</th>
+                              <th className="p-2 border-r border-slate-300 text-center">KELAS</th>
+                              <th className="p-2 text-center">ALASAN / KETERANGAN</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {previewItem.siswaTidakHadirDetail.map((s, idx) => (
+                              <tr key={idx}>
+                                <td className="p-2 border-r border-slate-300 text-center font-bold text-slate-500">{idx + 1}</td>
+                                <td className="p-2 border-r border-slate-300 font-bold text-slate-900">{s.nama}</td>
+                                <td className="p-2 border-r border-slate-300 text-center font-mono text-[11px] text-slate-700">{s.nomorPeserta || s.nisn || '-'}</td>
+                                <td className="p-2 border-r border-slate-300 text-center font-medium">{s.kelas || previewItem.kelasRuang}</td>
+                                <td className="p-2 text-center font-semibold text-rose-700">{s.alasan || 'Tanpa Keterangan'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
 
@@ -1838,8 +1855,8 @@ export const BeritaAcaraView: React.FC = () => {
                       <h4 className="font-bold text-xs uppercase text-slate-900 border-l-4 border-emerald-600 pl-2">
                         IV. DAFTAR PRESENSI PESERTA & HASIL DETEKSI TANDA TANGAN
                       </h4>
-                      <div className="max-h-72 overflow-y-auto border border-slate-300 rounded-lg">
-                        <table className="w-full text-xs border-collapse text-left">
+                      <div className="max-h-72 overflow-auto border border-slate-300 rounded-lg">
+                        <table className="w-full min-w-[560px] text-xs border-collapse text-left">
                           <thead className="sticky top-0 bg-slate-100 z-10 shadow-xs">
                             <tr className="font-bold text-slate-800 border-b border-slate-300">
                               <th className="p-2 border-r border-slate-300 text-center w-10">NO</th>
@@ -1888,28 +1905,28 @@ export const BeritaAcaraView: React.FC = () => {
               </div>
 
               {/* Modal Footer */}
-              <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <div className="p-4 bg-white border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
                 <p className="text-xs text-slate-500">
                   Preview dokumen resmi Berita Acara ASTS & ASAS SMA Negeri 3 Tumijajar.
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     onClick={() => exportBeritaAcaraPDF(previewItem, state.schoolInfo)}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5"
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4 shrink-0" />
                     <span>Cetak / Unduh PDF</span>
                   </button>
                   <button
                     onClick={() => window.print()}
-                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    <Printer className="w-4 h-4" />
+                    <Printer className="w-4 h-4 shrink-0" />
                     <span>Cetak Langsung</span>
                   </button>
                   <button
                     onClick={() => setPreviewItem(null)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Tutup
                   </button>
@@ -1921,7 +1938,7 @@ export const BeritaAcaraView: React.FC = () => {
       </AnimatePresence>
 
       {/* Cross Device QR Code Modal */}
-      {isCrossDeviceModalOpen && (
+      {capabilities.allowSendFromPhone && isCrossDeviceModalOpen && (
         <CrossDeviceUploadModal
           isOpen={isCrossDeviceModalOpen}
           onClose={() => setIsCrossDeviceModalOpen(false)}

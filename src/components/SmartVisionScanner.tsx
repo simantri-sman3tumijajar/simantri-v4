@@ -29,6 +29,7 @@ import {
   analyzeVideoFrameQuality,
   processVisionCapture,
 } from '../utils/visionPreprocessor';
+import { useDeviceDetector } from '../hooks/useDeviceDetector';
 
 export interface SmartVisionCapturePage {
   id: string;
@@ -66,6 +67,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
   onConfirmCapture,
   onClose,
 }) => {
+  const { capabilities } = useDeviceDetector();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const qualityTimerRef = useRef<number | null>(null);
@@ -169,7 +171,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
   }, []);
 
   const startCameraStream = useCallback(async () => {
-    if (!isOpen) return;
+    if (!isOpen || !capabilities.allowDirectCameraScan) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraStatus('error');
       setCameraError(
@@ -248,11 +250,11 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
         );
       }
     }
-  }, [isOpen, activeDeviceId, facingMode, stopCameraTracks, syncTrackCapabilities]);
+  }, [isOpen, capabilities.allowDirectCameraScan, activeDeviceId, facingMode, stopCameraTracks, syncTrackCapabilities]);
 
   // Lifecycle management & guaranteed cleanup
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || !capabilities.allowDirectCameraScan) {
       stopCameraTracks();
       return;
     }
@@ -263,7 +265,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
     return () => {
       stopCameraTracks();
     };
-  }, [isOpen, startCameraStream, stopCameraTracks]);
+  }, [isOpen, capabilities.allowDirectCameraScan, startCameraStream, stopCameraTracks]);
 
   // Toggle Torch / Flash
   const handleToggleTorch = async () => {
@@ -478,7 +480,7 @@ export const SmartVisionScanner: React.FC<SmartVisionScannerProps> = ({
     });
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || !capabilities.allowDirectCameraScan) return null;
 
   const isAsas = mode === 'ASAS';
   const latestPage = capturedPages[capturedPages.length - 1] || null;

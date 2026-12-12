@@ -831,9 +831,9 @@ export const AstsPreviewReconciliationModal: React.FC<AstsPreviewReconciliationM
                               key={sq.id}
                               className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
                             >
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="font-bold text-slate-900">Sub-soal {sq.label}.</span>
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() =>

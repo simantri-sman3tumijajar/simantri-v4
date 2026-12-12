@@ -38,6 +38,7 @@ import { AIProgressBar, ProgressStep } from './AIProgressBar';
 import { getSubjectDimensions } from '../utils/dimensionMapper';
 import { safeSetItem, safeGetItem, safeRemoveItem } from '../utils/safeStorage';
 import { CrossDeviceUploadModal } from './CrossDeviceUploadModal';
+import { useDeviceDetector } from '../hooks/useDeviceDetector';
 import { FormulaArabicHelper } from './FormulaArabicHelper';
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { InlineFormattedInput } from './InlineFormattedInput';
@@ -374,7 +375,14 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(
     initialData?.studentIds || []
   );
+  const { capabilities } = useDeviceDetector();
   const [isWebrtcModalOpen, setIsWebrtcModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!capabilities.allowSendFromPhone && isWebrtcModalOpen) {
+      setIsWebrtcModalOpen(false);
+    }
+  }, [capabilities.allowSendFromPhone, isWebrtcModalOpen]);
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
@@ -3443,13 +3451,15 @@ To ensure this generated question bank can be seamlessly imported by the Admin i
         estimatedSeconds={6}
       />
 
-      <CrossDeviceUploadModal
-        isOpen={isWebrtcModalOpen}
-        onClose={() => setIsWebrtcModalOpen(false)}
-        onImageReceived={handleWebRtcImageReceived}
-        title="Ambil Foto Berkas Soal via HP"
-        subtitle="Kirim berkas soal & kunci jawaban langsung dari kamera HP Anda secara real-time"
-      />
+      {capabilities.allowSendFromPhone && (
+        <CrossDeviceUploadModal
+          isOpen={isWebrtcModalOpen}
+          onClose={() => setIsWebrtcModalOpen(false)}
+          onImageReceived={handleWebRtcImageReceived}
+          title="Ambil Foto Berkas Soal via HP"
+          subtitle="Kirim berkas soal & kunci jawaban langsung dari kamera HP Anda secara real-time"
+        />
+      )}
 
       <OlimpiadeAssistantModal
         isOpen={isOlimpiadeModalOpen}

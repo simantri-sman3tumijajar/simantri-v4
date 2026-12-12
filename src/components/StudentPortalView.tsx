@@ -2268,14 +2268,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
                       </button>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                      <div>
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
                         <span className="text-[10px] font-bold text-slate-500 font-sans block">Password CBT Resmi:</span>
-                        <strong className="text-base font-black text-indigo-950 tracking-wider">
+                        <strong className="text-base font-black text-indigo-950 tracking-wider break-all">
                           {showDashboardPass ? creds.password : '••••••••'}
                         </strong>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => setShowDashboardPass(!showDashboardPass)}

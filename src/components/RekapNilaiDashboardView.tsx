@@ -482,7 +482,7 @@ export const RekapNilaiDashboardView: React.FC = () => {
 
       {/* 3. e-Rapor Compliance Info Banner */}
       <div className="p-5 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-3xl text-white shadow-md space-y-3">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-xl bg-cyan-400 text-slate-950 shrink-0 mt-0.5">
               <ShieldCheck className="w-5 h-5" />

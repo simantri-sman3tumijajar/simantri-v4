@@ -514,8 +514,8 @@ export const AuthenticProofModal: React.FC<AuthenticProofModalProps> = ({
             </h4>
 
             {Array.isArray(submission.itemScores) && submission.itemScores.length > 0 ? (
-              <div className="border border-black rounded-xl overflow-hidden">
-                <table className="w-full border-collapse text-xs">
+              <div className="border border-black rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-200 text-black font-bold text-center border-b border-black">
                       <th className="py-2 px-2 w-10 border-r border-black">No</th>

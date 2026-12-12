@@ -304,8 +304,8 @@ export const TeacherPenaltyModal: React.FC<TeacherPenaltyModalProps> = ({
                 <span>Simulasi Hasil Pengurangan Nilai ({simulationList.length} Siswa Terpilih)</span>
               </h4>
 
-              <div className="border border-slate-200 rounded-2xl overflow-hidden text-xs">
-                <table className="w-full text-left border-collapse">
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto text-xs">
+                <table className="w-full min-w-[540px] text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                       <th className="p-2.5">Nama Siswa</th>

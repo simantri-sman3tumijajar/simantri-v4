@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef, memo } from '
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAutosave } from '../context/AutosaveContext';
+import { useDeviceDetector } from '../hooks/useDeviceDetector';
 import { Assessment, Student, Submission, ItemScore, AsasVisionScanResult, VisionPrecisionMode } from '../types';
 import {
   ScanEye,
@@ -121,13 +122,13 @@ const StudentListItem = memo<StudentListItemProps>(({
     <div
       id={`std-item-${student.id}`}
       onClick={() => onSelect(student.id)}
-      className={`w-full p-2.5 sm:p-3 text-left flex items-center justify-between transition-colors cursor-pointer ${
+      className={`w-full p-2.5 sm:p-3 text-left flex items-center justify-between gap-2 min-w-0 transition-colors cursor-pointer ${
         isSelected
           ? 'bg-indigo-50/90 border-l-4 border-indigo-600'
           : 'hover:bg-slate-50'
       }`}
     >
-      <div className="flex items-center gap-2.5 min-w-0 pr-2">
+      <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-1">
         {/* Checkbox for batch selection */}
         <div
           onClick={(e) => {
@@ -145,9 +146,9 @@ const StudentListItem = memo<StudentListItemProps>(({
           />
         </div>
 
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-bold text-slate-400 w-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start gap-1.5 min-w-0">
+            <span className="text-[10px] font-bold text-slate-400 shrink-0 pt-0.5">
               {student.noUrut || index + 1}.
             </span>
             <h4 className="text-xs font-bold text-slate-900 min-w-0 break-words [overflow-wrap:anywhere]">
@@ -332,15 +333,13 @@ export const MassGradingView: React.FC = () => {
     return false;
   });
 
-  // Detect Android smartphones & tablets across any brand or specification
-  const isAndroidOrTablet = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    const ua = navigator.userAgent || '';
-    const isAndroid = /android/i.test(ua);
-    const isTouchTablet = navigator.maxTouchPoints > 1 && window.innerWidth <= 1024;
-    const isMobile = /mobile|ipad|iphone|ipod|tablet/i.test(ua);
-    return isAndroid || isTouchTablet || isMobile;
-  }, []);
+  // Centralized Multi-Signal Physical Device Detector (immune to desktop window resize & touchscreen laptops)
+  const {
+    isMobileOrTablet,
+    capabilities,
+  } = useDeviceDetector();
+  const isAndroidOrTablet = isMobileOrTablet;
+  const [mobileRosterExpanded, setMobileRosterExpanded] = useState<boolean>(true);
 
   // Batch & Multi-Select Grading States
   const [selectedSubClassFilter, setSelectedSubClassFilter] = useState<string>('ALL');
@@ -392,6 +391,16 @@ export const MassGradingView: React.FC = () => {
   const [astsReviewActivePage, setAstsReviewActivePage] = useState<number>(0);
   const [astsReviewZoom, setAstsReviewZoom] = useState<number>(100);
   const [astsReviewLayer, setAstsReviewLayer] = useState<'optimized' | 'original'>('optimized');
+
+  // State Guard: automatically close device-specific modals if capabilities disallow them
+  useEffect(() => {
+    if (!capabilities.allowDirectCameraScan && visionScannerOpen) {
+      setVisionScannerOpen(false);
+    }
+    if (!capabilities.allowSendFromPhone && isWebrtcModalOpen) {
+      setIsWebrtcModalOpen(false);
+    }
+  }, [capabilities.allowDirectCameraScan, capabilities.allowSendFromPhone, visionScannerOpen, isWebrtcModalOpen]);
 
   // Manual Correction Override Helpers: Allows teachers to modify AI graded items and recalculate values on the fly
   const handleItemScoreChange = (nomor: number, newScoreVal: number) => {
@@ -2518,13 +2527,17 @@ export const MassGradingView: React.FC = () => {
           setIsLjkModalOpen(false);
           setLjkVerificationQueue([]);
           if (reopenCamera) {
-            // Advance to next student automatically before reopening camera
+            // Advance to next student automatically before triggering next scan mode
             const curIdx = classStudents.findIndex((s) => s.id === targetStudent.id);
             if (curIdx >= 0 && curIdx + 1 < classStudents.length) {
               setSelectedStudentId(classStudents[curIdx + 1].id);
             }
-            setVisionScannerMode('ASAS');
-            setVisionScannerOpen(true);
+            if (capabilities.allowDirectCameraScan) {
+              setVisionScannerMode('ASAS');
+              setVisionScannerOpen(true);
+            } else if (capabilities.allowSendFromPhone) {
+              setIsWebrtcModalOpen(true);
+            }
           }
         }
       } finally {
@@ -2538,6 +2551,8 @@ export const MassGradingView: React.FC = () => {
       currentMaxQ,
       handleSaveSingleStudentPaper,
       showToast,
+      capabilities.allowDirectCameraScan,
+      capabilities.allowSendFromPhone,
     ]
   );
 
@@ -2684,7 +2699,7 @@ export const MassGradingView: React.FC = () => {
 
   // Global persistent multi-channel subscription: tracks HP connection live and captures photos even when modal is closed
   useEffect(() => {
-    if (!isAndroidOrTablet) {
+    if (capabilities.allowSendFromPhone) {
       webrtcSession.resumeIfPersisted();
     }
     const unsubscribe = webrtcSession.subscribe({
@@ -2704,7 +2719,7 @@ export const MassGradingView: React.FC = () => {
     return () => {
       unsubscribe();
     };
-  }, [handleWebRtcImagesReceived, handleWebRtcImageReceived, isAndroidOrTablet]);
+  }, [handleWebRtcImagesReceived, handleWebRtcImageReceived, capabilities.allowSendFromPhone]);
 
   const handleRemoveImage = useCallback(async (indexToRemove: number) => {
     const newCaptured = capturedImages.filter((_, idx) => idx !== indexToRemove);
@@ -3152,11 +3167,11 @@ export const MassGradingView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Selector Card */}
-      <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
+      <div className="p-4 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <span
-              className={`px-2 py-0.5 rounded-md font-bold text-[10px] uppercase ${
+              className={`px-2 py-0.5 rounded-md font-bold text-[10px] uppercase shrink-0 ${
                 activeAssessment.jenis === 'ASTS'
                   ? 'bg-indigo-100 text-indigo-800'
                   : 'bg-sky-100 text-sky-800'
@@ -3164,14 +3179,14 @@ export const MassGradingView: React.FC = () => {
             >
               {activeAssessment.jenis}
             </span>
-            <span className="font-bold text-xs text-slate-700">
+            <span className="font-bold text-xs text-slate-700 break-words">
               Kelas {activeAssessment.kelas} ({activeAssessment.fase})
             </span>
           </div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 break-words">
             Pengoreksian Jawaban {activeAssessment.jenis}: {activeAssessment.mataPelajaran}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
             {isPaperOrMcqMode
               ? 'Mode Kertas / Pilihan Ganda: input deret abjad cepat (contoh: ABDCE..., - atau X kosong) tersinkron langsung ke Nilai Siswa & Leger Kelas.'
               : 'Pengenalan tulisan tangan ultra-tinggi untuk lembar ujian essay siswa secara real-time'}
@@ -3179,11 +3194,11 @@ export const MassGradingView: React.FC = () => {
         </div>
 
         {/* Assessment Switcher */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
           <select
             value={activeAssessmentId}
             onChange={(e) => handleAssessmentChange(e.target.value)}
-            className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden cursor-pointer"
+            className="p-2.5 min-h-[38px] bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-hidden cursor-pointer flex-1 lg:flex-initial min-w-0 max-w-full"
           >
             {availableAssessments.map((a) => (
               <option key={a.id} value={a.id}>
@@ -3195,28 +3210,28 @@ export const MassGradingView: React.FC = () => {
           {activeAssessment.jenis === 'ASTS' && (
             <button
               onClick={() => setCurrentView('raport-sts')}
-              className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200 transition-colors cursor-pointer shrink-0"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span className="hidden sm:inline">Rapor Bayangan STS</span>
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="whitespace-nowrap">Rapor Bayangan STS</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Resume / Progress Tracking Banner with Flexible Correction Options */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-slate-900 text-white shadow-lg border border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
+      <div className="p-4 sm:p-5 rounded-3xl bg-slate-900 text-white shadow-lg border border-slate-800 flex flex-col gap-4 min-w-0">
+        <div className="flex items-start gap-3.5 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5 text-indigo-300" />
           </div>
-          <div>
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-white">
+              <span className="text-xs sm:text-sm font-bold text-white">
                 Progres Penilaian: {completedCount} dari {classStudents.length} Siswa Selesai ({classStudents.length > 0 ? Math.round((completedCount / classStudents.length) * 100) : 0}%)
               </span>
               {!isPaperOrMcqMode && readyStudents.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 whitespace-nowrap">
                   {readyStudents.length} Berkas Draf/Foto Siap
                 </span>
               )}
@@ -3226,7 +3241,7 @@ export const MassGradingView: React.FC = () => {
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-1 leading-relaxed">
               {isPaperOrMcqMode
                 ? 'Mode Kertas / PG Cepat: ketikkan deret abjad jawaban per siswa lalu klik "Generate & Proses Nilai" untuk langsung memperbarui Nilai Siswa & Leger Kelas.'
                 : t('grading.subtitle', 'Pilih mode koreksi: 1 Kelas Sekaligus, Beberapa Siswa Terpilih, atau 1 Siswa Perorangan.')}
@@ -3235,7 +3250,7 @@ export const MassGradingView: React.FC = () => {
         </div>
 
         {/* Flexible Correction Mode Triggers */}
-        <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full pt-2 border-t border-slate-800/80">
           {isPaperOrMcqMode ? (
             <>
               <button
@@ -3398,201 +3413,210 @@ export const MassGradingView: React.FC = () => {
       </div>
 
       {/* Main 2-Column Workstation */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start min-w-0">
         {/* Left Column: Student Roster List with Tabs & Checkboxes (4 cols) */}
-        <div className="lg:col-span-4 rounded-3xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-            <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-              <span>Daftar Siswa Kelas {activeAssessment.kelas}</span>
-              <span className="text-slate-500 font-normal">({classStudents.length})</span>
+        <div className="lg:col-span-4 min-w-0 rounded-3xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-3.5 sm:p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5 min-w-0">
+              <span className="truncate">Daftar Siswa Kelas {activeAssessment.kelas}</span>
+              <span className="text-slate-500 font-normal shrink-0">({classStudents.length})</span>
             </h3>
-            <div className="flex items-center gap-1 text-[10px] font-bold">
-              <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold shrink-0">
+              <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md whitespace-nowrap">
                 {completedCount} Selesai
               </span>
               {draftCount > 0 && (
-                <span className="text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
+                <span className="text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md whitespace-nowrap">
                   {draftCount} Draf
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setMobileRosterExpanded((v) => !v)}
+                className="lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+              >
+                <span>{mobileRosterExpanded ? 'Sembunyikan' : 'Tampilkan'}</span>
+              </button>
             </div>
           </div>
 
-          {/* Sub-Class Division Tabs for Multi-Class Assessment */}
-          {activeAssessmentClasses.length > 1 && (
-            <div className="p-2.5 border-b border-indigo-100 bg-indigo-50/70 space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] font-bold text-indigo-950">
-                <span className="flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Bagi Per Kelas ({activeAssessmentClasses.length} Kelas):</span>
-                </span>
-                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-indigo-200 text-indigo-900 font-extrabold">
-                  Multi-Kelas
-                </span>
-              </div>
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-thin">
-                <button
-                  type="button"
-                  onClick={() => setSelectedSubClassFilter('ALL')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                    selectedSubClassFilter === 'ALL'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
-                  }`}
-                >
-                  Semua Kelas ({activeAssessment.kelas})
-                </button>
-                {activeAssessmentClasses.map((subCls) => (
+          <div className={`${mobileRosterExpanded ? 'block' : 'hidden'} lg:block`}>
+            {/* Sub-Class Division Tabs for Multi-Class Assessment */}
+            {activeAssessmentClasses.length > 1 && (
+              <div className="p-2.5 border-b border-indigo-100 bg-indigo-50/70 space-y-1.5">
+                <div className="flex items-center justify-between text-[10.5px] font-bold text-indigo-950 gap-2">
+                  <span className="flex items-center gap-1 min-w-0">
+                    <Users className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span className="truncate">Bagi Per Kelas ({activeAssessmentClasses.length} Kelas):</span>
+                  </span>
+                  <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-indigo-200 text-indigo-900 font-extrabold shrink-0 whitespace-nowrap">
+                    Multi-Kelas
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                   <button
-                    key={subCls}
                     type="button"
-                    onClick={() => setSelectedSubClassFilter(subCls)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                      selectedSubClassFilter === subCls
+                    onClick={() => setSelectedSubClassFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+                      selectedSubClassFilter === 'ALL'
                         ? 'bg-indigo-600 text-white shadow-xs'
                         : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                     }`}
                   >
-                    Kelas {subCls}
+                    Semua Kelas ({activeAssessment.kelas})
                   </button>
-                ))}
+                  {activeAssessmentClasses.map((subCls) => (
+                    <button
+                      key={subCls}
+                      type="button"
+                      onClick={() => setSelectedSubClassFilter(subCls)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+                        selectedSubClassFilter === subCls
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                      }`}
+                    >
+                      Kelas {subCls}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Filter Tabs for Easy Triage */}
-          <div className="p-2 border-b border-slate-100 bg-slate-50/50 flex items-center gap-1 overflow-x-auto text-[11px] font-bold">
-            <button
-              type="button"
-              onClick={() => setStudentFilterTab('all')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                studentFilterTab === 'all'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              Semua ({classStudents.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStudentFilterTab('ready')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                studentFilterTab === 'ready'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              Draf/Foto Siap ({readyStudents.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStudentFilterTab('ungraded')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                studentFilterTab === 'ungraded'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              Belum ({ungradedStudents.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStudentFilterTab('completed')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                studentFilterTab === 'completed'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              Selesai ({completedCount})
-            </button>
-          </div>
-
-          {/* Search Box & Quick Checklist Controls */}
-          <div className="p-3 border-b border-slate-100 space-y-2">
-            <div className="relative min-w-0">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchStudent}
-                onChange={(e) => setSearchStudent(e.target.value)}
-                placeholder="Cari nama atau NISN siswa..."
-                className="w-full min-w-0 pl-8 pr-3 py-1.5 bg-slate-100 border-none rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
-              />
+            {/* Filter Tabs for Easy Triage (flex-wrap so no label ever clips) */}
+            <div className="p-2.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setStudentFilterTab('all')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  studentFilterTab === 'all'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-200/60 bg-white border border-slate-200/70'
+                }`}
+              >
+                Semua ({classStudents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentFilterTab('ready')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  studentFilterTab === 'ready'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-200/60 bg-white border border-slate-200/70'
+                }`}
+              >
+                Draf/Foto Siap ({readyStudents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentFilterTab('ungraded')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  studentFilterTab === 'ungraded'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-200/60 bg-white border border-slate-200/70'
+                }`}
+              >
+                Belum ({ungradedStudents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentFilterTab('completed')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  studentFilterTab === 'completed'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-200/60 bg-white border border-slate-200/70'
+                }`}
+              >
+                Selesai ({completedCount})
+              </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] pt-1">
-              <label className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none">
+            {/* Search Box & Quick Checklist Controls */}
+            <div className="p-3 border-b border-slate-100 space-y-2">
+              <div className="relative min-w-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
-                  type="checkbox"
-                  checked={filteredStudents.length > 0 && selectedStudentIdsForBatch.size === filteredStudents.length}
-                  onChange={() => handleSelectAllFiltered(filteredStudents)}
-                  className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                  type="text"
+                  value={searchStudent}
+                  onChange={(e) => setSearchStudent(e.target.value)}
+                  placeholder="Cari nama atau NISN siswa..."
+                  className="w-full min-w-0 pl-8 pr-3 py-1.5 bg-slate-100 border-none rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                 />
-                <span>Pilih Semua ({filteredStudents.length})</span>
-              </label>
+              </div>
 
-              {readyStudents.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleSelectAllReady}
-                  className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer"
-                >
-                  Centang Semua Foto Siap ({readyStudents.length})
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
+                <label className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filteredStudents.length > 0 && selectedStudentIdsForBatch.size === filteredStudents.length}
+                    onChange={() => handleSelectAllFiltered(filteredStudents)}
+                    className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                  />
+                  <span>Pilih Semua ({filteredStudents.length})</span>
+                </label>
+
+                {readyStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllReady}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer whitespace-nowrap"
+                  >
+                    Centang Semua Foto Siap ({readyStudents.length})
+                  </button>
+                )}
+              </div>
+
+              {/* Quick Batch Bar when items are selected */}
+              {selectedStudentIdsForBatch.size > 0 && (
+                <div className="p-2 px-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-indigo-900">
+                    {selectedStudentIdsForBatch.size} Siswa Dicentang
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentIdsForBatch(new Set())}
+                    className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
+                  >
+                    Batalkan Pilihan
+                  </button>
+                </div>
               )}
             </div>
 
-            {/* Quick Batch Bar when items are selected */}
-            {selectedStudentIdsForBatch.size > 0 && (
-              <div className="p-2 px-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between text-xs">
-                <span className="font-bold text-indigo-900">
-                  {selectedStudentIdsForBatch.size} Siswa Dicentang
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedStudentIdsForBatch(new Set())}
-                  className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                >
-                  Batalkan Pilihan
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="max-h-[550px] overflow-y-auto divide-y divide-slate-100">
-            {filteredStudents.length === 0 ? (
-              <div className="p-6 text-center text-slate-400 text-xs">
-                Tidak ada siswa yang cocok dengan filter / pencarian.
-              </div>
-            ) : (
-              filteredStudents.map((std, idx) => (
-                <StudentListItem
-                  key={std.id}
-                  student={std}
-                  index={idx}
-                  isSelected={std.id === selectedStudentId}
-                  isChecked={selectedStudentIdsForBatch.has(std.id)}
-                  hasPhotos={studentPhotoStatus.get(std.id)?.hasPhotos || false}
-                  photoCount={studentPhotoStatus.get(std.id)?.count || 0}
-                  submission={submissionsMap.get(std.id) || submissionsMap.get(std.nama)}
-                  onSelect={handleSelectStudent}
-                  onToggleCheck={handleToggleCheckStudent}
-                  onOpenProof={(id) => {
-                    setSelectedStudentId(id);
-                    setProofStudentId(id);
-                    setIsProofModalOpen(true);
-                  }}
-                />
-              ))
-            )}
+            <div className="max-h-[340px] lg:max-h-[550px] overflow-y-auto divide-y divide-slate-100">
+              {filteredStudents.length === 0 ? (
+                <div className="p-6 text-center text-slate-400 text-xs">
+                  Tidak ada siswa yang cocok dengan filter / pencarian.
+                </div>
+              ) : (
+                filteredStudents.map((std, idx) => (
+                  <StudentListItem
+                    key={std.id}
+                    student={std}
+                    index={idx}
+                    isSelected={std.id === selectedStudentId}
+                    isChecked={selectedStudentIdsForBatch.has(std.id)}
+                    hasPhotos={studentPhotoStatus.get(std.id)?.hasPhotos || false}
+                    photoCount={studentPhotoStatus.get(std.id)?.count || 0}
+                    submission={submissionsMap.get(std.id) || submissionsMap.get(std.nama)}
+                    onSelect={handleSelectStudent}
+                    onToggleCheck={handleToggleCheckStudent}
+                    onOpenProof={(id) => {
+                      setSelectedStudentId(id);
+                      setProofStudentId(id);
+                      setIsProofModalOpen(true);
+                    }}
+                  />
+                ))
+              )}
+            </div>
           </div>
         </div>
 
         {/* Right Column: Scan & Evaluation Workspace (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8 min-w-0 space-y-6 @container">
           {/* Active Student Target Card */}
-          <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs">
+          <div className="p-4 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
@@ -3646,100 +3670,104 @@ export const MassGradingView: React.FC = () => {
             {isPaperOrMcqMode ? (
               /* DEDICATED PAPER-BASED / ASAS MCQ WORKSTATION */
               <div className="mt-5 space-y-6">
-                {/* 1. Header & Quick Status */}
-                <div className="p-4 rounded-2xl bg-sky-50/90 border border-sky-200 text-sky-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                {/* 1. Header & Quick Status (Vertical stack inside container to avoid text squeezing) */}
+                <div className="p-4 rounded-2xl bg-sky-50/90 border border-sky-200 text-sky-950 flex flex-col gap-3 min-w-0">
+                  <div className="flex items-start gap-3 w-full min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                       <ListChecks className="w-5 h-5" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-xs">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-xs sm:text-sm text-sky-950 leading-snug">
                           {activeExamMethod === 'PAPER'
                             ? 'Koreksi Cepat Mode Kertas (Input Abjad A–E)'
                             : `Pemeriksaan Pilihan Ganda ${activeAssessment.jenis} (Input Abjad A–E)`}
                           : {activeAssessment.mataPelajaran}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-200 text-sky-900 border border-sky-300">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-200 text-sky-900 border border-sky-300 whitespace-nowrap">
                           {activeMasterKeyString.length} Soal (Opsi A-E, - / X Kosong)
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap">
                           Bobot Maks: {masterBobotDraft}
                         </span>
                       </div>
-                      <p className="text-[11px] text-sky-800/90 mt-0.5">
-                        Ketikkan deret abjad jawaban siswa (contoh: <span className="font-mono font-bold">ABDCE...</span>, gunakan <span className="font-mono font-bold">-</span> atau <span className="font-mono font-bold">X</span> untuk kosong). Rumus: <span className="font-mono font-semibold">(Benar / {activeMasterKeyString.length}) × {masterBobotDraft}</span>.
+                      <p className="text-[11px] sm:text-xs text-sky-800/90 mt-1 leading-relaxed break-words">
+                        Ketikkan deret abjad jawaban siswa (contoh: <span className="font-mono font-bold">ABDCE...</span>, gunakan <span className="font-mono font-bold">-</span> atau <span className="font-mono font-bold">X</span> untuk kosong). Rumus: <span className="font-mono font-semibold whitespace-nowrap">(Benar / {activeMasterKeyString.length}) × {masterBobotDraft}</span>.
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisionErrorBanner(null);
-                        setVisionScannerMode('ASAS');
-                        setVisionScannerOpen(true);
-                      }}
-                      disabled={Boolean(visionLoadingStage)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50"
-                      title="Scan area bawah LJK (bulatan/silang/centang A–E) langsung via Kamera WebRTC AI Vision"
-                    >
-                      {visionLoadingStage ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Camera className="w-3.5 h-3.5" />
-                      )}
-                      <span>Scan LJK AI Vision</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2 w-full pt-2.5 border-t border-sky-200/70">
+                    {capabilities.allowDirectCameraScan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisionErrorBanner(null);
+                          setVisionScannerMode('ASAS');
+                          setVisionScannerOpen(true);
+                        }}
+                        disabled={Boolean(visionLoadingStage)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50 max-w-full"
+                        title="Scan area bawah LJK (bulatan/silang/centang A–E) langsung via Kamera WebRTC AI Vision"
+                      >
+                        {visionLoadingStage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="whitespace-nowrap">Scan LJK AI Vision</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowBulkPasteModal(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer transition-colors max-w-full"
                       title="Tempel daftar jawaban massal dari Excel/WA sekaligus"
                     >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Tempel Massal</span>
+                      <Layers className="w-3.5 h-3.5 shrink-0" />
+                      <span className="whitespace-nowrap">Tempel Massal</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowAsasDraftModal(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold shadow-2xs cursor-pointer transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold shadow-2xs cursor-pointer transition-colors max-w-full"
                       title="Lihat & edit butir teks soal draf lengkap"
                     >
-                      <Eye className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Edit Soal &amp; Kunci Draf</span>
+                      <Eye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span className="whitespace-nowrap">Edit Soal &amp; Kunci Draf</span>
                     </button>
                   </div>
                 </div>
 
-                {/* ASAS AI Vision Control Bar: Mode Kecepatan, Kamera HP WebRTC & Status Pemindaian */}
-                <div className="p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                {/* ASAS AI Vision Control Bar: Info Block & Action Toolbar stacked cleanly */}
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900 text-white border border-slate-800 flex flex-col gap-3 min-w-0">
+                  <div className="flex items-start gap-3 w-full min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center shrink-0">
                       <ScanEye className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-extrabold text-white">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs sm:text-sm font-extrabold text-white">
                           Scanner LJK Area Bawah (Gemini AI Vision)
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
                           Toleran Bulatan / Arsiran / Silang (X) / Centang (✓)
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-300 mt-0.5">
-                        Arahkan kamera tepat ke blok bulatan jawaban A–E di area bawah LJK untuk deteksi super teliti &amp; verifikasi interaktif.
+                      <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-relaxed break-words">
+                        {capabilities.allowDirectCameraScan
+                          ? 'Arahkan kamera HP/Tablet tepat ke blok bulatan jawaban A–E di area bawah LJK untuk deteksi super teliti & verifikasi interaktif.'
+                          : 'Hubungkan kamera HP Android/iPhone melalui QR Code untuk memindai blok bulatan jawaban A–E di area bawah LJK secara real-time.'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
+                  <div className="flex flex-wrap items-center gap-2 w-full pt-2.5 border-t border-slate-800">
+                    <div className="inline-flex shrink-0 rounded-xl bg-slate-800 p-1 border border-slate-700">
                       <button
                         type="button"
                         onClick={() => setVisionPrecisionMode('fast')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
                           visionPrecisionMode === 'fast'
                             ? 'bg-emerald-600 text-white'
                             : 'text-slate-300 hover:text-white'
@@ -3750,7 +3778,7 @@ export const MassGradingView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setVisionPrecisionMode('super_teliti')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
                           visionPrecisionMode === 'super_teliti'
                             ? 'bg-indigo-600 text-white'
                             : 'text-slate-300 hover:text-white'
@@ -3760,33 +3788,37 @@ export const MassGradingView: React.FC = () => {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setIsWebrtcModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer transition-colors"
-                      title="Hubungkan kamera HP Android sebagai pemindai LJK jarak jauh"
-                    >
-                      <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Kirim dari HP</span>
-                    </button>
+                    {capabilities.allowSendFromPhone && (
+                      <button
+                        type="button"
+                        onClick={() => setIsWebrtcModalOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors max-w-full"
+                        title="Hubungkan kamera HP Android sebagai pemindai LJK jarak jauh"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 text-emerald-100 shrink-0" />
+                        <span className="whitespace-nowrap">Kirim dari HP</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisionErrorBanner(null);
-                        setVisionScannerMode('ASAS');
-                        setVisionScannerOpen(true);
-                      }}
-                      disabled={Boolean(visionLoadingStage)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50"
-                    >
-                      {visionLoadingStage ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Camera className="w-3.5 h-3.5" />
-                      )}
-                      <span>Buka Kamera WebRTC</span>
-                    </button>
+                    {capabilities.allowDirectCameraScan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisionErrorBanner(null);
+                          setVisionScannerMode('ASAS');
+                          setVisionScannerOpen(true);
+                        }}
+                        disabled={Boolean(visionLoadingStage)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 min-h-[36px] lg:min-h-0 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors disabled:opacity-50 max-w-full"
+                      >
+                        {visionLoadingStage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="whitespace-nowrap">Buka Kamera WebRTC</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -4383,21 +4415,21 @@ export const MassGradingView: React.FC = () => {
                 <div className="flex flex-col justify-between p-5 border-2 border-dashed border-indigo-200 rounded-3xl bg-indigo-50/40 hover:bg-indigo-50/70 transition-colors">
                   {/* Header Information: Live Device & Connection Status */}
                   <div className="w-full pb-3 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Smartphone className={`w-4 h-4 ${mobileScannerStatus === 'connected' ? 'text-emerald-600' : 'text-indigo-600'}`} />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Smartphone className={`w-4 h-4 shrink-0 ${mobileScannerStatus === 'connected' ? 'text-emerald-600' : 'text-indigo-600'}`} />
                       <span className="text-xs font-bold text-slate-800">
-                        {isAndroidOrTablet ? 'Mode HP Android & Tablet' : 'Mode Pantau Progress Lembar Jawaban'}
+                        {capabilities.allowDirectCameraScan ? 'Mode HP Android & Tablet (Kamera Langsung)' : 'Mode Pantau Progress Lembar Jawaban'}
                       </span>
                     </div>
-                    {isAndroidOrTablet ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    {capabilities.allowDirectCameraScan ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
                         Perangkat HP / Tablet Aktif
                       </span>
                     ) : mobileScannerStatus === 'connected' ? (
                       <button
                         type="button"
                         onClick={() => setIsWebrtcModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-300 cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-300 cursor-pointer transition-colors whitespace-nowrap"
                         title={`Tersambung via ${[
                           mobileScannerChannels.localBus && 'Cloud Real-Time',
                           mobileScannerChannels.api && 'Relay API',
@@ -4406,18 +4438,18 @@ export const MassGradingView: React.FC = () => {
                           .filter(Boolean)
                           .join(' + ') || 'Real-Time'}`}
                       >
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
                         <span>HP Terhubung • Siap Terima Foto</span>
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setIsWebrtcModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-200 cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-200 cursor-pointer transition-colors whitespace-nowrap"
                         title="Klik untuk membuka QR Code & menghubungkan HP"
                       >
-                        <span className={`w-2 h-2 rounded-full ${mobileScannerStatus === 'listening' ? 'bg-amber-500 animate-pulse' : 'bg-indigo-500'}`} />
-                        <span>{mobileScannerStatus === 'listening' ? 'Menunggu HP Terhubung' : 'Prioritas HP Android & Tablet'}</span>
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${mobileScannerStatus === 'listening' ? 'bg-amber-500 animate-pulse' : 'bg-indigo-500'}`} />
+                        <span>{mobileScannerStatus === 'listening' ? 'Menunggu HP Terhubung' : 'Kirim dari HP (QR Code)'}</span>
                       </button>
                     )}
                   </div>
@@ -4425,14 +4457,14 @@ export const MassGradingView: React.FC = () => {
                   {/* Received Images Status / Multi-Sheet Grid */}
                   {capturedImages.length > 0 ? (
                     <div className="w-full my-3 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Camera className="w-4 h-4 text-emerald-600" />
+                          <Camera className="w-4 h-4 text-emerald-600 shrink-0" />
                           <span>{capturedImages.length} Lembar Jawaban Siswa Siap Dikoreksi</span>
                         </span>
                         <button
                           onClick={() => setCapturedImages([])}
-                          className="text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 cursor-pointer"
+                          className="text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 cursor-pointer whitespace-nowrap"
                         >
                           Hapus Semua
                         </button>
@@ -4485,58 +4517,74 @@ export const MassGradingView: React.FC = () => {
                         ))}
                       </div>
 
-                      {/* Add More Sheets from Kamera AI Vision / HP Android / Tablet Button */}
+                      {/* Add More Sheets: strictly routed by physical device capability */}
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-2 border-t border-indigo-100">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVisionErrorBanner(null);
-                            setVisionScannerMode('ASTS');
-                            setVisionScannerOpen(true);
-                          }}
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>+ Kamera AI Vision (WebRTC HD)</span>
-                        </button>
+                        {capabilities.allowDirectCameraScan && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisionErrorBanner(null);
+                                setVisionScannerMode('ASTS');
+                                setVisionScannerOpen(true);
+                              }}
+                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs cursor-pointer transition-colors"
+                            >
+                              <Camera className="w-3.5 h-3.5 shrink-0" />
+                              <span className="whitespace-nowrap">+ Kamera AI Vision (WebRTC HD)</span>
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setIsWebrtcModalOpen(true)}
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors"
-                        >
-                          <Smartphone className="w-3.5 h-3.5" />
-                          <span>+ Foto Lembar Tambahan via HP Android</span>
-                        </button>
+                            <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors">
+                              <Camera className="w-3.5 h-3.5 shrink-0" />
+                              <span className="whitespace-nowrap">Kamera HP Ini</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={handleImageUpload}
+                                className="hidden"
+                              />
+                            </label>
 
-                        {/* Direct camera if on mobile tablet */}
-                        {isAndroidOrTablet && (
-                          <label className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors">
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>Kamera HP Ini</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              onChange={handleImageUpload}
-                              className="hidden"
-                            />
-                          </label>
+                            <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
+                              <Upload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span className="whitespace-nowrap">+ Galeri HP</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                onChange={handleImageUpload}
+                                className="hidden"
+                              />
+                            </label>
+                          </>
                         )}
 
-                        {/* Laptop direct upload buttons if checkbox is checked */}
-                        {(!isAndroidOrTablet && allowLaptopUpload) && (
-                          <label className="flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
-                            <Upload className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>+ Tambah dari File Laptop</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              multiple
-                              onChange={handleImageUpload}
-                              className="hidden"
-                            />
-                          </label>
+                        {capabilities.allowSendFromPhone && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setIsWebrtcModalOpen(true)}
+                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors"
+                            >
+                              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                              <span className="whitespace-nowrap">+ Foto Lembar Tambahan via HP</span>
+                            </button>
+
+                            {allowLaptopUpload && (
+                              <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
+                                <Upload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span className="whitespace-nowrap">+ Tambah dari File Laptop</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  onChange={handleImageUpload}
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -4546,7 +4594,7 @@ export const MassGradingView: React.FC = () => {
                       (existingSubmission.nilaiAkhir !== undefined && existingSubmission.nilaiAkhir > 0 && !existingSubmission.statusKoreksi?.includes('Draf'))
                     )) ? (
                     /* Pemberitahuan Jawaban Siswa Sudah Dikoreksi & Dinilai (Foto Dibersihkan Demi Kapasitas Penyimpanan) */
-                    <div className="my-3 p-5 bg-gradient-to-br from-emerald-50 via-teal-50 to-white rounded-2xl border-2 border-emerald-300 shadow-sm space-y-3.5 text-left">
+                    <div className="my-3 p-4 sm:p-5 bg-gradient-to-br from-emerald-50 via-teal-50 to-white rounded-2xl border-2 border-emerald-300 shadow-sm space-y-3.5 text-left">
                       <div className="flex items-center gap-3">
                         <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/30">
                           <CheckCircle2 className="w-6 h-6" />
@@ -4554,9 +4602,9 @@ export const MassGradingView: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="font-extrabold text-sm text-emerald-950">
-                              Jawaban Siswa Sudah Dikoreksi & Dinilai
+                              Jawaban Siswa Sudah Dikoreksi &amp; Dinilai
                             </h4>
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-600 text-white shadow-2xs">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-600 text-white shadow-2xs whitespace-nowrap">
                               Nilai: {existingSubmission.nilaiAkhir}
                             </span>
                           </div>
@@ -4571,7 +4619,7 @@ export const MassGradingView: React.FC = () => {
 
                       <div className="p-3.5 bg-white/95 rounded-xl border border-emerald-200/80 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5 shadow-2xs">
                         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
+                        <div className="min-w-0">
                           <span className="font-bold text-emerald-900 block mb-0.5">Optimalisasi Kapasitas Penyimpanan:</span>
                           Berkas foto lembar jawaban dari kamera HP telah dibersihkan secara otomatis setelah proses penilaian selesai, untuk mencegah memori penuh dan memastikan sistem tetap berjalan cepat tanpa error. Seluruh rincian jawaban, skor butir, dan capaian kompetensi siswa telah tersimpan permanen di{' '}
                           {activeAssessment.jenis === 'ASTS' ? (
@@ -4589,28 +4637,32 @@ export const MassGradingView: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-100 text-[11px] text-slate-500">
                         <span>Waktu Penilaian: {existingSubmission.waktuKoreksi || 'Tercatat Sah'}</span>
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVisionErrorBanner(null);
-                              setVisionScannerMode('ASTS');
-                              setVisionScannerOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-emerald-800 hover:text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-lg font-bold border border-emerald-300 transition-colors cursor-pointer"
-                            title="Buka Kamera WebRTC AI Vision untuk memindai ulang lembar uraian"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-emerald-700" />
-                            <span>Kamera AI Vision</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsWebrtcModalOpen(true)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 rounded-lg font-bold border border-indigo-200 transition-colors cursor-pointer"
-                            title="Potret ulang via HP Android jika ingin mengubah atau mengoreksi ulang jawaban siswa ini"
-                          >
-                            <Smartphone className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>Ambil Foto Baru via HP</span>
-                          </button>
+                          {capabilities.allowDirectCameraScan && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisionErrorBanner(null);
+                                setVisionScannerMode('ASTS');
+                                setVisionScannerOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-emerald-800 hover:text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-lg font-bold border border-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                              title="Buka Kamera WebRTC AI Vision untuk memindai ulang lembar uraian"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <span>Kamera AI Vision</span>
+                            </button>
+                          )}
+                          {capabilities.allowSendFromPhone && (
+                            <button
+                              type="button"
+                              onClick={() => setIsWebrtcModalOpen(true)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 rounded-lg font-bold border border-indigo-200 transition-colors cursor-pointer whitespace-nowrap"
+                              title="Potret ulang via HP Android jika ingin mengubah atau mengoreksi ulang jawaban siswa ini"
+                            >
+                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span>Ambil Foto Baru via HP</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -4618,40 +4670,42 @@ export const MassGradingView: React.FC = () => {
                     /* No Images Yet Area (Ungraded) */
                     <div className="my-3 space-y-3 text-center">
                       <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/30">
-                        <Camera className="w-7 h-7" />
+                        {capabilities.allowDirectCameraScan ? <Camera className="w-7 h-7" /> : <Smartphone className="w-7 h-7" />}
                       </div>
 
                       <div>
                         <h4 className="font-bold text-xs text-slate-900">
-                          {isAndroidOrTablet
-                            ? 'Potret Lembar Jawaban Siswa (Kamera AI Vision & HP Android)'
-                            : 'Kamera AI Vision (WebRTC HD) atau Hubungkan Kamera HP Android'}
+                          {capabilities.allowDirectCameraScan
+                            ? 'Potret Lembar Jawaban Siswa (Kamera AI Vision & Galeri HP)'
+                            : 'Kirim Foto Lembar Jawaban dari HP Android / iPhone'}
                         </h4>
                         <p className="text-[11px] text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                          Gunakan Kamera AI Vision langsung di perangkat ini (dilengkapi sensor fokus, flash, zoom &amp; multi-halaman) atau hubungkan kamera HP Android/Tablet via QR Code.
+                          {capabilities.allowDirectCameraScan
+                            ? 'Gunakan Kamera AI Vision langsung di perangkat ini (dilengkapi sensor fokus, flash, zoom & multi-halaman) atau unggah dari galeri.'
+                            : 'Hubungkan kamera HP Android/iPhone via QR Code untuk mengirim lembar jawaban langsung ke layar laptop, atau aktifkan unggah file lokal.'}
                         </p>
                       </div>
 
-                      {/* Action buttons depending on device */}
+                      {/* Action buttons strictly routed by physical device */}
                       <div className="flex flex-wrap justify-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVisionErrorBanner(null);
-                            setVisionScannerMode('ASTS');
-                            setVisionScannerOpen(true);
-                          }}
-                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-extrabold shadow-md cursor-pointer transition-all"
-                        >
-                          <Camera className="w-4 h-4" />
-                          <span>Buka Kamera AI Vision (Multi-Halaman)</span>
-                        </button>
-
-                        {isAndroidOrTablet ? (
+                        {capabilities.allowDirectCameraScan && (
                           <>
-                            <label className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer transition-colors">
-                              <Camera className="w-3.5 h-3.5" />
-                              <span>Kamera Sistem HP</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisionErrorBanner(null);
+                                setVisionScannerMode('ASTS');
+                                setVisionScannerOpen(true);
+                              }}
+                              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-extrabold shadow-md cursor-pointer transition-all"
+                            >
+                              <Camera className="w-4 h-4 shrink-0" />
+                              <span className="whitespace-nowrap">Buka Kamera AI Vision (Multi-Halaman)</span>
+                            </button>
+
+                            <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer transition-colors">
+                              <Camera className="w-3.5 h-3.5 shrink-0" />
+                              <span className="whitespace-nowrap">Kamera Sistem HP</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -4661,9 +4715,9 @@ export const MassGradingView: React.FC = () => {
                               />
                             </label>
 
-                            <label className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
-                              <Upload className="w-3.5 h-3.5 text-indigo-600" />
-                              <span>Pilih dari Galeri HP</span>
+                            <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
+                              <Upload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span className="whitespace-nowrap">Pilih dari Galeri HP</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -4673,29 +4727,31 @@ export const MassGradingView: React.FC = () => {
                               />
                             </label>
                           </>
-                        ) : (
+                        )}
+
+                        {capabilities.allowSendFromPhone && (
                           <div className="w-full space-y-2">
                             <button
                               type="button"
                               onClick={() => setIsWebrtcModalOpen(true)}
-                              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all ${
+                              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all ${
                                 mobileScannerStatus === 'connected'
                                   ? 'bg-emerald-700 hover:bg-emerald-800'
                                   : 'bg-indigo-600 hover:bg-indigo-700'
                               }`}
                             >
-                              <Smartphone className="w-4 h-4 text-white/90" />
+                              <Smartphone className="w-4 h-4 text-white/90 shrink-0" />
                               <span>
                                 {mobileScannerStatus === 'connected'
                                   ? 'HP Terhubung • Lihat Status / QR Code'
-                                  : 'Hubungkan Kamera HP Android (QR Code)'}
+                                  : 'Kirim dari HP (Hubungkan Kamera QR Code)'}
                               </span>
                             </button>
 
                             {allowLaptopUpload && (
                               <div className="pt-1">
                                 <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors">
-                                  <Upload className="w-3.5 h-3.5 text-indigo-600" />
+                                  <Upload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                   <span>Pilih Berkas Foto dari Laptop (Bisa Lebih Dari 1 Lembar)</span>
                                   <input
                                     type="file"
@@ -4714,7 +4770,7 @@ export const MassGradingView: React.FC = () => {
                   )}
 
                   {/* Laptop Checkbox Toggle Option (Khusus Laptop / PC) */}
-                  {!isAndroidOrTablet && (
+                  {capabilities.allowSendFromPhone && (
                     <div className="mt-3 p-3 bg-amber-50/90 border border-amber-200/90 rounded-2xl text-left">
                       <label className="flex items-start gap-2.5 cursor-pointer select-none">
                         <input
@@ -4728,12 +4784,12 @@ export const MassGradingView: React.FC = () => {
                           }}
                           className="w-4 h-4 mt-0.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
                         />
-                        <div>
+                        <div className="min-w-0">
                           <span className="font-bold text-amber-950 text-xs block">
                             Centang opsi unggah file foto dari laptop
                           </span>
                           <span className="text-[11px] text-amber-800 block mt-0.5 leading-relaxed">
-                            Foto lembar jawaban siswa diprioritaskan menggunakan HP Android & Tablet. Centang opsi ini jika Anda ingin mengaktifkan tombol unggah berkas foto langsung dari penyimpanan lokal laptop/komputer ini.
+                            Foto lembar jawaban siswa diprioritaskan menggunakan HP Android &amp; Tablet. Centang opsi ini jika Anda ingin mengaktifkan tombol unggah berkas foto langsung dari penyimpanan lokal laptop/komputer ini.
                           </span>
                         </div>
                       </label>
@@ -5767,7 +5823,7 @@ export const MassGradingView: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {(activeAssessment?.jenis === 'ASTS' || isPaperOrMcqMode) && (
+      {capabilities.allowSendFromPhone && (activeAssessment?.jenis === 'ASTS' || isPaperOrMcqMode) && (
         <CrossDeviceUploadModal
           isOpen={isWebrtcModalOpen}
           onClose={() => setIsWebrtcModalOpen(false)}
@@ -5783,16 +5839,18 @@ export const MassGradingView: React.FC = () => {
         />
       )}
 
-      {/* Unified Smart WebRTC Vision Scanner (ASAS Bottom-LJK & ASTS Multi-Page Essay) */}
-      <SmartVisionScanner
-        isOpen={visionScannerOpen}
-        mode={visionScannerMode}
-        studentName={selectedStudent?.nama}
-        subjectName={activeAssessment?.mataPelajaran}
-        questionCount={currentMaxQ}
-        onConfirmCapture={handleVisionScannerConfirm}
-        onClose={() => setVisionScannerOpen(false)}
-      />
+      {/* Unified Smart WebRTC Vision Scanner (STRICTLY UNMOUNTED on Desktop so webcam never opens) */}
+      {capabilities.allowDirectCameraScan && (
+        <SmartVisionScanner
+          isOpen={visionScannerOpen}
+          mode={visionScannerMode}
+          studentName={selectedStudent?.nama}
+          subjectName={activeAssessment?.mataPelajaran}
+          questionCount={currentMaxQ}
+          onConfirmCapture={handleVisionScannerConfirm}
+          onClose={() => setVisionScannerOpen(false)}
+        />
+      )}
 
       {/* LJK AI Vision Verification Modal */}
       <LjkVerificationModal

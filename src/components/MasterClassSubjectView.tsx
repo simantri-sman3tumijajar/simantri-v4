@@ -2515,8 +2515,8 @@ export const MasterClassSubjectView: React.FC = () => {
                   </div>
 
                   <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
-                    <div className="max-h-72 overflow-y-auto">
-                      <table className="w-full text-left text-xs text-slate-600">
+                    <div className="max-h-72 overflow-auto">
+                      <table className="w-full min-w-[640px] text-left text-xs text-slate-600">
                         <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 uppercase tracking-wider text-[10px] border-b border-slate-200">
                           <tr>
                             <th className="py-2.5 px-3 w-12 text-center">No</th>

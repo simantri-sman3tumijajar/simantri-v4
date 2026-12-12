@@ -1607,7 +1607,7 @@ export const BimbinganKonselingView: React.FC<BimbinganKonselingViewProps> = ({
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden my-auto p-6 space-y-4 text-xs"
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-y-auto overscroll-contain my-auto p-6 space-y-4 text-xs"
             >
               <div className="flex items-center justify-between border-b pb-3">
                 <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">

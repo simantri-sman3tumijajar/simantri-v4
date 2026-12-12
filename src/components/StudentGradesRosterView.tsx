@@ -2120,7 +2120,7 @@ export const StudentGradesRosterView: React.FC = () => {
                                 </button>
                               </div>
                             ) : (
-                              <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2.5">
+                              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                                 {sub ? (
                                   <button
                                     type="button"
@@ -2129,15 +2129,15 @@ export const StudentGradesRosterView: React.FC = () => {
                                       assessment: asm,
                                       student: selectedStudentForGrades
                                     })}
-                                    className="text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 cursor-pointer bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200"
+                                    className="text-xs font-bold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 whitespace-nowrap"
                                     title="Lihat Dokumen Bukti Otentik Penilaian"
                                   >
-                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                     <span>Bukti Otentik</span>
                                   </button>
                                 ) : <span />}
 
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() => {

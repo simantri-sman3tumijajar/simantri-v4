@@ -1481,33 +1481,35 @@ export const MasterStudentsView: React.FC = () => {
                   </div>
                 </div>
 
-                <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
-                  <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="p-2 text-center w-10">No</th>
-                      <th className="p-2 w-28">NISN</th>
-                      <th className="p-2">Nama Lengkap</th>
-                      <th className="p-2 text-center w-16">L/P</th>
-                      <th className="p-2 w-20">Kelas</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {previewStudents.map((ps, i) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="p-2 text-center font-semibold text-slate-500">{ps.noUrut || i + 1}</td>
-                        <td className="p-2 font-mono text-slate-400">
-                          {(!ps.nisn || ps.nisn === '-') ? '' : ps.nisn}
-                        </td>
-                        <td className="p-2 font-bold text-slate-900">{ps.nama}</td>
-                        <td className="p-2 text-center font-bold">{ps.jenisKelamin}</td>
-                        <td className="p-2 font-semibold text-indigo-700">{ps.kelas}</td>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full min-w-[480px] text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="p-2 text-center w-10">No</th>
+                        <th className="p-2 w-28">NISN</th>
+                        <th className="p-2">Nama Lengkap</th>
+                        <th className="p-2 text-center w-16">L/P</th>
+                        <th className="p-2 w-20">Kelas</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewStudents.map((ps, i) => (
+                        <tr key={i} className="hover:bg-slate-50">
+                          <td className="p-2 text-center font-semibold text-slate-500">{ps.noUrut || i + 1}</td>
+                          <td className="p-2 font-mono text-slate-400">
+                            {(!ps.nisn || ps.nisn === '-') ? '' : ps.nisn}
+                          </td>
+                          <td className="p-2 font-bold text-slate-900">{ps.nama}</td>
+                          <td className="p-2 text-center font-bold">{ps.jenisKelamin}</td>
+                          <td className="p-2 font-semibold text-indigo-700">{ps.kelas}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 shrink-0">
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2 sm:gap-3 shrink-0">
                 <button
                   onClick={() => setIsPreviewModalOpen(false)}
                   className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"

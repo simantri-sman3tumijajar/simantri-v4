@@ -2451,9 +2451,9 @@ export const StudentAttendanceView: React.FC<StudentAttendanceViewProps> = ({ in
 
           {/* Attendance Table */}
           <div className="rounded-3xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-700">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-600" />
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span>Daftar Siswa Kelas {selectedClass}</span>
                 <span className="text-slate-400">·</span>
                 <span className="text-slate-500">Tanggal: {selectedDate}</span>

@@ -1007,8 +1007,8 @@ export const ItemAnalysisView: React.FC = () => {
                       <Target className="w-3.5 h-3.5 text-indigo-600" />
                       Analisis Efektivitas Pengecoh (Distraktor):
                     </label>
-                    <div className="overflow-hidden rounded-xl border border-slate-200">
-                      <table className="w-full text-left text-xs">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full min-w-[420px] text-left text-xs">
                         <thead className="bg-slate-100/90 text-slate-600 font-bold">
                           <tr>
                             <th className="py-2 px-2.5 text-center">Opsi</th>

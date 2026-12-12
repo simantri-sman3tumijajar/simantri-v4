@@ -26,6 +26,7 @@ import {
   sanitizeMasterKeySequence,
 } from '../utils/unifiedGradeSync';
 import { StudentNameMatchResult } from '../utils/ljkMatcher';
+import { useDeviceDetector } from '../hooks/useDeviceDetector';
 
 export type LjkAnswerValue = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
 
@@ -116,6 +117,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
   onSaveAndNext,
   onClose,
 }) => {
+  const { capabilities } = useDeviceDetector();
   const [zoomPercent, setZoomPercent] = useState<number>(150);
   const [imageLayer, setImageLayer] = useState<'optimized' | 'original'>('optimized');
   const [showPhotoPanelMobile, setShowPhotoPanelMobile] = useState<boolean>(true);
@@ -850,7 +852,9 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
               <span>
                 {hasNextInQueue
                   ? `Simpan & Buka LJK Berikutnya (${queueIndex + 2}/${queueTotal})`
-                  : 'Simpan & Scan LJK Berikutnya'}
+                  : capabilities.allowDirectCameraScan
+                  ? 'Simpan & Scan LJK Berikutnya'
+                  : 'Simpan & Terima LJK Berikutnya'}
               </span>
             </button>
           </div>

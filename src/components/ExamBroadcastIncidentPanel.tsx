@@ -1105,8 +1105,8 @@ export const ExamBroadcastIncidentPanel: React.FC<ExamBroadcastIncidentPanelProp
                   </div>
 
                   {/* Tabel Peserta Kendala Teknis */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                    <table className="w-full text-left text-xs">
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table className="w-full min-w-[600px] text-left text-xs">
                       <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-extrabold text-[10px] uppercase">
                         <tr>
                           <th className="p-2.5">No</th>

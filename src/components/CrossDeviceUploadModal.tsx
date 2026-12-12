@@ -26,6 +26,7 @@ import {
 } from '../utils/webrtcManager';
 import { getNetworkSpeedStatus } from '../utils/networkOptimizer';
 import { optimizeDocumentForAI, optimizeLjkForOmr } from '../utils/imageCompressor';
+import { detectDeviceSnapshot, useDeviceDetector } from '../hooks/useDeviceDetector';
 
 interface CrossDeviceUploadModalProps {
   isOpen: boolean;
@@ -38,9 +39,7 @@ interface CrossDeviceUploadModalProps {
 }
 
 export const isMobileOrTabletDevice = (): boolean => {
-  if (typeof window === 'undefined') return false;
-  const ua = navigator.userAgent || navigator.vendor || (window as any).opera || '';
-  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Tablet|Mobile/i.test(ua);
+  return detectDeviceSnapshot().isMobileOrTablet;
 };
 
 const formatMobileDeviceLabel = (deviceInfo?: string): string => {
@@ -80,12 +79,13 @@ export const CrossDeviceUploadModal: React.FC<CrossDeviceUploadModalProps> = ({
   onImageReceivedRef.current = onImageReceived;
   onImagesReceivedRef.current = onImagesReceived;
 
-  const isMobileDevice = isMobileOrTabletDevice();
+  const { isMobileOrTablet, capabilities } = useDeviceDetector();
+  const isMobileDevice = isMobileOrTablet;
   const showQrLayout = !isMobileDevice || forceQrModeOnMobile;
   const networkStatus = getNetworkSpeedStatus();
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !capabilities.allowSendFromPhone) return;
 
     const syncSnapshot = () => {
       setStatus(webrtcSession.getStatus());
@@ -232,7 +232,7 @@ export const CrossDeviceUploadModal: React.FC<CrossDeviceUploadModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || !capabilities.allowSendFromPhone) return null;
 
   return (
     <div

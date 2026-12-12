@@ -763,7 +763,7 @@ export const AstsBankDashboard: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Ukuran Kertas</label>
                   <select

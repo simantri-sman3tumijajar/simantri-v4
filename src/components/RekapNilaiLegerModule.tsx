@@ -4806,8 +4806,8 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-amber-300 shadow-xs bg-white">
-                <table className="w-full text-xs text-left border-collapse">
+              <div className="overflow-x-auto rounded-2xl border border-amber-300 shadow-xs bg-white">
+                <table className="w-full min-w-[440px] text-xs text-left border-collapse">
                   <thead>
                     <tr className="bg-amber-600 text-amber-100 font-bold uppercase text-[11px]">
                       <th className="p-2.5 border-b border-amber-500 w-20 text-center">KET TP</th>

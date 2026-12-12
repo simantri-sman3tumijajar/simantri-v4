@@ -1185,8 +1185,8 @@ export const LitNumManagementView: React.FC = () => {
                     )}
 
                     {unmatchedLitNumRecords.length > 0 && (
-                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-center justify-between text-xs gap-2">
-                        <span className="font-bold flex items-center gap-1.5">
+                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
+                        <span className="font-bold flex items-center gap-1.5 min-w-0">
                           <Info className="w-4 h-4 text-amber-600 shrink-0" />
                           <span>{unmatchedLitNumRecords.length} baris Excel di luar Master Siswa ({state?.students?.length || 0} siswa) disaring agar data tidak berlebih.</span>
                         </span>
@@ -1196,7 +1196,7 @@ export const LitNumManagementView: React.FC = () => {
                             setRekapFilterType('unmatched');
                             handleSwitchTab('rekap');
                           }}
-                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10.5px] cursor-pointer shrink-0"
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10.5px] cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
                         >
                           Periksa
                         </button>
@@ -1204,30 +1204,30 @@ export const LitNumManagementView: React.FC = () => {
                     )}
 
                     {zeroCount > 0 && (
-                      <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 flex items-center justify-between text-xs">
-                        <span className="font-extrabold flex items-center gap-1.5">
+                      <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
+                        <span className="font-extrabold flex items-center gap-1.5 min-w-0">
                           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                           <span>Terdeteksi {zeroCount} Siswa Skor 0 (Tidak Mengerjakan)</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => handleSwitchTab('rekap')}
-                          className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[10.5px] cursor-pointer"
+                          className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[10.5px] cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
                         >
                           Lihat Rekap
                         </button>
                       </div>
                     )}
 
-                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                      <div>
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="min-w-0">
                         <span className="font-extrabold text-slate-900 text-xs block">Lihat Rekapitulasi Lengkap Per Rombel</span>
                         <span className="text-[11px] text-slate-500">Tersedia fitur ekspor Excel &amp; pencarian otomatis.</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleSwitchTab('rekap')}
-                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all shrink-0"
+                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all shrink-0 self-start sm:self-auto whitespace-nowrap"
                       >
                         Buka Rekapitulasi
                       </button>
@@ -1827,8 +1827,8 @@ export const LitNumManagementView: React.FC = () => {
               </div>
 
               <div className="flex flex-col sm:flex-row lg:flex-col gap-2 shrink-0">
-                <div className="px-4 py-2.5 bg-white rounded-2xl border border-amber-300 shadow-2xs text-xs text-amber-950 flex items-center justify-between gap-3">
-                  <div>
+                <div className="px-4 py-2.5 bg-white rounded-2xl border border-amber-300 shadow-2xs text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">Acuan Rapor Terunggah:</span>
                     <strong className="text-sm font-black text-slate-900">
                       {estimation2026.uploadedRaporYear ? `Tahun ${estimation2026.uploadedRaporYear}` : 'Belum Diunggah'}
@@ -1837,7 +1837,7 @@ export const LitNumManagementView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSwitchTab('upload_rapor')}
-                    className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-[11px] transition-all cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-[11px] transition-all cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Kelola / Unggah Rapor
                   </button>
