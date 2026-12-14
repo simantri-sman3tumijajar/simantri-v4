@@ -3,10 +3,81 @@
 // (or forwards to BACKEND_ORIGIN when configured), eliminating fall-through to [[path]].ts.
 
 interface Env {
-  GEMINI_API_KEY?: string;
-  GOOGLE_API_KEY?: string;
-  API_KEY?: string;
+  GEMINI_API_KEY?: any;
+  GOOGLE_GENAI_API_KEY?: any;
+  VITE_GEMINI_API_KEY?: any;
+  GOOGLE_API_KEY?: any;
+  API_KEY?: any;
+  GEMINI_KEY?: any;
+  GENAI_API_KEY?: any;
   BACKEND_ORIGIN?: string;
+  [key: string]: any;
+}
+
+function cleanSecretString(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s === '[object Object]' || s === 'undefined' || s === 'null') return '';
+  return s.replace(/^["']+|["']+$/g, '').trim();
+}
+
+async function resolveValueFromBinding(val: any): Promise<string> {
+  if (!val) return '';
+  if (typeof val === 'string') return cleanSecretString(val);
+  // Cloudflare Secrets Store binding: { get(): Promise<string> }
+  if (typeof val === 'object' && typeof val.get === 'function') {
+    try {
+      const secretVal = await val.get();
+      return cleanSecretString(secretVal);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+async function resolveGeminiApiKey(env: Env): Promise<{ apiKey: string; visibleKeys: string[] }> {
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  const visibleKeys = Object.keys(safeEnv).filter((k) => Boolean(safeEnv[k]));
+
+  const priorityKeys = [
+    'GEMINI_API_KEY',
+    'GOOGLE_GENAI_API_KEY',
+    'VITE_GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GEMINI_KEY',
+    'GENAI_API_KEY',
+    'API_KEY',
+  ];
+
+  for (const key of priorityKeys) {
+    const resolved = await resolveValueFromBinding((safeEnv as any)[key]);
+    if (resolved) return { apiKey: resolved, visibleKeys };
+  }
+
+  // Fallback: scan case-insensitive / trimmed env keys (handles trailing spaces or lowercase names)
+  for (const [rawKey, rawVal] of Object.entries(safeEnv)) {
+    const upper = rawKey.trim().toUpperCase();
+    if (
+      upper.includes('GEMINI') ||
+      upper.includes('GENAI') ||
+      upper === 'GOOGLE_API_KEY' ||
+      upper === 'GOOGLE_KEY'
+    ) {
+      const resolved = await resolveValueFromBinding(rawVal);
+      if (resolved) return { apiKey: resolved, visibleKeys };
+    }
+  }
+
+  // Fallback: globalThis.process?.env if nodejs_compat flag is active
+  const procEnv = (globalThis as any)?.process?.env;
+  if (procEnv && typeof procEnv === 'object') {
+    for (const key of priorityKeys) {
+      const resolved = cleanSecretString(procEnv[key]);
+      if (resolved) return { apiKey: resolved, visibleKeys };
+    }
+  }
+
+  return { apiKey: '', visibleKeys };
 }
 
 const JSON_HEADERS: Record<string, string> = {
@@ -523,12 +594,22 @@ export async function onRequest(context: {
     return new Response(null, { status: 204, headers: JSON_HEADERS });
   }
 
+  const { apiKey, visibleKeys } = await resolveGeminiApiKey(env);
+
+  if (request.method === 'GET' && (subPath === 'health' || subPath === '')) {
+    return jsonResponse({
+      success: true,
+      runtime: 'cloudflare-pages-edge',
+      configured: Boolean(apiKey),
+      envKeysPresent: visibleKeys,
+    });
+  }
+
   if (request.method !== 'POST') {
     return jsonResponse({ success: false, message: 'Metode tidak diizinkan. Gunakan POST.' }, 405);
   }
 
-  const apiKey = String(env.GEMINI_API_KEY || env.GOOGLE_API_KEY || env.API_KEY || '').trim();
-  const backendOrigin = String(env.BACKEND_ORIGIN || '').trim().replace(/\/+$/, '');
+  const backendOrigin = cleanSecretString(env?.BACKEND_ORIGIN).replace(/\/+$/, '');
 
   // Optional pass-through to Node backend if configured without Cloudflare Edge key
   if (!apiKey && backendOrigin) {
@@ -546,11 +627,13 @@ export async function onRequest(context: {
   }
 
   if (!apiKey) {
+    const keysInfo = visibleKeys.length > 0 ? visibleKeys.join(', ') : 'tidak ada';
     return jsonResponse(
       {
         success: false,
         message:
-          'GEMINI_API_KEY belum dikonfigurasi pada Cloudflare Pages (Settings > Environment variables). Tambahkan GEMINI_API_KEY lalu redeploy agar pemindaian Gemini AI Vision aktif.',
+          `GEMINI_API_KEY belum terbaca oleh Worker runtime Cloudflare Pages (bindings aktif: ${keysInfo}). ` +
+          `Pastikan di Cloudflare Dashboard > Settings > Variables and Secrets (bukan Build variables) sudah ditambahkan GEMINI_API_KEY bertipe Secret/Encrypted pada tab Production maupun Preview, lalu jalankan Retry deployment.`,
       },
       503
     );

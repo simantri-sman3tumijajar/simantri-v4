@@ -16,5 +16,6 @@ migrations_dir = "migrations"
 # binding = "CACHE"
 # id = "simantri_edge_cache"
 
-[vars]
-NODE_ENV = "production"
+# Catatan: Jangan mendefinisikan [vars] di file ini agar Variabel/Secret pada Cloudflare Pages Dashboard
+# (seperti GEMINI_API_KEY) tidak tertimpa saat auto-redeploy.
+
