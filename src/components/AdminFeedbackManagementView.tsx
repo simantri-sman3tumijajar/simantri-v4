@@ -752,7 +752,7 @@ export const AdminFeedbackManagementView: React.FC = () => {
                     <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
                       <span>Rangkai Tanggapan Pengguna (AI Generator)</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800">
-                        Gemini 2.5 Flash
+                        Gemini 4 Hydrogen
                       </span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -990,7 +990,7 @@ export const AdminFeedbackManagementView: React.FC = () => {
               {/* Modal Footer */}
               <div className="flex items-center justify-between pt-3 border-t border-slate-100 shrink-0">
                 <span className="text-[11px] text-slate-400">
-                  Ditenagai oleh Gemini 2.5 Flash Ultra-Fast
+                  Ditenagai oleh Gemini 4 Hydrogen &amp; Interactions API
                 </span>
                 <div className="flex items-center gap-2">
                   {synthesisResult && (

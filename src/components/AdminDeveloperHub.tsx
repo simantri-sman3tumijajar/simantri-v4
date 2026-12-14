@@ -513,7 +513,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                   >
                     <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cepat &amp; Presisi)</option>
-                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ringan &amp; Hemat)</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Ringan &amp; Hemat)</option>
                   </select>
                 </div>
 
@@ -1192,7 +1192,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                 </span>
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Server proxy diatur untuk menangani pemanggilan Gemini API secara terisolasi tanpa mengekspos API Key ke kueri peramban. Terapkan fallback otomatis ke Gemini 2.5 Flash saat beban lalu lintas tinggi.
+                Server proxy diatur untuk menangani pemanggilan Gemini Interactions API &amp; Vision secara terisolasi tanpa mengekspos API Key ke peramban, dengan fallback otomatis dari Gemini 4 Hydrogen ke Gemini 3.5 Flash Lite.
               </p>
             </div>
 
@@ -1271,7 +1271,7 @@ Halo Peserta Didik SMAN 3 Tumijajar!
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
                       <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cepat &amp; Presisi)</option>
-                      <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ringan &amp; Hemat)</option>
+                      <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Ringan &amp; Hemat)</option>
                     </select>
                   </div>
                 </div>

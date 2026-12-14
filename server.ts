@@ -3058,8 +3058,6 @@ app.post('/api/system/cleanup', (req: Request, res: Response) => {
 const FALLBACK_MODELS = [
   'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
-  'gemini-4-neon',
-  'gemini-2.5-flash',
 ];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -3113,6 +3111,97 @@ function safeParseGeminiJson<T>(rawText: string | undefined, fallback: T): T {
   }
 }
 
+function toLowercaseJsonSchemaServer(schema: any): any {
+  if (!schema || typeof schema !== 'object') return schema;
+  if (Array.isArray(schema)) return schema.map(toLowercaseJsonSchemaServer);
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'type' && typeof v === 'string') {
+      out[k] = v.toLowerCase();
+    } else if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nextProps: Record<string, any> = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        nextProps[pk] = toLowercaseJsonSchemaServer(pv);
+      }
+      out[k] = nextProps;
+    } else if (k === 'items') {
+      out[k] = toLowercaseJsonSchemaServer(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeContentsToParts(contents: any): any[] {
+  if (!contents) return [];
+  if (typeof contents === 'string') return [{ text: contents }];
+  if (Array.isArray(contents)) {
+    return contents.flatMap((c) => (Array.isArray(c?.parts) ? c.parts : [c]));
+  }
+  if (Array.isArray(contents?.parts)) return contents.parts;
+  return [contents];
+}
+
+function toServerInteractionsInput(contents: any): any[] {
+  const parts = normalizeContentsToParts(contents);
+  const items: any[] = [];
+  for (const part of parts) {
+    if (typeof part === 'string' && part.trim()) {
+      items.push({ type: 'text', text: part });
+    } else if (typeof part?.text === 'string' && part.text.trim()) {
+      items.push({ type: 'text', text: part.text });
+    } else if (part?.inlineData?.data) {
+      const mime = String(part.inlineData.mimeType || 'image/jpeg').toLowerCase();
+      const contentType = mime.startsWith('image/')
+        ? 'image'
+        : mime.startsWith('audio/')
+        ? 'audio'
+        : mime.startsWith('video/')
+        ? 'video'
+        : 'document';
+      items.push({
+        type: contentType,
+        data: part.inlineData.data,
+        mime_type: mime,
+      });
+    }
+  }
+  return items;
+}
+
+function extractServerInteractionsText(interaction: any): string {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const chunks: string[] = [];
+  if (Array.isArray(interaction?.steps)) {
+    for (const step of interaction.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step?.content)) {
+        for (const c of step.content) {
+          if (c?.type === 'text' && typeof c?.text === 'string' && c.text) {
+            chunks.push(c.text);
+          }
+        }
+      }
+    }
+  }
+  if (chunks.length === 0 && Array.isArray(interaction?.outputs)) {
+    for (const out of interaction.outputs) {
+      if (out?.type === 'text' && typeof out?.text === 'string' && out.text) {
+        chunks.push(out.text);
+      } else if (Array.isArray(out?.content)) {
+        for (const c of out.content) {
+          if (c?.type === 'text' && typeof c?.text === 'string' && c.text) {
+            chunks.push(c.text);
+          }
+        }
+      }
+    }
+  }
+  return chunks.join('\n').trim();
+}
+
 async function generateContentWithFallback(options: {
   contents: any;
   config?: any;
@@ -3122,28 +3211,92 @@ async function generateContentWithFallback(options: {
     throw new Error('Kunci API Gemini (GEMINI_API_KEY) belum dikonfigurasi pada server. Silakan periksa Settings > Secrets.');
   }
 
-  const modelsToTry = options.preferredModel
-    ? [options.preferredModel, ...FALLBACK_MODELS.filter((m) => m !== options.preferredModel)]
+  const safePreferred =
+    options.preferredModel && FALLBACK_MODELS.includes(options.preferredModel)
+      ? options.preferredModel
+      : undefined;
+  const modelsToTry = safePreferred
+    ? [safePreferred, ...FALLBACK_MODELS.filter((m) => m !== safePreferred)]
     : FALLBACK_MODELS;
 
   let lastError: any = null;
 
   for (const modelName of modelsToTry) {
-    // Model-specific parameter compatibility guard
+    const interactionsInput = toServerInteractionsInput(options.contents);
+    const wantsJsonWithoutSchema =
+      options.config?.responseMimeType === 'application/json' && !options.config?.responseSchema;
+
+    // 1. Primary protocol: Interactions API (when input is non-empty and compatible)
+    if (interactionsInput.length > 0 && !wantsJsonWithoutSchema && typeof (ai as any)?.interactions?.create === 'function') {
+      const requestedThinking = options.config?.thinkingConfig?.thinkingLevel;
+      const interactionThinking =
+        modelName.startsWith('gemini-4') && requestedThinking
+          ? String(requestedThinking).toLowerCase()
+          : modelName.startsWith('gemini-4')
+          ? 'low'
+          : undefined;
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          console.log(`[Gemini Interactions] Requesting model "${modelName}" (attempt ${attempt})...`);
+          const interactionParams: Record<string, any> = {
+            model: modelName,
+            input: interactionsInput,
+            store: false,
+          };
+          if (typeof options.config?.systemInstruction === 'string' && options.config.systemInstruction.trim()) {
+            interactionParams.system_instruction = options.config.systemInstruction;
+          }
+          if (options.config?.responseSchema) {
+            interactionParams.response_format = toLowercaseJsonSchemaServer(options.config.responseSchema);
+          }
+          if (interactionThinking) {
+            interactionParams.generation_config = { thinking_level: interactionThinking };
+          }
+
+          const interaction = await (ai as any).interactions.create(interactionParams);
+          const extractedText = extractServerInteractionsText(interaction);
+          if (extractedText) {
+            console.log(`[Gemini Interactions] Success with model "${modelName}" (len=${extractedText.length})!`);
+            return { response: { text: extractedText }, responseText: extractedText, usedModel: modelName };
+          }
+          lastError = new Error(`Model AI (${modelName}) tidak menghasilkan output teks pada Interactions API.`);
+          if (attempt < 2) await sleep(300);
+        } catch (err: any) {
+          lastError = err;
+          const errMsg = err?.message || String(err);
+          console.warn(`[Gemini Interactions] Attempt ${attempt} on "${modelName}" error:`, errMsg);
+          if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
+            throw err;
+          }
+          const isRateLimit =
+            errMsg.includes('503') ||
+            errMsg.includes('429') ||
+            errMsg.includes('UNAVAILABLE') ||
+            errMsg.includes('RESOURCE_EXHAUSTED') ||
+            errMsg.includes('quota');
+          if (isRateLimit && attempt < 2) {
+            await sleep(400 * attempt + Math.floor(Math.random() * 250));
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
+    // 2. Protocol fallback on same model: generateContent
     const currentConfig = { ...(options.config || {}) };
-    if (modelName.startsWith('gemini-3') || modelName.startsWith('gemini-4')) {
+    if (modelName.startsWith('gemini-4')) {
       if (!currentConfig.thinkingConfig) {
         currentConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
-    } else {
-      delete currentConfig.thinkingConfig;
-    }
-
-    if (modelName.startsWith('gemini-4')) {
       delete currentConfig.temperature;
       delete currentConfig.topP;
       delete currentConfig.topK;
       delete currentConfig.candidateCount;
+    } else {
+      // gemini-3.5-flash-lite uses MINIMAL default thinking; omit LOW/HIGH thinkingConfig
+      delete currentConfig.thinkingConfig;
     }
 
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -3171,6 +3324,9 @@ async function generateContentWithFallback(options: {
         lastError = err;
         const errMsg = err?.message || String(err);
         console.warn(`[Gemini Proxy] Attempt ${attempt} on model "${modelName}" returned error:`, errMsg);
+        if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
+          throw err;
+        }
 
         const isRateLimitOrUnavailable =
           errMsg.includes('503') ||
@@ -3190,7 +3346,6 @@ async function generateContentWithFallback(options: {
             break;
           }
         } else {
-          // If non-retryable parameter/schema error, switch to next model immediately
           break;
         }
       }
@@ -4551,7 +4706,7 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     } = req.body;
     const currentSubject = (mataPelajaran || mapel || '').trim();
     const isSuperTeliti = precisionMode === 'super_teliti';
-    const preferredModel = isSuperTeliti ? 'gemini-2.5-pro' : 'gemini-4-hydrogen';
+    const preferredModel = 'gemini-4-hydrogen';
 
     const parts: any[] = [];
 
@@ -5102,8 +5257,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       sliceMode === 'left_1_30' || sliceMode === 'right_21_50' ? sliceMode : 'full';
     const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 50)));
     const isSuperTeliti = precisionMode === 'super_teliti' || activeStage === 3;
-    const preferredModel =
-      activeStage === 3 ? 'gemini-2.5-pro' : isSuperTeliti ? 'gemini-4-neon' : 'gemini-4-hydrogen';
+    const preferredModel = 'gemini-4-hydrogen';
 
     const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
     if (!optBase64 || optBase64.length <= 1000) {
