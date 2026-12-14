@@ -1,9 +1,11 @@
 /**
  * Client-Side Pre-Processor LJK ASAS Full-Page:
- * 1. Normalisasi orientasi foto kamera HP (EXIF upright via createImageBitmap)
- * 2. Rescaling resolusi tinggi (1600px–2048px pada sisi terpanjang) agar grid 21x26 & 5x10 tajam
- * 3. Ink-Resilient Adaptive Contrast: meredam tinta cetak LJK (merah/biru/hijau/oranye/ungu)
- *    sambil menonjolkan arsiran grafit pensil 2B & tinta hitam secara netral di bawah bayangan/redup.
+ * 1. Mendukung gambar kamera HP, hasil aplikasi scan Android (CamScanner/Adobe Scan/TapScanner/Lens),
+ *    hasil mesin scan printer (JPEG/PNG/PDF), dan normalisasi orientasi EXIF upright.
+ * 2. Rescaling resolusi optimal (1440px–1800px) agar grid 21x26 & 5x10 tajam sekaligus ringan dikirim.
+ * 3. Auto-Deteksi Karakteristik Scan (Crisp Scanner vs Camera Shadow/Colored Ink):
+ *    - Scan printer / CamScanner B&W / Magic Color dipertahankan putih bersih (>= 248) tanpa digelapkan.
+ *    - Foto kamera redup/berbayang/tinta warna diratakan pencahayaannya & ditonjolkan arsiran grafit 2B/pena hitam.
  */
 
 export interface PreprocessedLjkAsasPhoto {
@@ -11,13 +13,38 @@ export interface PreprocessedLjkAsasPhoto {
   originalDataUrl: string;
   width: number;
   height: number;
+  isPdf?: boolean;
+}
+
+export function isPdfDataUrlOrFile(source: File | Blob | string): boolean {
+  if (typeof source === 'string') {
+    return /^data:application\/pdf(?:;|,)/i.test(source.trim());
+  }
+  const mime = String(source.type || '').toLowerCase();
+  const name = String((source as File).name || '').toLowerCase();
+  return mime === 'application/pdf' || name.endsWith('.pdf');
+}
+
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Gagal membaca data berkas.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function decodeUprightImageToCanvas(
   source: File | Blob | string,
   maxDimension: number
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
-  const clampedMax = Math.max(1600, Math.min(2048, maxDimension));
+  const clampedMax = Math.max(1200, Math.min(2048, maxDimension));
 
   if (typeof createImageBitmap === 'function') {
     try {
@@ -37,8 +64,8 @@ async function decodeUprightImageToCanvas(
         const scale =
           longest > clampedMax
             ? clampedMax / longest
-            : longest < 1600 && longest >= 800
-            ? Math.min(1.4, 1600 / longest)
+            : longest < 1500 && longest >= 700
+            ? Math.min(1.4, 1500 / longest)
             : 1;
         const outW = Math.max(1, Math.round(srcW * scale));
         const outH = Math.max(1, Math.round(srcH * scale));
@@ -81,12 +108,15 @@ async function decodeUprightImageToCanvas(
 
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
+  if (!srcW || !srcH) {
+    throw new Error('Dimensi gambar tidak valid.');
+  }
   const longest = Math.max(srcW, srcH);
   const scale =
     longest > clampedMax
       ? clampedMax / longest
-      : longest < 1600 && longest >= 800
-      ? Math.min(1.4, 1600 / longest)
+      : longest < 1500 && longest >= 700
+      ? Math.min(1.4, 1500 / longest)
       : 1;
   const outW = Math.max(1, Math.round(srcW * scale));
   const outH = Math.max(1, Math.round(srcH * scale));
@@ -100,6 +130,31 @@ async function decodeUprightImageToCanvas(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, outW, outH);
   return { canvas, width: outW, height: outH };
+}
+
+function resizeCanvasForReference(
+  srcCanvas: HTMLCanvasElement,
+  maxDim = 1440,
+  jpegQuality = 0.85
+): string {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const longest = Math.max(w, h);
+  if (longest <= maxDim) {
+    return srcCanvas.toDataURL('image/jpeg', jpegQuality);
+  }
+  const scale = maxDim / longest;
+  const outW = Math.max(1, Math.round(w * scale));
+  const outH = Math.max(1, Math.round(h * scale));
+  const c = document.createElement('canvas');
+  c.width = outW;
+  c.height = outH;
+  const ctx = c.getContext('2d');
+  if (!ctx) return srcCanvas.toDataURL('image/jpeg', jpegQuality);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(srcCanvas, 0, 0, outW, outH);
+  return c.toDataURL('image/jpeg', jpegQuality);
 }
 
 function applyInkResilientEnhancement(srcCanvas: HTMLCanvasElement): HTMLCanvasElement {
@@ -123,6 +178,8 @@ function applyInkResilientEnhancement(srcCanvas: HTMLCanvasElement): HTMLCanvasE
   const gyCount = 8;
   const tileMeans = new Float32Array(gxCount * gyCount);
   let globalSum = 0;
+  let globalChromaSum = 0;
+  let brightCount = 0;
   let globalCnt = 0;
 
   for (let gy = 0; gy < gyCount; gy++) {
@@ -138,20 +195,60 @@ function applyInkResilientEnhancement(srcCanvas: HTMLCanvasElement): HTMLCanvasE
       for (let yy = y0; yy < y1; yy += yStride) {
         for (let xx = x0; xx < x1; xx += stride) {
           const p = (yy * w + xx) * 4;
-          const lum = 0.299 * s[p] + 0.587 * s[p + 1] + 0.114 * s[p + 2];
+          const r = s[p];
+          const g = s[p + 1];
+          const b = s[p + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const chroma = Math.max(r, g, b) - Math.min(r, g, b);
           sum += lum;
+          globalChromaSum += chroma;
+          if (lum >= 200) brightCount++;
           cnt++;
+          globalCnt++;
         }
       }
-      const mean = cnt > 0 ? sum / cnt : 160;
+      const mean = cnt > 0 ? sum / cnt : 170;
       tileMeans[gy * gxCount + gx] = mean;
-      globalSum += mean;
-      globalCnt++;
+      globalSum += mean * Math.max(1, cnt);
     }
   }
 
-  const avgLum = globalCnt > 0 ? globalSum / globalCnt : 160;
-  const targetPaper = Math.max(150, Math.min(198, avgLum * 1.08));
+  const avgLum = globalCnt > 0 ? globalSum / globalCnt : 170;
+  const avgChroma = globalCnt > 0 ? globalChromaSum / globalCnt : 15;
+  const brightRatio = globalCnt > 0 ? brightCount / globalCnt : 0.3;
+
+  // Deteksi hasil scan printer / CamScanner B&W / Adobe Scan yang sudah putih bersih:
+  // Jangan pernah menggelapkan kertas putih! Cukup pertahankan putih bersih & perdalam arsiran gelap.
+  const isCrispScanner = avgChroma < 22 && (brightRatio > 0.45 || avgLum > 195);
+
+  if (isCrispScanner) {
+    for (let i = 0; i < w * h; i++) {
+      const p = i * 4;
+      const r = s[p];
+      const g = s[p + 1];
+      const b = s[p + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      let outLum = lum;
+      if (lum >= 212) {
+        outLum = Math.min(255, 224 + ((lum - 212) / 43) * 31);
+      } else if (lum <= 122) {
+        outLum = Math.max(0, lum * 0.84);
+      }
+      const scale = lum > 1 ? outLum / lum : 1;
+      d[p] = Math.max(0, Math.min(255, Math.round(r * scale)));
+      d[p + 1] = Math.max(0, Math.min(255, Math.round(g * scale)));
+      d[p + 2] = Math.max(0, Math.min(255, Math.round(b * scale)));
+      d[p + 3] = 255;
+    }
+    outCtx.putImageData(dstImg, 0, 0);
+    return outCanvas;
+  }
+
+  // Untuk foto kamera HP / bayangan miring / tinta warna LJK:
+  // Target kertas terang bersih (218..234) agar bayangan terangkat tanpa menghilangkan arsiran tipis.
+  const targetPaper = avgLum < 145 ? 218 : 232;
+  const gainBlend = avgLum < 145 ? 0.56 : 0.42;
 
   for (let y = 0; y < h; y++) {
     const fy = (y / Math.max(1, h)) * (gyCount - 1);
@@ -172,7 +269,7 @@ function applyInkResilientEnhancement(srcCanvas: HTMLCanvasElement): HTMLCanvasE
       const localMean = (m00 * (1 - tx) + m10 * tx) * (1 - ty) + (m01 * (1 - tx) + m11 * tx) * ty;
 
       const rawGain = targetPaper / Math.max(48, localMean);
-      const factor = 1 + (Math.max(0.84, Math.min(1.28, rawGain)) - 1) * 0.36;
+      const factor = 1 + (Math.max(0.88, Math.min(1.75, rawGain)) - 1) * gainBlend;
 
       const p = (y * w + x) * 4;
       const r = s[p];
@@ -185,14 +282,16 @@ function applyInkResilientEnhancement(srcCanvas: HTMLCanvasElement): HTMLCanvasE
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
       let outLum = lum * factor;
-      if (chroma > 28 && lum > 72) {
-        outLum = Math.min(255, outLum + Math.min(34, (chroma - 28) * 0.42));
-      } else if (lum < 125 && chroma < 24) {
-        outLum = Math.max(0, outLum * 0.9);
+      // Redam tinta cetak berwarna template LJK (merah/biru/hijau/oranye/ungu) agar pensil 2B/pulpen hitam makin kontras
+      if (chroma > 26 && lum > 68) {
+        outLum = Math.min(255, outLum + Math.min(36, (chroma - 26) * 0.45));
+      } else if (lum < 128 && chroma < 26) {
+        // Pertegas arsiran grafit pensil & tinta hitam netral
+        outLum = Math.max(0, outLum * 0.86);
       }
 
       const gray = Math.max(0, Math.min(255, Math.round(outLum)));
-      const blendColor = 0.25;
+      const blendColor = 0.22;
       d[p] = Math.max(0, Math.min(255, Math.round(gray * (1 - blendColor) + Math.min(255, r * factor) * blendColor)));
       d[p + 1] = Math.max(0, Math.min(255, Math.round(gray * (1 - blendColor) + Math.min(255, g * factor) * blendColor)));
       d[p + 2] = Math.max(0, Math.min(255, Math.round(gray * (1 - blendColor) + Math.min(255, b * factor) * blendColor)));
@@ -208,18 +307,69 @@ export async function preprocessLjkAsasPhoto(
   source: File | Blob | string,
   options: { maxDimension?: number; jpegQuality?: number } = {}
 ): Promise<PreprocessedLjkAsasPhoto> {
-  const maxDimension = options.maxDimension ?? 1920;
-  const jpegQuality = Math.max(0.88, Math.min(0.95, options.jpegQuality ?? 0.93));
+  if (isPdfDataUrlOrFile(source)) {
+    const pdfDataUrl = typeof source === 'string' ? source : await blobToDataUrl(source);
+    return {
+      enhancedDataUrl: pdfDataUrl,
+      originalDataUrl: pdfDataUrl,
+      width: 0,
+      height: 0,
+      isPdf: true,
+    };
+  }
 
-  const { canvas, width, height } = await decodeUprightImageToCanvas(source, maxDimension);
-  const originalDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-  const enhancedCanvas = applyInkResilientEnhancement(canvas);
-  const enhancedDataUrl = enhancedCanvas.toDataURL('image/jpeg', jpegQuality);
+  const maxDimension = options.maxDimension ?? 1800;
+  const jpegQuality = Math.max(0.82, Math.min(0.95, options.jpegQuality ?? 0.90));
 
-  return {
-    enhancedDataUrl,
-    originalDataUrl,
-    width,
-    height,
-  };
+  try {
+    const { canvas, width, height } = await decodeUprightImageToCanvas(source, maxDimension);
+    const originalDataUrl = resizeCanvasForReference(canvas, 1440, Math.min(jpegQuality, 0.85));
+    const enhancedCanvas = applyInkResilientEnhancement(canvas);
+    const enhancedDataUrl = enhancedCanvas.toDataURL('image/jpeg', jpegQuality);
+
+    return {
+      enhancedDataUrl,
+      originalDataUrl,
+      width,
+      height,
+      isPdf: false,
+    };
+  } catch (err) {
+    // Fallback aman bila format gambar tidak dapat didekode canvas browser (mis. format kamera khusus)
+    if (typeof source === 'string' && source.startsWith('data:')) {
+      return {
+        enhancedDataUrl: source,
+        originalDataUrl: source,
+        width: 0,
+        height: 0,
+        isPdf: false,
+      };
+    }
+    if (source instanceof Blob) {
+      const rawUrl = await blobToDataUrl(source);
+      return {
+        enhancedDataUrl: rawUrl,
+        originalDataUrl: rawUrl,
+        width: 0,
+        height: 0,
+        isPdf: false,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function buildCompactLjkSingleImageDataUrl(
+  rawDataUrl: string,
+  maxDimension = 1536,
+  jpegQuality = 0.84
+): Promise<string> {
+  if (isPdfDataUrlOrFile(rawDataUrl)) return rawDataUrl;
+  try {
+    const { canvas } = await decodeUprightImageToCanvas(rawDataUrl, maxDimension);
+    const enhanced = applyInkResilientEnhancement(canvas);
+    return enhanced.toDataURL('image/jpeg', jpegQuality);
+  } catch {
+    return rawDataUrl;
+  }
 }

@@ -8,6 +8,7 @@ import {
   Copy,
   Edit3,
   Eye,
+  FileText,
   Focus,
   KeyRound,
   Loader2,
@@ -39,7 +40,11 @@ import {
   normalizeLjkAsasTemplateConfig,
 } from '../types/ljkAsas';
 import { Assessment, Submission } from '../types';
-import { preprocessLjkAsasPhoto } from '../utils/ljkAsasVisionPreprocessor';
+import {
+  buildCompactLjkSingleImageDataUrl,
+  isPdfDataUrlOrFile,
+  preprocessLjkAsasPhoto,
+} from '../utils/ljkAsasVisionPreprocessor';
 import { webrtcSession, WebRtcStatus, ScannerChannelStates } from '../utils/webrtcManager';
 import {
   extractMasterKeyFromAssessment,
@@ -260,17 +265,66 @@ export const LjkAsasScannerStudio: React.FC = () => {
     };
   }, [canAccess, isDesktop, enqueueImages, showToast]);
 
-  // Background Queue Processor (Pre-process + /api/gemini/scan-ljk-asas-full)
+  // Background Queue Processor (Pre-process + /api/gemini/scan-ljk-asas-full with automatic compact single-image retry)
   const processSingleItem = useCallback(
     async (item: LjkQueueItem) => {
       setQueue((prev) =>
         prev.map((q) => (q.id === item.id ? { ...q, status: 'processing', errorMsg: undefined } : q))
       );
 
+      const postLjkScanRequest = async (payloadBody: Record<string, any>) => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? window.setTimeout(() => controller.abort(), 85000) : null;
+        try {
+          const response = await fetch('/api/gemini/scan-ljk-asas-full', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payloadBody),
+            signal: controller ? controller.signal : undefined,
+          });
+          const rawText = await response.text().catch(() => '');
+          let json: any = null;
+          if (rawText) {
+            try {
+              json = JSON.parse(rawText);
+            } catch {
+              json = null;
+            }
+          }
+
+          if (!response.ok || !json?.success || !json?.data || !Array.isArray(json?.data?.jawaban)) {
+            const rawMsg = String(json?.message || '').trim();
+            const cleanMsg = rawMsg.toLowerCase().includes('acknowledged by cloudflare edge')
+              ? 'Endpoint /api/gemini/scan-ljk-asas-full belum diteruskan ke fungsi Gemini Edge Worker. Pastikan folder functions/api/gemini ter-deploy dan GEMINI_API_KEY aktif.'
+              : rawMsg ||
+                (response.status === 413
+                  ? 'Ukuran gambar LJK terlalu besar untuk sekali kirim (HTTP 413).'
+                  : response.status >= 500
+                  ? `Server AI Vision merespons status HTTP ${response.status}.`
+                  : `Gagal menganalisis foto LJK dengan Gemini AI Vision (HTTP ${response.status || '0'}).`);
+            const err: any = new Error(cleanMsg);
+            err.httpStatus = response.status;
+            throw err;
+          }
+          return json;
+        } catch (fetchErr: any) {
+          if (fetchErr?.name === 'AbortError') {
+            const timeoutErr: any = new Error(
+              'Waktu pemindaian Gemini AI Vision habis (timeout 85 detik). Mencoba ulang dengan mode ringkas...'
+            );
+            timeoutErr.httpStatus = 408;
+            throw timeoutErr;
+          }
+          throw fetchErr;
+        } finally {
+          if (timer !== null) window.clearTimeout(timer);
+        }
+      };
+
       try {
         const pre = await preprocessLjkAsasPhoto(item.rawDataUrl, {
-          maxDimension: 1920,
-          jpegQuality: 0.93,
+          maxDimension: 1800,
+          jpegQuality: 0.90,
         });
 
         const payloadTemplate = {
@@ -281,29 +335,40 @@ export const LjkAsasScannerStudio: React.FC = () => {
               : templateConfig.jumlahSoal,
         };
 
-        const response = await fetch('/api/gemini/scan-ljk-asas-full', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        let json: any = null;
+        try {
+          json = await postLjkScanRequest({
             imageBase64: pre.enhancedDataUrl,
-            originalImageBase64: pre.originalDataUrl,
+            originalImageBase64: pre.isPdf ? undefined : pre.originalDataUrl,
             templateConfig: payloadTemplate,
             fallbackSubjectName: activeAssessment?.mataPelajaran || '',
-          }),
-        });
+          });
+        } catch (firstErr: any) {
+          const st = Number(firstErr?.httpStatus || 0);
+          const msgLower = String(firstErr?.message || '').toLowerCase();
+          const isAuthOrConfigBlock =
+            st === 401 ||
+            st === 403 ||
+            msgLower.includes('gemini_api_key') ||
+            msgLower.includes('api_key_invalid') ||
+            msgLower.includes('permission_denied') ||
+            msgLower.includes('acknowledged by cloudflare edge');
 
-        const json = await response.json().catch(() => ({}));
-        if (
-          !response.ok ||
-          !json?.success ||
-          !json?.data ||
-          !Array.isArray(json?.data?.jawaban)
-        ) {
-          const rawMsg = String(json?.message || '');
-          const cleanMsg = rawMsg.toLowerCase().includes('acknowledged by cloudflare edge')
-            ? 'Endpoint /api/gemini/scan-ljk-asas-full belum diteruskan ke fungsi Gemini Edge Worker. Pastikan folder functions/api/gemini ter-deploy dan GEMINI_API_KEY aktif.'
-            : rawMsg || 'Gagal menganalisis foto LJK dengan Gemini AI Vision.';
-          throw new Error(cleanMsg);
+          if (isAuthOrConfigBlock) {
+            throw firstErr;
+          }
+
+          // Auto-recovery Percobaan #2: kirim 1 citra ringkas (1536px q=0.84) agar bebas 413/timeout/noise dual-image
+          await new Promise((r) => setTimeout(r, 600));
+          const compactSingle = pre.isPdf
+            ? pre.enhancedDataUrl
+            : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1536, 0.84);
+
+          json = await postLjkScanRequest({
+            imageBase64: compactSingle,
+            templateConfig: payloadTemplate,
+            fallbackSubjectName: activeAssessment?.mataPelajaran || '',
+          });
         }
 
         const extracted: LjkAsasFullVisionResult = json.data;
@@ -732,10 +797,10 @@ export const LjkAsasScannerStudio: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0">
               <Upload className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Unggah Foto LJK</span>
+              <span>Unggah Foto / PDF Scan LJK</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,.pdf,application/pdf"
                 multiple
                 onChange={handleFilesSelected}
                 className="hidden"
@@ -1045,11 +1110,18 @@ export const LjkAsasScannerStudio: React.FC = () => {
                   isSelected ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white hover:bg-slate-50'
                 }`}
               >
-                <img
-                  src={item.originalDataUrl}
-                  alt={item.label}
-                  className="w-10 h-12 object-cover rounded border border-slate-200 bg-slate-100 shrink-0"
-                />
+                {isPdfDataUrlOrFile(item.originalDataUrl) ? (
+                  <div className="w-10 h-12 rounded border border-slate-200 bg-indigo-50 text-indigo-700 flex flex-col items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                    <span className="text-[9px] font-bold">PDF</span>
+                  </div>
+                ) : (
+                  <img
+                    src={item.originalDataUrl}
+                    alt={item.label}
+                    className="w-10 h-12 object-cover rounded border border-slate-200 bg-slate-100 shrink-0"
+                  />
+                )}
                 <div className="min-w-[110px] max-w-[155px]">
                   <div className="text-xs font-bold text-slate-900 truncate">
                     #{idx + 1} · {item.result?.nama_peserta || item.label}
@@ -1152,15 +1224,31 @@ export const LjkAsasScannerStudio: React.FC = () => {
             </div>
 
             <div className="bg-slate-900 h-[520px] overflow-auto flex items-center justify-center p-4">
-              <img
-                src={useEnhancedImage ? activeItem.enhancedDataUrl : activeItem.originalDataUrl}
-                alt="Pratinjau LJK"
-                style={{
-                  transform: `scale(${viewerZoom}) rotate(${viewerRotation}deg)`,
-                  transformOrigin: 'center center',
-                }}
-                className="max-w-full max-h-full object-contain transition-transform duration-150 bg-white"
-              />
+              {isPdfDataUrlOrFile(activeItem.originalDataUrl) ? (
+                <object
+                  data={activeItem.originalDataUrl}
+                  type="application/pdf"
+                  className="w-full h-full rounded-lg bg-white"
+                >
+                  <div className="text-center text-slate-200 space-y-2 p-6">
+                    <FileText className="w-10 h-10 mx-auto text-indigo-300" />
+                    <div className="text-sm font-bold">Dokumen PDF Scan LJK</div>
+                    <p className="text-xs text-slate-400">
+                      {activeItem.label} siap dipindai dan diverifikasi di panel sebelah kanan.
+                    </p>
+                  </div>
+                </object>
+              ) : (
+                <img
+                  src={useEnhancedImage ? activeItem.enhancedDataUrl : activeItem.originalDataUrl}
+                  alt="Pratinjau LJK"
+                  style={{
+                    transform: `scale(${viewerZoom}) rotate(${viewerRotation}deg)`,
+                    transformOrigin: 'center center',
+                  }}
+                  className="max-w-full max-h-full object-contain transition-transform duration-150 bg-white"
+                />
+              )}
             </div>
           </div>
 

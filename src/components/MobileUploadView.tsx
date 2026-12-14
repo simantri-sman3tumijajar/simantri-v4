@@ -37,7 +37,11 @@ import {
   validateJpegBase64DataUrl,
   validateVideoElementReady,
 } from '../utils/visionPreprocessor';
-import { preprocessLjkAsasPhoto } from '../utils/ljkAsasVisionPreprocessor';
+import {
+  blobToDataUrl,
+  isPdfDataUrlOrFile,
+  preprocessLjkAsasPhoto,
+} from '../utils/ljkAsasVisionPreprocessor';
 
 const AUTO_SEND_STORAGE_KEY = 'simantri_hp_auto_send';
 const LJK_MODE_STORAGE_KEY = 'simantri_hp_ljk_mode';
@@ -1068,10 +1072,13 @@ export const MobileUploadView: React.FC = () => {
     try {
       const newImages: string[] = [];
       for (const file of files) {
-        if (isLjkMode && ljkFrameScope === 'full') {
+        if (isPdfDataUrlOrFile(file)) {
+          const pdfUrl = await blobToDataUrl(file);
+          if (pdfUrl) newImages.push(pdfUrl);
+        } else if (isLjkMode && ljkFrameScope === 'full') {
           const proc = await preprocessLjkAsasPhoto(file, {
-            maxDimension: 1920,
-            jpegQuality: 0.92,
+            maxDimension: 1800,
+            jpegQuality: 0.90,
           });
           if (proc.originalDataUrl) newImages.push(proc.originalDataUrl);
         } else if (isLjkMode) {
@@ -1693,10 +1700,10 @@ export const MobileUploadView: React.FC = () => {
 
               <label className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/30 rounded-2xl text-xs font-extrabold cursor-pointer transition-colors">
                 {isCompressing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4 text-sky-400" />}
-                <span>Pilih Foto dari Galeri (Bisa Banyak Sekaligus)</span>
+                <span>Pilih Foto / PDF Scan dari Galeri</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf,application/pdf"
                   multiple
                   onChange={handleCaptureMultiple}
                   className="hidden"
