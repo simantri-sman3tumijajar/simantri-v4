@@ -37,6 +37,7 @@ import {
   validateJpegBase64DataUrl,
   validateVideoElementReady,
 } from '../utils/visionPreprocessor';
+import { preprocessLjkAsasPhoto } from '../utils/ljkAsasVisionPreprocessor';
 
 const AUTO_SEND_STORAGE_KEY = 'simantri_hp_auto_send';
 const LJK_MODE_STORAGE_KEY = 'simantri_hp_ljk_mode';
@@ -124,8 +125,14 @@ export const MobileUploadView: React.FC = () => {
   const [isLjkMode, setIsLjkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = getScannerQueryParams();
-    if (params.get('scanMode') === 'ljk') return true;
+    if (params.get('scanMode') === 'ljk' || params.get('ljkScope') === 'full') return true;
     return localStorage.getItem(LJK_MODE_STORAGE_KEY) === 'true';
+  });
+
+  const [ljkFrameScope, setLjkFrameScope] = useState<'full' | 'bottom'>(() => {
+    if (typeof window === 'undefined') return 'bottom';
+    const params = getScannerQueryParams();
+    return params.get('ljkScope') === 'full' ? 'full' : 'bottom';
   });
 
   const [autoSendAfterCapture, setAutoSendAfterCapture] = useState<boolean>(() => {
@@ -134,7 +141,7 @@ export const MobileUploadView: React.FC = () => {
     if (stored !== null) return stored === 'true';
     const params = getScannerQueryParams();
     // In LJK OMR mode, default to instant auto-send so each snapped sheet beams straight to AI Vision
-    return params.get('scanMode') === 'ljk';
+    return params.get('scanMode') === 'ljk' || params.get('ljkScope') === 'full';
   });
 
   // Live rear-camera viewfinder state (getUserMedia + hardware controls + quality sensor)
@@ -942,22 +949,53 @@ export const MobileUploadView: React.FC = () => {
     setIsCompressing(true);
     setSendSuccess(false);
     try {
-      const targetMode = isLjkMode ? 'ASAS' : 'ASTS';
-      const viewportRoi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
-      const softwareDigitalZoom = hwZoomRange ? 1 : zoomValue;
+      let finalImg = '';
 
-      const processed = await processVisionCapture(video!, {
-        mode: targetMode,
-        roi: viewportRoi,
-        roiElement: roiBoxRef.current,
-        applyRoiCrop: true,
-        safetyPaddingRatio: 0.09,
-        maxDimension: 2048,
-        jpegQuality: 0.94,
-        digitalZoom: softwareDigitalZoom,
-      });
+      if (isLjkMode && ljkFrameScope === 'full') {
+        const vw = video!.videoWidth || 1280;
+        const vh = video!.videoHeight || 960;
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = vw;
+        rawCanvas.height = vh;
+        const rawCtx = rawCanvas.getContext('2d');
+        if (!rawCtx) throw new Error('Kanvas kamera tidak tersedia.');
 
-      const finalImg = processed.roiImageBase64;
+        const softwareDigitalZoom = !hwZoomRange && zoomValue > 1 ? zoomValue : 1;
+        if (softwareDigitalZoom > 1) {
+          const cropW = vw / softwareDigitalZoom;
+          const cropH = vh / softwareDigitalZoom;
+          const sx = (vw - cropW) / 2;
+          const sy = (vh - cropH) / 2;
+          rawCtx.drawImage(video!, sx, sy, cropW, cropH, 0, 0, vw, vh);
+        } else {
+          rawCtx.drawImage(video!, 0, 0, vw, vh);
+        }
+
+        const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.94);
+        const preprocessed = await preprocessLjkAsasPhoto(rawDataUrl, {
+          maxDimension: 1920,
+          jpegQuality: 0.92,
+        });
+        finalImg = preprocessed.originalDataUrl || preprocessed.enhancedDataUrl;
+      } else {
+        const targetMode = isLjkMode ? 'ASAS' : 'ASTS';
+        const viewportRoi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
+        const softwareDigitalZoom = hwZoomRange ? 1 : zoomValue;
+
+        const processed = await processVisionCapture(video!, {
+          mode: targetMode,
+          roi: viewportRoi,
+          roiElement: roiBoxRef.current,
+          applyRoiCrop: true,
+          safetyPaddingRatio: 0.09,
+          maxDimension: 2048,
+          jpegQuality: 0.94,
+          digitalZoom: softwareDigitalZoom,
+        });
+
+        finalImg = processed.roiImageBase64;
+      }
+
       if (!validateJpegBase64DataUrl(finalImg, 1000)) {
         throw new Error('Hasil foto terlalu kecil atau kosong. Coba potret ulang.');
       }
@@ -972,7 +1010,7 @@ export const MobileUploadView: React.FC = () => {
     } finally {
       setIsCompressing(false);
     }
-  }, [isLjkMode, hwZoomRange, zoomValue, autoSendAfterCapture, sendImageListToLaptop]);
+  }, [isLjkMode, ljkFrameScope, hwZoomRange, zoomValue, autoSendAfterCapture, sendImageListToLaptop]);
 
   // Real-time Brightness-Agnostic Clarity & Stability Quality Sensor & Auto-Capture (~0.6s)
   useEffect(() => {
@@ -984,7 +1022,11 @@ export const MobileUploadView: React.FC = () => {
       return;
     }
 
-    const roi = isLjkMode ? ASAS_DEFAULT_ROI : ASTS_DEFAULT_ROI;
+    const roi = isLjkMode
+      ? ljkFrameScope === 'full'
+        ? { x: 0.04, y: 0.04, w: 0.92, h: 0.92 }
+        : ASAS_DEFAULT_ROI
+      : ASTS_DEFAULT_ROI;
     qualityTimerRef.current = window.setInterval(() => {
       const video = videoRef.current;
       if (!validateVideoElementReady(video)) return;
@@ -1014,7 +1056,7 @@ export const MobileUploadView: React.FC = () => {
         qualityTimerRef.current = null;
       }
     };
-  }, [liveCameraActive, isLjkMode, autoCaptureEnabled, isCompressing, isSending, handleCaptureLiveFrame]);
+  }, [liveCameraActive, isLjkMode, ljkFrameScope, autoCaptureEnabled, isCompressing, isSending, handleCaptureLiveFrame]);
 
   const handleCaptureMultiple = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -1026,7 +1068,13 @@ export const MobileUploadView: React.FC = () => {
     try {
       const newImages: string[] = [];
       for (const file of files) {
-        if (isLjkMode) {
+        if (isLjkMode && ljkFrameScope === 'full') {
+          const proc = await preprocessLjkAsasPhoto(file, {
+            maxDimension: 1920,
+            jpegQuality: 0.92,
+          });
+          if (proc.originalDataUrl) newImages.push(proc.originalDataUrl);
+        } else if (isLjkMode) {
           const proc = await processVisionCapture(file, {
             mode: 'ASAS',
             applyRoiCrop: false,
@@ -1193,11 +1241,26 @@ export const MobileUploadView: React.FC = () => {
                       ? 'bg-emerald-600 border-emerald-400 text-white shadow-sm'
                       : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                   }`}
-                  title="Aktifkan resolusi 1600px + kontras pensil 2B & panduan 4 sudut LJK"
+                  title="Aktifkan resolusi 1600px+ & panduan presisi LJK"
                 >
                   <ScanEye className={`w-3.5 h-3.5 ${isLjkMode ? 'text-emerald-100' : 'text-slate-400'}`} />
                   <span>{isLjkMode ? 'Mode LJK OMR HD: AKTIF' : 'Mode LJK OMR HD'}</span>
                 </button>
+
+                {isLjkMode && (
+                  <button
+                    type="button"
+                    onClick={() => setLjkFrameScope((s) => (s === 'full' ? 'bottom' : 'full'))}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                      ljkFrameScope === 'full'
+                        ? 'bg-sky-600 border-sky-400 text-white shadow-sm'
+                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                    }`}
+                    title="Pilih bingkai A4 penuh (4 sudut fiducial + identitas) atau khusus blok bawah 5x10"
+                  >
+                    <span>{ljkFrameScope === 'full' ? 'Bingkai: Full A4 (4 Sudut)' : 'Bingkai: Blok Bawah 5×10'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1366,7 +1429,9 @@ export const MobileUploadView: React.FC = () => {
                 {/* Video Viewport (Click/Tap to Focus) */}
                 <div
                   onClick={handleTapFocus}
-                  className="relative w-full aspect-[4/3] max-h-[60dvh] bg-black flex items-center justify-center overflow-hidden cursor-crosshair"
+                  className={`relative w-full bg-black flex items-center justify-center overflow-hidden cursor-crosshair ${
+                    isLjkMode && ljkFrameScope === 'full' ? 'aspect-[3/4] max-h-[68dvh]' : 'aspect-[4/3] max-h-[60dvh]'
+                  }`}
                 >
                   <video
                     ref={videoRef}
@@ -1392,7 +1457,44 @@ export const MobileUploadView: React.FC = () => {
                   )}
 
                   {/* ROI Overlay */}
-                  {isLjkMode ? (
+                  {isLjkMode && ljkFrameScope === 'full' ? (
+                    <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                      <div
+                        ref={roiBoxRef}
+                        style={{
+                          boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.52)',
+                        }}
+                        className={`absolute inset-[4%] border-2 rounded-xl transition-colors ${
+                          quality.isReadyToCapture ? 'border-emerald-400' : 'border-sky-300/90'
+                        }`}
+                      >
+                        {/* 4 Corner Fiducial Circle Targets */}
+                        <span className="absolute -top-2 -left-2 w-5 h-5 rounded-full border-2 border-emerald-400 bg-slate-950/70 flex items-center justify-center">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        </span>
+                        <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full border-2 border-emerald-400 bg-slate-950/70 flex items-center justify-center">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        </span>
+                        <span className="absolute -bottom-2 -left-2 w-5 h-5 rounded-full border-2 border-emerald-400 bg-slate-950/70 flex items-center justify-center">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        </span>
+                        <span className="absolute -bottom-2 -right-2 w-5 h-5 rounded-full border-2 border-emerald-400 bg-slate-950/70 flex items-center justify-center">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        </span>
+
+                        <div className="absolute top-2 inset-x-3 flex justify-center">
+                          <span className="px-2 py-0.5 rounded bg-slate-950/80 text-emerald-200 text-[9px] font-bold text-center">
+                            Sejajarkan 4 bulatan hitam sudut LJK ke target
+                          </span>
+                        </div>
+                        <div className="absolute top-[60%] inset-x-2 border-t border-dashed border-amber-300/60 flex justify-center">
+                          <span className="-mt-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-amber-200 text-[8px] font-bold">
+                            Area Blok Jawaban (1–50)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : isLjkMode ? (
                     <div className="absolute inset-0 pointer-events-none overflow-hidden">
                       <div
                         ref={roiBoxRef}

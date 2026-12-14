@@ -42,6 +42,8 @@ import { TemplateGuideModal } from './TemplateGuideModal';
 import { TeacherQuestionAssignmentsPanel } from './TeacherQuestionAssignmentsPanel';
 import { SmartImportModal, SmartImportApplyPayload } from './BankSoal/SmartImportModal';
 import { AstsBankDashboard } from './BankSoal/ASTS/AstsBankDashboard';
+import { LjkAsasDesignerView } from './BankSoal/LjkAsasDesignerView';
+import { canManageLjkAsasDesign } from '../types/ljkAsas';
 import { assessmentToAstsBank } from '../types/astsEssay';
 import {
   generateAstsAnswerKeyDocx,
@@ -76,7 +78,7 @@ export const AssessmentBankView: React.FC = () => {
   } = useApp();
   const { t } = useLanguage();
 
-  const [bankTab, setBankTab] = useState<'PACKAGES' | 'ASTS_ESSAY' | 'ASSIGNMENTS'>('PACKAGES');
+  const [bankTab, setBankTab] = useState<'PACKAGES' | 'ASTS_ESSAY' | 'ASSIGNMENTS' | 'DESAIN_LJK_ASAS'>('PACKAGES');
   const [filterType, setFilterType] = useState<ExamFilterType>('ALL');
   const [filterYear, setFilterYear] = useState<string>('ACTIVE');
   const [filterGradeOrClass, setFilterGradeOrClass] = useState<string>('ALL');
@@ -109,6 +111,7 @@ export const AssessmentBankView: React.FC = () => {
   if (!state || !currentUser) return null;
 
   const isAdmin = currentUser.role === 'admin';
+  const canManageLjkDesign = canManageLjkAsasDesign(currentUser);
 
   const assignedSubjects = useMemo(() => {
     const subs = new Set<string>();
@@ -483,9 +486,34 @@ export const AssessmentBankView: React.FC = () => {
               <BookOpen className="w-3.5 h-3.5" />
               <span>Tugas Pembuatan Soal ({state.examManagement?.teacherAssignments?.length || 0})</span>
             </button>
+
+            {canManageLjkDesign && (
+              <button
+                type="button"
+                onClick={() => setBankTab('DESAIN_LJK_ASAS')}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
+                  bankTab === 'DESAIN_LJK_ASAS'
+                    ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200/80'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Desain &amp; Cetak LJK ASAS</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentView('ljk-asas-scanner')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs cursor-pointer whitespace-nowrap"
+              title="Buka Studio Koreksi LJK ASAS Full-Page A4 Berbasis Gemini AI Vision"
+            >
+              <ScanEye className="w-3.5 h-3.5" />
+              <span>Koreksi LJK ASAS (AI)</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsUploadSTSModalOpen(true)}
@@ -526,7 +554,9 @@ export const AssessmentBankView: React.FC = () => {
         </div>
       </div>
 
-      {bankTab === 'ASTS_ESSAY' ? (
+      {bankTab === 'DESAIN_LJK_ASAS' && canManageLjkDesign ? (
+        <LjkAsasDesignerView />
+      ) : bankTab === 'ASTS_ESSAY' ? (
         <AstsBankDashboard />
       ) : bankTab === 'ASSIGNMENTS' ? (
         <TeacherQuestionAssignmentsPanel

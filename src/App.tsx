@@ -18,6 +18,7 @@ const LoginGtkView = lazy(() => import('./components/LoginGtkView').then((m) => 
 const ProctorMonitorDashboard = lazy(() => import('./components/ProctorMonitorDashboard').then((m) => ({ default: m.ProctorMonitorDashboard })));
 const DashboardOverview = lazy(() => import('./components/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
 const MassGradingView = lazy(() => import('./components/MassGradingView').then((m) => ({ default: m.MassGradingView })));
+const LjkAsasScannerStudio = lazy(() => import('./components/LjkAsasScannerStudio').then((m) => ({ default: m.LjkAsasScannerStudio })));
 const AssessmentBankView = lazy(() => import('./components/AssessmentBankView').then((m) => ({ default: m.AssessmentBankView })));
 const ItemAnalysisView = lazy(() => import('./components/ItemAnalysisView').then((m) => ({ default: m.ItemAnalysisView })));
 const RaportSTSView = lazy(() => import('./components/RaportSTSView').then((m) => ({ default: m.RaportSTSView })));
@@ -422,6 +423,7 @@ const MainAppLayout: React.FC = () => {
     const sumatifExclusiveViews = [
       'assessments',
       'mass-grading',
+      'ljk-asas-scanner',
       'item-analysis',
       'raport-sts',
       'student-grades',
@@ -500,6 +502,7 @@ const MainAppLayout: React.FC = () => {
         'bk-akuntabilitas',
         'assessments',
         'mass-grading',
+        'ljk-asas-scanner',
         'student-grades',
         'item-analysis',
         'berita-acara',
@@ -628,6 +631,7 @@ const MainAppLayout: React.FC = () => {
         const restrictedForGuruBK = [
           'assessments',
           'mass-grading',
+          'ljk-asas-scanner',
           'item-analysis',
           'berita-acara',
           'raport-sts',
@@ -898,6 +902,7 @@ const MainAppLayout: React.FC = () => {
                   {currentView === 'exam-proctor-mobile' && isSupervisorAccessibleNow && <MobileProctorMonitorView />}
                   {(currentView === 'proctor-monitor' || currentView === 'exam-proctor-monitor') && isSupervisorAccessibleNow && <ProctorMonitorDashboard />}
                   {currentView === 'mass-grading' && <MassGradingView />}
+                  {currentView === 'ljk-asas-scanner' && <LjkAsasScannerStudio />}
                   {currentView === 'assessments' && <AssessmentBankView />}
                   {currentView === 'item-analysis' && <ItemAnalysisView />}
                   {currentView === 'berita-acara' && <BeritaAcaraView />}

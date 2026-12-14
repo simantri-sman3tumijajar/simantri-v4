@@ -9,6 +9,7 @@ import {
 
 export type WebRtcStatus = 'idle' | 'initializing' | 'listening' | 'connected' | 'disconnected' | 'error';
 export type ScannerMode = 'default' | 'ljk';
+export type LjkScopeMode = 'bottom' | 'full';
 
 export interface ScannerChannelStates {
   localBus: boolean;
@@ -171,6 +172,7 @@ class WebRtcSessionManager {
 
   private peerId: string = '';
   private scanMode: ScannerMode = 'default';
+  private ljkScope: LjkScopeMode = 'bottom';
   private qrCodeUrl: string = '';
   private mobileUploadUrl: string = '';
   private status: WebRtcStatus = 'idle';
@@ -266,6 +268,19 @@ class WebRtcSessionManager {
     }
   }
 
+  public getLjkScope(): LjkScopeMode {
+    return this.ljkScope;
+  }
+
+  public setLjkScope(scope: LjkScopeMode): void {
+    if (this.ljkScope === scope && this.qrCodeUrl) return;
+    this.ljkScope = scope;
+    if (this.peerId) {
+      this.refreshQrSync(this.peerId);
+      this.recomputeConnectionStatus(true);
+    }
+  }
+
   public getQrCodeUrl(): string {
     if (!this.qrCodeUrl && this.peerId) {
       this.refreshQrSync(this.peerId);
@@ -297,7 +312,8 @@ class WebRtcSessionManager {
     // Always anchor QR scanner URL at origin root (/) so QR matrix stays minimal & bypasses staff route paths
     const basePath = `${window.location.origin}/`;
     const modeParam = this.scanMode === 'ljk' ? '&scanMode=ljk' : '';
-    const url = `${basePath}?mode=scanner&sessionId=${encodeURIComponent(roomId)}${modeParam}`;
+    const scopeParam = this.scanMode === 'ljk' && this.ljkScope === 'full' ? '&ljkScope=full' : '';
+    const url = `${basePath}?mode=scanner&sessionId=${encodeURIComponent(roomId)}${modeParam}${scopeParam}`;
     this.mobileUploadUrl = url;
     this.qrCodeUrl = buildQrSvgDataUrl(url);
   }

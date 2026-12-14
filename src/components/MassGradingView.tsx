@@ -4166,6 +4166,16 @@ export const MassGradingView: React.FC = () => {
                         <span className="whitespace-nowrap">Buka Kamera WebRTC</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => setCurrentView('ljk-asas-scanner')}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] lg:min-h-0 rounded-xl bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors max-w-full"
+                      title="Buka Studio Full LJK ASAS A4 (Deteksi 4 Sudut, Identitas Nama/Nomor & Jawaban Otomatis)"
+                    >
+                      <ScanEye className="w-3.5 h-3.5 shrink-0" />
+                      <span className="whitespace-nowrap">Studio Full LJK ASAS (4 Sudut &amp; Identitas)</span>
+                    </button>
                   </div>
                 </div>
 

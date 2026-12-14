@@ -488,6 +488,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   badge: 'AI Vision',
                 },
                 {
+                  id: 'ljk-asas-scanner',
+                  label: 'Koreksi LJK ASAS (AI)',
+                  desc: 'Scan LJK 4-sudut via HP/Bridge & Gemini AI',
+                  icon: ScanEye,
+                  badge: 'LJK Full',
+                },
+                {
                   id: 'student-grades',
                   label: 'Daftar Nilai Siswa & Roster',
                   desc: 'Rekapitulasi nilai & ketuntasan siswa',

@@ -5299,6 +5299,234 @@ Setiap elemen item berisi:
   }
 });
 
+// 5j-full. Full-Page LJK ASAS Template-Aware Scanner (Identitas + Mapel + Prodi + Kode + Grid Jawaban + 4 Fiducial Anchors)
+app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) => {
+  try {
+    const {
+      imageBase64,
+      originalImageBase64,
+      templateConfig,
+      fallbackSubjectName = '',
+    } = req.body || {};
+
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Foto LJK ASAS belum tersedia atau format gambar tidak valid.',
+      });
+    }
+
+    const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
+    if (!optBase64 || optBase64.length <= 1000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ukuran foto LJK terlalu kecil atau kosong. Silakan potret ulang dengan jelas.',
+      });
+    }
+
+    const rawSoalCount = Number(templateConfig?.jumlahSoal);
+    const activeCount = rawSoalCount === 30 || rawSoalCount === 40 || rawSoalCount === 50 ? rawSoalCount : 50;
+    const opsiMode = templateConfig?.opsiJawaban === 'A-D' ? 'A-D' : 'A-E';
+    const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
+
+    const daftarMapel: string[] =
+      Array.isArray(templateConfig?.mataPelajaran) && templateConfig.mataPelajaran.length > 0
+        ? templateConfig.mataPelajaran.map((m: any) => String(m).trim()).filter(Boolean)
+        : [
+            'P. Agama Islam',
+            'P. Agama Kristen',
+            'PPKn',
+            'Bahasa Indonesia',
+            'Bahasa Inggris',
+            'Matematika',
+            'Penjas Orkes',
+            'Sejarah Indonesia',
+            'Geografi Peminatan',
+            'Fisika Peminatan',
+            'Ekonomi Peminatan',
+            'Biologi Peminatan',
+            'Pend. Anti Korupsi',
+            'Bahasa Daerah Lampung',
+            'Prakarya dan KWU',
+            'Koding dan KI',
+            'Seni Rupa',
+            'Seni Musik',
+          ];
+
+    const daftarProdi: string[] =
+      Array.isArray(templateConfig?.progStudiList) && templateConfig.progStudiList.length > 0
+        ? templateConfig.progStudiList.map((p: any) => String(p).trim()).filter(Boolean)
+        : ['IPA', 'IPS'];
+
+    const daftarKode: string[] =
+      Array.isArray(templateConfig?.kodeSoalList) && templateConfig.kodeSoalList.length > 0
+        ? templateConfig.kodeSoalList.map((k: any) => String(k).trim()).filter(Boolean)
+        : ['A', 'B'];
+
+    const parts: any[] = [
+      { text: '[Citra LJK ASAS Utama (Pre-Processed Adaptive Contrast)]' },
+      { inlineData: { mimeType: optMime, data: optBase64 } },
+    ];
+
+    if (originalImageBase64 && typeof originalImageBase64 === 'string') {
+      const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
+      if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
+        parts.push({ text: '[Citra LJK ASAS Asli (Cross-Check Arsiran Tipis / Bekas Hapusan)]' });
+        parts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
+      }
+    }
+
+    const systemInstruction = `Anda adalah Mesin Computer Vision OMR Presisi Tinggi khusus Lembar Jawaban Komputer (LJK) ASAS siMantri.
+Tugas Anda mengekstrak seluruh identitas peserta DAN seluruh jawaban pilihan ganda secara super teliti, toleran terhadap tinta template LJK warna apa pun (hitam, merah, biru, hijau, oranye/ochre, ungu), serta toleran terhadap kertas sedikit miring atau berbayang.
+
+ATURAN PEMBACAAN MUTLAK:
+1. KALIBRASI 4 TITIK JANGKAR (FIDUCIAL MARKERS):
+   - Temukan 4 bulatan hitam pekat (#000000) di LUAR kotak utama (2 di kiri/kanan atas, 2 di kiri/kanan bawah) untuk memastikan orientasi tegak lurus & pemetaan kolom/baris yang presisi.
+2. IDENTITAS PESERTA (CROSS-CHECK TULISAN TANGAN & BULATAN):
+   - NAMA PESERTA (kiri tengah, 21 kolom x 26 baris A–Z): Baca huruf kapital tulisan tangan di kotak atas DAN bulatan A–Z di bawahnya. Gabungkan menjadi nama lengkap dengan spasi wajar (contoh: "AJI MUFANDI").
+   - NOMOR PESERTA (tengah atas, format XX-XXX-XXX-X): Baca kotak tulisan tangan & bulatan 0–9 di bawahnya.
+   - TGL LAHIR (kanan atas, 6 kolom DD-MM-YY): Format "DD-MM-YY" (atau "" jika kosong).
+   - MATA PELAJARAN: Cocokkan bulatan yang dihitamkan terhadap daftar mapel aktif berikut: ${JSON.stringify(daftarMapel)}. Jika kosong/ragu, isi ""${fallbackSubjectName ? ` (referensi mapel ujian saat ini: "${fallbackSubjectName}")` : ''}.
+   - PROG STUDI: Cocokkan terhadap ${JSON.stringify(daftarProdi)} (atau "" jika kosong).
+   - KODE SOAL: Cocokkan terhadap ${JSON.stringify(daftarKode)} (atau "" jika kosong).
+3. GRID JAWABAN (${activeCount} SOAL, OPSI ${opsiMode}):
+   - Tersusun per kolom vertikal berisi 10 soal (1–10, 11–20, 21–30${activeCount >= 40 ? ', 31–40' : ''}${activeCount === 50 ? ', 41–50' : ''}).
+   - Jangan tertukar baris/kolom! Evaluasi posisi bulatan kiri-ke-kanan (${validChoices.join(', ')}).
+   - Klasifikasi status per nomor:
+     * "FILLED": 1 bulatan jelas terisi (hitam penuh 2B, arsiran pensil, silang, atau centang) -> pilihan = "${validChoices.join('"/"')}".
+     * "EMPTY": semua bulatan kosong -> pilihan = "EMPTY".
+     * "ERASED_SMUDGE": ada bekas hapusan tebal/kotor atau arsiran sangat tipis meragukan -> pilihan = huruf tergelap atau "EMPTY", confidence_score rendah (< 0.72).
+     * "DOUBLE": >= 2 bulatan dihitamkan setara tanpa coretan batal -> pilihan = "DOUBLE", confidence_score <= 0.6.
+   - Kembalikan TEPAT nomor 1 sampai ${activeCount} secara berurutan pada array "jawaban".`;
+
+    const prompt = `Ekstrak seluruh data LJK ASAS pada gambar terlampir sesuai konfigurasi template aktif:
+- Jumlah Soal Aktif: ${activeCount} (nomor 1 s.d. ${activeCount})
+- Opsi Jawaban Sah: ${opsiMode}
+- Daftar Mapel Template: ${daftarMapel.join(', ')}
+- Daftar Prog Studi: ${daftarProdi.join(', ')}
+- Daftar Kode Soal: ${daftarKode.join(', ')}
+
+Kembalikan JSON sesuai skema dengan confidence_score bernilai desimal 0.0 sampai 1.0.`;
+
+    parts.push({ text: prompt });
+
+    const { response, responseText, usedModel } = await generateContentWithFallback({
+      preferredModel: 'gemini-4-hydrogen',
+      contents: { parts },
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            nama_peserta: { type: Type.STRING },
+            nomor_peserta: { type: Type.STRING },
+            tgl_lahir: { type: Type.STRING },
+            mata_pelajaran: { type: Type.STRING },
+            prog_studi: { type: Type.STRING },
+            kode_soal: { type: Type.STRING },
+            kualitas_gambar: { type: Type.STRING },
+            catatan_umum: { type: Type.STRING },
+            jawaban: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  pilihan: { type: Type.STRING },
+                  status: { type: Type.STRING },
+                  confidence_score: { type: Type.NUMBER },
+                  catatan: { type: Type.STRING },
+                },
+                required: ['nomor', 'pilihan', 'status', 'confidence_score'],
+              },
+            },
+          },
+          required: ['nama_peserta', 'nomor_peserta', 'mata_pelajaran', 'jawaban', 'kualitas_gambar'],
+        },
+      },
+    });
+
+    const parsed = safeParseGeminiJson<any>(responseText || extractGeminiResponseText(response), {});
+    const rawItems: any[] = Array.isArray(parsed.jawaban) ? parsed.jawaban : [];
+    const itemByNum = new Map<number, any>();
+    for (const it of rawItems) {
+      const n = Number(it?.nomor);
+      if (Number.isInteger(n) && n >= 1 && n <= activeCount && !itemByNum.has(n)) {
+        itemByNum.set(n, it);
+      }
+    }
+
+    const normalizedAnswers = [];
+    for (let q = 1; q <= activeCount; q++) {
+      const raw = itemByNum.get(q) || {};
+      const rawChoice = String(raw.pilihan ?? '').trim().toUpperCase();
+      const rawStatus = String(raw.status ?? '').trim().toUpperCase();
+      let rawConf = Number(raw.confidence_score);
+      if (!Number.isFinite(rawConf)) rawConf = 0.85;
+      if (rawConf > 1) rawConf = rawConf / 100;
+      rawConf = Math.max(0, Math.min(1, Number(rawConf.toFixed(2))));
+
+      let pilihan: 'A' | 'B' | 'C' | 'D' | 'E' | null | 'DOUBLE' = null;
+      let status: 'FILLED' | 'EMPTY' | 'ERASED_SMUDGE' | 'DOUBLE' = 'EMPTY';
+
+      if (rawStatus === 'DOUBLE' || rawChoice === 'DOUBLE' || rawChoice === 'GANDA' || rawChoice === 'G') {
+        pilihan = 'DOUBLE';
+        status = 'DOUBLE';
+        rawConf = Math.min(rawConf, 0.6);
+      } else if (validChoices.includes(rawChoice)) {
+        pilihan = rawChoice as 'A' | 'B' | 'C' | 'D' | 'E';
+        status = rawStatus === 'ERASED_SMUDGE' ? 'ERASED_SMUDGE' : 'FILLED';
+      } else if (rawStatus === 'ERASED_SMUDGE') {
+        pilihan = null;
+        status = 'ERASED_SMUDGE';
+        rawConf = Math.min(rawConf, 0.65);
+      } else {
+        pilihan = null;
+        status = 'EMPTY';
+      }
+
+      normalizedAnswers.push({
+        nomor: q,
+        pilihan,
+        status,
+        confidence_score: pilihan === null && status === 'EMPTY' ? Math.max(0.8, rawConf) : rawConf,
+        catatan: String(raw.catatan || '').trim(),
+      });
+    }
+
+    const qualityRaw = String(parsed.kualitas_gambar || 'BAIK').trim().toUpperCase();
+    const kualitas_gambar: 'BAIK' | 'CUKUP' | 'KURANG' =
+      qualityRaw === 'KURANG' ? 'KURANG' : qualityRaw === 'CUKUP' ? 'CUKUP' : 'BAIK';
+
+    return res.json({
+      success: true,
+      usedModel,
+      data: {
+        nama_peserta: String(parsed.nama_peserta || '').trim().toUpperCase(),
+        nomor_peserta: String(parsed.nomor_peserta || '').trim(),
+        tgl_lahir: String(parsed.tgl_lahir || '').trim(),
+        mata_pelajaran: String(parsed.mata_pelajaran || fallbackSubjectName || '').trim(),
+        prog_studi: String(parsed.prog_studi || '').trim().toUpperCase(),
+        kode_soal: String(parsed.kode_soal || '').trim().toUpperCase(),
+        jawaban: normalizedAnswers,
+        kualitas_gambar,
+        catatan_umum: String(parsed.catatan_umum || '').trim(),
+      },
+    });
+  } catch (err: any) {
+    console.error('[Gemini Scan LJK ASAS Full Error]:', err);
+    const errMsg = err?.message || String(err);
+    const friendlyMessage =
+      errMsg.includes('GEMINI_API_KEY') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
+        ? 'API Key Gemini belum aktif atau tidak valid. Silakan periksa konfigurasi di menu Settings > Secrets.'
+        : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
+        ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
+        : 'Gagal memindai LJK ASAS penuh dengan Gemini AI Vision: ' + (errMsg || 'Kesalahan jaringan');
+    return res.status(500).json({ success: false, message: friendlyMessage });
+  }
+});
+
 // 5k. AI Feedback Synthesizer & Actionable Improvement Prompt Generator Endpoint
 app.post('/api/gemini/synthesize-feedback', async (req: Request, res: Response) => {
   try {

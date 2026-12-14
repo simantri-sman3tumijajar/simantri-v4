@@ -422,6 +422,46 @@ tr {
     display: none !important;
     visibility: hidden !important;
   }
+
+  body.printing-ljk-a4 {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-ljk-a4 > *:not(#ljk-a4-print-portal) {
+    display: none !important;
+  }
+
+  body.printing-ljk-a4 #ljk-a4-print-portal {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    z-index: 99999 !important;
+    overflow: hidden !important;
+  }
 }
+
+@page ljkA4Page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+.ljk-a4-print-page {
+  page: ljkA4Page;
+  width: 210mm;
+  height: 297mm;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
 
 

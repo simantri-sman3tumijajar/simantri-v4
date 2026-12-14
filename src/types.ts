@@ -1,4 +1,6 @@
 import type { AstsEssayBank } from './types/astsEssay';
+import type { LjkAsasTemplateConfig } from './types/ljkAsas';
+export { canManageLjkAsasDesign } from './types/ljkAsas';
 
 export interface SchoolInfo {
   provinsiText: string;
@@ -71,6 +73,7 @@ export interface SchoolInfo {
     updatedAt?: string;
     updatedBy?: string;
   };
+  ljkAsasTemplateConfig?: LjkAsasTemplateConfig;
 }
 
 export type TeacherRole =
