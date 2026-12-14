@@ -103,6 +103,8 @@ import { PDFPreviewModal } from './PDFPreviewModal';
 import { PermanentLockConfirmModal } from './PermanentLockConfirmModal';
 import { HistoricalLegerImportModal } from './HistoricalLegerImportModal';
 import { HistoricalLegerImportRecord } from '../types';
+import { parseSafeGradeInput } from '../utils/unifiedPersistenceEngine';
+import { mergeEntityFieldLevelLWW } from '../lib/sync-engine/conflictResolver';
 
 const formatSyncTimestampID = (iso?: string): string => {
   if (!iso) return '-';
@@ -244,6 +246,7 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     updateSchoolInfo,
     setCurrentView,
     setSelectedModule,
+    hydrationStatus,
   } = useApp();
   const school: SchoolInfo = state.schoolInfo || {};
   const isAdmin = Boolean(
@@ -308,8 +311,11 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
   // Kelas X warning confirmation modal for Export when >3 students score 78/79
   const [pendingExportAction, setPendingExportAction] = useState<(() => Promise<void> | void) | null>(null);
 
-  // Autosave tracking for draft
+  // Autosave tracking for draft (fast 350ms + unmount/visibility flush)
   const autosaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingAutosaveSheetRef = useRef<SubjectGradeRecapSheet | null>(null);
+  const isDirtyLocalRef = useRef<boolean>(false);
+  const prevSheetIdRef = useRef<string>('');
   const [isAutosaving, setIsAutosaving] = useState(false);
   const [lastAutosavedTime, setLastAutosavedTime] = useState<string>('');
 
@@ -497,11 +503,51 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     };
   });
 
-  // Re-sync sheet state when filter parameters change or students change
+  const sheetRef = useRef<SubjectGradeRecapSheet>(sheet);
+  sheetRef.current = sheet;
+
+  // Re-sync sheet state when filter parameters, hydration, or gradeRecapSheets change
   useEffect(() => {
+    const isSwitchingSheet = prevSheetIdRef.current !== '' && prevSheetIdRef.current !== sheetId;
+    if (isSwitchingSheet) {
+      if (pendingAutosaveSheetRef.current && hydrationStatus.isHydrated) {
+        const pendingOld = pendingAutosaveSheetRef.current;
+        pendingAutosaveSheetRef.current = null;
+        if (autosaveTimerRef.current) {
+          clearTimeout(autosaveTimerRef.current);
+          autosaveTimerRef.current = null;
+        }
+        void saveGradeRecapSheet(
+          {
+            ...pendingOld,
+            statusLock: pendingOld.isFinalLocked ? 'FINAL' : 'DRAFT',
+            isDraftSaved: true,
+            lastAutosavedAt: new Date().toISOString(),
+            updatedAtMs: Date.now(),
+          },
+          true
+        );
+      }
+      isDirtyLocalRef.current = false;
+    }
+    prevSheetIdRef.current = sheetId;
+
     const existing = state.gradeRecapSheets?.find((s) => s.id === sheetId);
+    if (!hydrationStatus.isHydrated && !existing) {
+      return;
+    }
+
     if (existing) {
-      const recMap = new Map(existing.studentRecords.map((r) => [r.studentId, r]));
+      const existingMs =
+        typeof existing.updatedAtMs === 'number' && existing.updatedAtMs > 0
+          ? existing.updatedAtMs
+          : Date.parse(existing.updatedAt || '') || Date.now();
+      const baseSheet: SubjectGradeRecapSheet =
+        !isSwitchingSheet && isDirtyLocalRef.current && sheetRef.current?.id === sheetId
+          ? mergeEntityFieldLevelLWW(sheetRef.current, existing, existingMs, existing._lastTxId || '')
+          : existing;
+
+      const recMap = new Map((baseSheet.studentRecords || []).map((r) => [r.studentId, r]));
       const updatedRecords = studentsInClass.map((st) => {
         if (recMap.has(st.id)) {
           const rec = recMap.get(st.id)!;
@@ -528,18 +574,20 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
         };
       });
 
-      const resolvedCount = Math.max(1, existing.activeTPCount || 6);
-      setSheet({
-        ...existing,
+      const resolvedCount = Math.max(1, baseSheet.activeTPCount || 6);
+      const nextSheet: SubjectGradeRecapSheet = {
+        ...baseSheet,
         activeTPCount: resolvedCount,
-        tpConfigs: normalizeTPConfigs(existing.tpConfigs, resolvedCount),
-        tanggalCetak: existing.tanggalCetak || 'Desember 2026',
+        tpConfigs: normalizeTPConfigs(baseSheet.tpConfigs, resolvedCount),
+        tanggalCetak: baseSheet.tanggalCetak || 'Desember 2026',
         studentRecords: updatedRecords,
         guruName: teacherForSubject.name,
         guruNip: teacherForSubject.nip,
-      });
-    } else {
-      setSheet({
+      };
+      sheetRef.current = nextSheet;
+      setSheet(nextSheet);
+    } else if (hydrationStatus.isHydrated) {
+      const freshSheet: SubjectGradeRecapSheet = {
         id: sheetId,
         tahunAjaran,
         semester,
@@ -579,15 +627,33 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           nisn: st.nisn,
           nis: st.nis || st.examParticipantNumber || '',
           tpScores: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
+          tpAchievements: { 'TP-1': null, 'TP-2': null, 'TP-3': null, 'TP-4': null, 'TP-5': null, 'TP-6': null },
           ptsScore: null,
           pasScore: null,
           absenCount: 0,
           nilaiDeal: null,
         })),
         updatedAt: new Date().toISOString(),
-      });
+        updatedAtMs: Date.now(),
+      };
+      sheetRef.current = freshSheet;
+      setSheet(freshSheet);
     }
-  }, [sheetId, tahunAjaran, semester, selectedClass, selectedSubject, studentsInClass, teacherForSubject, school.kktpDefault, fase, defaultTPConfigs]);
+  }, [
+    sheetId,
+    tahunAjaran,
+    semester,
+    selectedClass,
+    selectedSubject,
+    studentsInClass,
+    teacherForSubject,
+    school.kktpDefault,
+    fase,
+    defaultTPConfigs,
+    state.gradeRecapSheets,
+    hydrationStatus.isHydrated,
+    saveGradeRecapSheet,
+  ]);
 
   // Modal States
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -843,31 +909,82 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     return { totalStudents, filledCount, avgScore, highestScore, lowestScore };
   }, [sheet.studentRecords, calculateStudentAverages]);
 
-  // Debounced Autosave for Draft Status (or Admin Override Edit)
+  // Debounced Autosave for Draft Status (350ms fast local persistence + flush on hide/unmount)
   const triggerDebouncedAutosave = useCallback(
     (updatedSheet: SubjectGradeRecapSheet) => {
+      if (!hydrationStatus.isHydrated) return;
       if (updatedSheet.isFinalLocked && !(isAdmin && adminOverrideEdit)) return;
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
+      pendingAutosaveSheetRef.current = updatedSheet;
+      isDirtyLocalRef.current = true;
       setIsAutosaving(true);
       autosaveTimerRef.current = setTimeout(async () => {
+        const toSave = pendingAutosaveSheetRef.current || updatedSheet;
+        pendingAutosaveSheetRef.current = null;
         try {
+          const nowMs = Date.now();
           const draftSheet: SubjectGradeRecapSheet = {
-            ...updatedSheet,
-            statusLock: updatedSheet.isFinalLocked ? 'FINAL' : 'DRAFT',
+            ...toSave,
+            statusLock: toSave.isFinalLocked ? 'FINAL' : 'DRAFT',
             isDraftSaved: true,
-            lastAutosavedAt: new Date().toISOString(),
+            lastAutosavedAt: new Date(nowMs).toISOString(),
+            updatedAtMs: Math.max(Number(toSave.updatedAtMs) || 0, nowMs),
           };
           await saveGradeRecapSheet(draftSheet, true);
+          isDirtyLocalRef.current = false;
           setLastAutosavedTime(new Date().toLocaleTimeString('id-ID'));
         } finally {
           setIsAutosaving(false);
         }
-      }, 1500);
+      }, 350);
     },
-    [saveGradeRecapSheet, isAdmin, adminOverrideEdit]
+    [hydrationStatus.isHydrated, saveGradeRecapSheet, isAdmin, adminOverrideEdit]
   );
+
+  // Flush pending Rekap Nilai edits immediately on tab hide, pagehide, or component unmount
+  useEffect(() => {
+    const flushPendingSheet = () => {
+      if (!hydrationStatus.isHydrated) return;
+      const pending = pendingAutosaveSheetRef.current;
+      if (!pending) return;
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      pendingAutosaveSheetRef.current = null;
+      const nowMs = Date.now();
+      void saveGradeRecapSheet(
+        {
+          ...pending,
+          statusLock: pending.isFinalLocked ? 'FINAL' : 'DRAFT',
+          isDraftSaved: true,
+          lastAutosavedAt: new Date(nowMs).toISOString(),
+          updatedAtMs: Math.max(Number(pending.updatedAtMs) || 0, nowMs),
+        },
+        true
+      ).finally(() => {
+        isDirtyLocalRef.current = false;
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSheet();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushPendingSheet);
+    window.addEventListener('beforeunload', flushPendingSheet);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushPendingSheet);
+      window.removeEventListener('beforeunload', flushPendingSheet);
+      flushPendingSheet();
+    };
+  }, [hydrationStatus.isHydrated, saveGradeRecapSheet]);
 
   // Manual Draft Save Button Handler (or Admin Override Save)
   const handleSaveDraftManual = async () => {
@@ -1627,27 +1744,38 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
 
     const totalPertemuan = sheetCalc.totalAbsenPertemuan;
     const maxAbsenInput = totalPertemuan > 0 ? totalPertemuan : 100;
-    const numVal =
-      value.trim() === ''
-        ? null
-        : field === 'ABSEN'
-        ? Math.max(0, Math.min(maxAbsenInput, Number(value) || 0))
-        : Math.max(0, Math.min(100, Number(value) || 0));
+    const numVal = parseSafeGradeInput(value, {
+      min: 0,
+      max: field === 'ABSEN' ? maxAbsenInput : 100,
+      round: field === 'DEAL',
+    });
 
+    // Never coerce partial/NaN/invalid text into 0
+    if (numVal === undefined) {
+      return;
+    }
+
+    const nowMs = Date.now();
     const updatedRecords = sheet.studentRecords.map((r) => {
       if (r.studentId !== studentId) return r;
       const newManualFlags = { ...(r.manualFlags || {}), [field]: true };
+      const prevFts = { ...(r._fieldTimestamps || {}) };
 
       if (field === 'PTS') {
-        return { ...r, ptsScore: numVal, manualFlags: newManualFlags };
+        prevFts.ptsScore = nowMs;
+        return { ...r, ptsScore: numVal, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (field === 'PAS') {
-        return { ...r, pasScore: numVal, manualFlags: newManualFlags };
+        prevFts.pasScore = nowMs;
+        return { ...r, pasScore: numVal, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (field === 'ABSEN') {
-        return { ...r, absenCount: numVal, manualFlags: newManualFlags };
+        prevFts.absenCount = nowMs;
+        return { ...r, absenCount: numVal, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (field === 'DEAL') {
-        return { ...r, nilaiDeal: numVal !== null ? Math.round(numVal) : null, manualFlags: newManualFlags };
+        prevFts.nilaiDeal = nowMs;
+        return { ...r, nilaiDeal: numVal, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (field.startsWith('TP-') || field.startsWith('TP')) {
         const key = field.startsWith('TP-') ? field : `TP-${field.replace('TP', '').trim()}`;
+        prevFts[`tpScores.${key}`] = nowMs;
         return {
           ...r,
           tpScores: {
@@ -1655,18 +1783,27 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             [key]: numVal,
           },
           manualFlags: { ...newManualFlags, [key]: true },
+          updatedAtMs: nowMs,
+          _fieldTimestamps: prevFts,
         };
       }
       return r;
     });
 
-    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      studentRecords: updatedRecords,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+    };
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
     triggerDebouncedAutosave(updatedSheet);
   };
 
   // Automatic real-time synchronization effect from Portal Absensi -> Rekap Nilai (W9 & Kolom O)
   useEffect(() => {
+    if (!hydrationStatus.isHydrated) return;
     if (isSheetFinalLocked || isLocked) return;
     if (sheet.attendanceSyncConfig?.autoSyncEnabled === false) return;
     if (!sheet.studentRecords || sheet.studentRecords.length === 0) return;
@@ -1703,17 +1840,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       lastSyncedAt: portalAttendanceSync.syncedAt,
     };
 
+    const nowMs = Date.now();
     const updatedSheet: SubjectGradeRecapSheet = {
       ...sheet,
       totalAbsenPertemuan: targetTotalPertemuan,
       attendanceSyncConfig: nextConfig,
       studentRecords: updatedRecords,
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
     };
 
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
     triggerDebouncedAutosave(updatedSheet);
   }, [
+    hydrationStatus.isHydrated,
     portalAttendanceSync,
     isSheetFinalLocked,
     isLocked,
@@ -1922,14 +2063,24 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return;
     }
 
-    const val = Math.max(0, Math.min(100, Number(batchScoreVal) || 0));
+    const parsed = parseSafeGradeInput(batchScoreVal, { min: 0, max: 100 });
+    if (parsed === undefined || parsed === null) {
+      showToast('Nilai Tidak Valid', 'Masukkan nilai angka antara 0 sampai 100.', 'warning');
+      return;
+    }
+    const val = parsed;
+    const nowMs = Date.now();
     const updatedRecords = sheet.studentRecords.map((r) => {
       const newManualFlags = { ...(r.manualFlags || {}), [batchTargetCol]: true };
+      const prevFts = { ...(r._fieldTimestamps || {}) };
       if (batchTargetCol === 'PTS') {
-        return { ...r, ptsScore: val, manualFlags: newManualFlags };
+        prevFts.ptsScore = nowMs;
+        return { ...r, ptsScore: val, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (batchTargetCol === 'PAS') {
-        return { ...r, pasScore: val, manualFlags: newManualFlags };
+        prevFts.pasScore = nowMs;
+        return { ...r, pasScore: val, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else {
+        prevFts[`tpScores.${batchTargetCol}`] = nowMs;
         return {
           ...r,
           tpScores: {
@@ -1937,12 +2088,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
             [batchTargetCol]: val,
           },
           manualFlags: newManualFlags,
+          updatedAtMs: nowMs,
+          _fieldTimestamps: prevFts,
         };
       }
     });
 
-    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      studentRecords: updatedRecords,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+    };
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
+    isDirtyLocalRef.current = false;
     saveGradeRecapSheet(updatedSheet);
     setIsManualBatchModalOpen(false);
     showToast('Isi Nilai Seragam Sukses', `Kolom ${batchTargetCol} berhasil diisi dengan nilai ${val} untuk seluruh siswa.`, 'success');
@@ -1966,25 +2126,30 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       .filter((l) => l.length > 0);
 
     const parsedScores = lines.map((line) => {
-      const firstNum = line.split(/[\t,; ]+/).find((p) => !isNaN(Number(p)) && p.trim() !== '');
+      const firstNum = line.split(/[\t,; ]+/).find((p) => !isNaN(Number(p.replace(',', '.'))) && p.trim() !== '');
       if (firstNum !== undefined) {
-        const val = Number(firstNum);
-        return Math.max(0, Math.min(100, val));
+        const parsed = parseSafeGradeInput(firstNum, { min: 0, max: 100 });
+        return parsed === undefined ? null : parsed;
       }
       return null;
     });
 
     let assignedCount = 0;
+    const nowMs = Date.now();
     const updatedRecords = sheet.studentRecords.map((r, idx) => {
       const val = parsedScores[idx];
       if (val !== undefined && val !== null) {
         assignedCount++;
         const newManualFlags = { ...(r.manualFlags || {}), [pasteTargetCol]: true };
+        const prevFts = { ...(r._fieldTimestamps || {}) };
         if (pasteTargetCol === 'PTS') {
-          return { ...r, ptsScore: val, manualFlags: newManualFlags };
+          prevFts.ptsScore = nowMs;
+          return { ...r, ptsScore: val, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
         } else if (pasteTargetCol === 'PAS') {
-          return { ...r, pasScore: val, manualFlags: newManualFlags };
+          prevFts.pasScore = nowMs;
+          return { ...r, pasScore: val, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
         } else {
+          prevFts[`tpScores.${pasteTargetCol}`] = nowMs;
           return {
             ...r,
             tpScores: {
@@ -1992,14 +2157,23 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
               [pasteTargetCol]: val,
             },
             manualFlags: newManualFlags,
+            updatedAtMs: nowMs,
+            _fieldTimestamps: prevFts,
           };
         }
       }
       return r;
     });
 
-    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      studentRecords: updatedRecords,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+    };
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
+    isDirtyLocalRef.current = false;
     saveGradeRecapSheet(updatedSheet);
     setPasteExcelText('');
     setIsManualBatchModalOpen(false);
@@ -2016,17 +2190,22 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return;
     }
 
+    const nowMs = Date.now();
     const updatedRecords = sheet.studentRecords.map((r) => {
       const newSyncSources = { ...(r.syncSources || {}) };
       const newManualFlags = { ...(r.manualFlags || {}) };
+      const prevFts = { ...(r._fieldTimestamps || {}) };
       delete newSyncSources[colKey];
       delete newManualFlags[colKey];
 
       if (colKey === 'PTS') {
-        return { ...r, ptsScore: null, syncSources: newSyncSources, manualFlags: newManualFlags };
+        prevFts.ptsScore = nowMs;
+        return { ...r, ptsScore: null, syncSources: newSyncSources, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else if (colKey === 'PAS') {
-        return { ...r, pasScore: null, syncSources: newSyncSources, manualFlags: newManualFlags };
+        prevFts.pasScore = nowMs;
+        return { ...r, pasScore: null, syncSources: newSyncSources, manualFlags: newManualFlags, updatedAtMs: nowMs, _fieldTimestamps: prevFts };
       } else {
+        prevFts[`tpScores.${colKey}`] = nowMs;
         return {
           ...r,
           tpScores: {
@@ -2035,12 +2214,21 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
           },
           syncSources: newSyncSources,
           manualFlags: newManualFlags,
+          updatedAtMs: nowMs,
+          _fieldTimestamps: prevFts,
         };
       }
     });
 
-    const updatedSheet = { ...sheet, studentRecords: updatedRecords, updatedAt: new Date().toISOString() };
+    const updatedSheet: SubjectGradeRecapSheet = {
+      ...sheet,
+      studentRecords: updatedRecords,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+    };
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
+    isDirtyLocalRef.current = false;
     saveGradeRecapSheet(updatedSheet);
     setIsManualBatchModalOpen(false);
     showToast('Kolom Dikosongkan', `Nilai pada kolom ${colKey} berhasil dikosongkan.`, 'info');
@@ -2057,20 +2245,29 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
       return;
     }
 
+    const nowMs = Date.now();
     const updatedRecords = sheet.studentRecords.map((r) => {
       if (r.studentId !== studentId) return r;
       const currentAch = r.tpAchievements?.[tpKey] || null;
       const nextAch = currentAch === target ? null : target;
       const newMap = { ...(r.tpAchievements || {}), [tpKey]: nextAch };
-      return { ...r, tpAchievements: newMap };
+      return {
+        ...r,
+        tpAchievements: newMap,
+        updatedAtMs: nowMs,
+        _fieldTimestamps: { ...(r._fieldTimestamps || {}), tpAchievements: nowMs },
+      };
     });
 
-    const updatedSheet = {
+    const updatedSheet: SubjectGradeRecapSheet = {
       ...sheet,
       studentRecords: updatedRecords,
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
     };
+    sheetRef.current = updatedSheet;
     setSheet(updatedSheet);
+    isDirtyLocalRef.current = false;
     saveGradeRecapSheet(updatedSheet);
   };
 
@@ -3727,15 +3924,19 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                           disabled={isLockedOrFinal}
                           value={sheet.totalAbsenPertemuan ?? 0}
                           onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 120, round: true });
+                            if (parsed === undefined) return;
+                            const val = parsed ?? 0;
                             const updated: SubjectGradeRecapSheet = {
                               ...sheet,
                               totalAbsenPertemuan: val,
+                              updatedAtMs: Date.now(),
                               attendanceSyncConfig: {
                                 ...(sheet.attendanceSyncConfig || {}),
                                 isTotalAbsenManual: true,
                               },
                             };
+                            sheetRef.current = updated;
                             setSheet(updated);
                             saveGradeRecapSheet(updated);
                           }}
@@ -6433,7 +6634,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         min={0}
                         max={100}
                         value={batchScoreVal}
-                        onChange={(e) => setBatchScoreVal(Number(e.target.value) || 0)}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setBatchScoreVal(parsed ?? 0);
+                        }}
                         className="w-full p-2 bg-white border border-slate-300 rounded-xl font-black text-slate-950 text-center text-xs"
                       />
                     </div>
@@ -6530,7 +6734,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <input
                         type="number"
                         value={sheet.weightTPPercent ?? 50}
-                        onChange={(e) => setSheet({ ...sheet, weightTPPercent: Number(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setSheet({ ...sheet, weightTPPercent: parsed ?? 0, updatedAtMs: Date.now() });
+                        }}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
@@ -6539,7 +6746,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <input
                         type="number"
                         value={sheet.weightSemesterPercent ?? 30}
-                        onChange={(e) => setSheet({ ...sheet, weightSemesterPercent: Number(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setSheet({ ...sheet, weightSemesterPercent: parsed ?? 0, updatedAtMs: Date.now() });
+                        }}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
@@ -6548,7 +6758,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <input
                         type="number"
                         value={sheet.weightAbsenPercent ?? 20}
-                        onChange={(e) => setSheet({ ...sheet, weightAbsenPercent: Number(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setSheet({ ...sheet, weightAbsenPercent: parsed ?? 0, updatedAtMs: Date.now() });
+                        }}
                         className="w-full p-2 bg-white border border-sky-300 rounded-lg font-bold text-sky-950 text-center text-sm"
                       />
                     </div>
@@ -6563,7 +6776,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <input
                         type="number"
                         value={sheet.weightPTSPercent ?? 50}
-                        onChange={(e) => setSheet({ ...sheet, weightPTSPercent: Number(e.target.value) || 50 })}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setSheet({ ...sheet, weightPTSPercent: parsed ?? 0, updatedAtMs: Date.now() });
+                        }}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
@@ -6572,7 +6788,10 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                       <input
                         type="number"
                         value={sheet.weightPASPercent ?? 50}
-                        onChange={(e) => setSheet({ ...sheet, weightPASPercent: Number(e.target.value) || 50 })}
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 100 });
+                          if (parsed !== undefined) setSheet({ ...sheet, weightPASPercent: parsed ?? 0, updatedAtMs: Date.now() });
+                        }}
                         className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 text-center text-sm"
                       />
                     </div>
@@ -6583,16 +6802,19 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
                         min={0}
                         disabled={!isTotalAbsenManual && isAutoAbsenEnabled}
                         value={sheet.totalAbsenPertemuan ?? 0}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const parsed = parseSafeGradeInput(e.target.value, { min: 0, max: 365, round: true });
+                          if (parsed === undefined) return;
                           setSheet({
                             ...sheet,
-                            totalAbsenPertemuan: Math.max(0, Number(e.target.value) || 0),
+                            totalAbsenPertemuan: parsed ?? 0,
+                            updatedAtMs: Date.now(),
                             attendanceSyncConfig: {
                               ...(sheet.attendanceSyncConfig || {}),
                               isTotalAbsenManual: true,
                             },
-                          })
-                        }
+                          });
+                        }}
                         className="w-full p-2 bg-white border border-sky-300 rounded-lg font-bold text-sky-950 text-center text-sm disabled:bg-sky-100/70"
                       />
                     </div>

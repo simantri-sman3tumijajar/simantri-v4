@@ -904,9 +904,19 @@ function mergeSubmissions(existing: any, incoming: any): any {
     }
   });
 
-  // Prefer submission that has official AI / teacher evaluation over draft status, unless incoming has explicit items or newer timestamp
-  const isExistingGraded = existing.statusKoreksi?.startsWith('Sudah Dikoreksi') || existing.statusKoreksi?.startsWith('Sudah Diverifikasi') || (existing.nilaiAkhir !== undefined && existing.nilaiAkhir > 0 && !existing.statusKoreksi?.includes('Draf'));
-  const isIncomingGraded = incoming.statusKoreksi?.startsWith('Sudah Dikoreksi') || incoming.statusKoreksi?.startsWith('Sudah Diverifikasi') || (incoming.nilaiAkhir !== undefined && incoming.nilaiAkhir > 0 && !incoming.statusKoreksi?.includes('Draf'));
+  // Prefer submission that has official AI / teacher evaluation over draft status (including legitimate score 0!)
+  const isExistingGraded = Boolean(
+    existing.statusKoreksi?.startsWith('Sudah Dikoreksi') ||
+    existing.statusKoreksi?.startsWith('Sudah Diverifikasi') ||
+    existing.status === 'final' ||
+    (typeof existing.nilaiAkhir === 'number' && !existing.statusKoreksi?.includes('Draf'))
+  );
+  const isIncomingGraded = Boolean(
+    incoming.statusKoreksi?.startsWith('Sudah Dikoreksi') ||
+    incoming.statusKoreksi?.startsWith('Sudah Diverifikasi') ||
+    incoming.status === 'final' ||
+    (typeof incoming.nilaiAkhir === 'number' && !incoming.statusKoreksi?.includes('Draf'))
+  );
 
   let baseObj = incoming;
   if (isExistingGraded && !isIncomingGraded) {
@@ -918,7 +928,7 @@ function mergeSubmissions(existing: any, incoming: any): any {
   }
 
   // Once a submission is graded, purge bulky photo sheets to prevent storage overflow and error
-  const isGradedOverall = isExistingGraded || isIncomingGraded || (baseObj.nilaiAkhir !== undefined && baseObj.nilaiAkhir > 0);
+  const isGradedOverall = isExistingGraded || isIncomingGraded;
 
   return {
     ...existing,
@@ -1102,6 +1112,7 @@ function mergeFullState(current: any, incoming: any) {
   }
   let assessments = Array.from(asmMap.values());
 
+  const incomingFallbackMs = Number(incoming.updatedAtMs) || (incoming.lastUpdated ? Date.parse(incoming.lastUpdated) || Date.now() : Date.now());
   const mergeArrayById = (existingArr: any[], incomingArr: any[]) => {
     const map = new Map<string, any>();
     (existingArr || []).forEach((item: any) => {
@@ -1113,7 +1124,12 @@ function mergeFullState(current: any, incoming: any) {
       incomingArr.forEach((item: any) => {
         if (item && item.id && !deletedSet.has(item.id) && !isDummyRecord(item.id)) {
           const ex = map.get(item.id);
-          map.set(item.id, ex ? { ...ex, ...item } : item);
+          if (!ex) {
+            map.set(item.id, item);
+          } else {
+            const itemMs = Number(item.updatedAtMs) || (item.updatedAt ? Date.parse(item.updatedAt) || incomingFallbackMs : incomingFallbackMs);
+            map.set(item.id, mergeEntityFieldLevelLWW(ex, item, itemMs, String(item._lastTxId || ''), item._fieldTimestamps));
+          }
         }
       });
     }
@@ -1392,7 +1408,9 @@ app.post('/api/state/patch', (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: 'Slice dan data/delta wajib disertakan untuk delta patch.' });
       }
 
-      const updatedAtMs = Math.max(Date.now(), Number(metadata?.updatedAtMs) || Number(metadata?.timestamp) || 0);
+      const nowServerMs = Date.now();
+      const rawClientMs = Number(metadata?.updatedAtMs) || Number(metadata?.timestamp) || 0;
+      const updatedAtMs = rawClientMs > 0 ? Math.min(nowServerMs + 60000, rawClientMs) : nowServerMs;
       const txId = String(payload?.txId || metadata?.txId || metadata?.id || `tx_${updatedAtMs}_${Math.random().toString(36).slice(2, 8)}`);
       const deviceId = String(payload?.deviceId || metadata?.deviceId || 'remote');
       const tabId = String(payload?.tabId || metadata?.tabId || 'remote');
@@ -1483,7 +1501,9 @@ app.post('/api/state/batch-patch', (req: Request, res: Response) => {
         const { slice, data, delta, entityId, action, fieldTimestamps } = item || {};
         if (!slice || (data === undefined && delta === undefined)) continue;
 
-        const itemMs = Math.max(Date.now(), Number(item.updatedAtMs) || Number(item.timestamp) || Date.now());
+        const nowBatchMs = Date.now();
+        const rawItemMs = Number(item.updatedAtMs) || Number(item.timestamp) || 0;
+        const itemMs = rawItemMs > 0 ? Math.min(nowBatchMs + 60000, rawItemMs) : nowBatchMs;
         const txId = String(item.txId || item.id || `tx_batch_${itemMs}_${i}`);
         if (committedTxIds.has(txId)) continue;
 

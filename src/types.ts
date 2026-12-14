@@ -626,6 +626,9 @@ export interface Submission {
   finalizedAt?: string;
   reviewNotes?: string;
   activityLogs?: StudentActivityLogItem[];
+  updatedAtMs?: number;
+  _fieldTimestamps?: Record<string, number>;
+  _lastTxId?: string;
 }
 
 export interface QuestionWeightsConfig {
@@ -675,6 +678,10 @@ export interface Assessment {
   kertasSize?: 'F4' | 'A4'; // Ukuran kertas default cetak/export naskah
   renderAksaraAsImage?: boolean; // Opsi render Aksara Lampung sebagai gambar HD saat export Word
   astsEssayBank?: AstsEssayBank; // Data terstruktur khusus Bank Soal ASTS/STS Essay
+  updatedAt?: string;
+  updatedAtMs?: number;
+  _fieldTimestamps?: Record<string, number>;
+  _lastTxId?: string;
 }
 
 export interface ArchivedState {
@@ -1449,6 +1456,9 @@ export interface StudentGradeRecord {
   tingkatKode?: string; // e.g. "16" from column D (NILRPT)
   nisn?: string;
   nis?: string;
+  updatedAtMs?: number;
+  _fieldTimestamps?: Record<string, number>;
+  _lastTxId?: string;
 }
 
 export interface ERaporMetadata {
@@ -1496,6 +1506,9 @@ export interface SubjectGradeRecapSheet {
   finalizedNote?: string;
   lastAutosavedAt?: string;
   isDraftSaved?: boolean;
+  updatedAtMs?: number;
+  _fieldTimestamps?: Record<string, number>;
+  _lastTxId?: string;
 }
 
 export interface HistoricalLegerStudentRow {

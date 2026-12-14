@@ -10,6 +10,7 @@ import React, {
 import { useApp } from './AppContext';
 import { upsertStoreRecord, deleteStoreRecord, subscribeStoreCollection } from '../utils/localRealtimeStore';
 import { smartNetworkAdapter } from '../utils/networkAdapter';
+import { networkAdaptiveEngine } from '../lib/sync-engine/networkAdaptiveEngine';
 import {
   safeSetItem,
   safeGetItem,
@@ -335,8 +336,8 @@ export const AutosaveProvider: React.FC<{ children: ReactNode }> = ({ children }
         delete pendingDataRef.current[key];
       } else {
         setIsSaving(true);
-        // Smart Adaptive Debounce based on internet speed (1.8s - 4.5s)
-        const debounceDelay = Math.max(1800, smartNetworkAdapter.getProfile().autosaveDebounceMs);
+        // Fast 350ms-500ms local debounce so offline refresh/tab close never drops drafts
+        const debounceDelay = Math.min(500, Math.max(350, smartNetworkAdapter.getProfile().autosaveDebounceMs || 350));
         debounceTimersRef.current[key] = setTimeout(() => {
           flushDraftToStorage(key, moduleName, data);
           delete pendingDataRef.current[key];
@@ -484,6 +485,10 @@ export const AutosaveProvider: React.FC<{ children: ReactNode }> = ({ children }
           isDirty: true,
         };
 
+        // Keep full draft in memory cache & IndexedDB (including captured images)
+        fullDraftMemoryCache.set(k, entry);
+        saveItemToIndexedDB(STORAGE_KEY_PREFIX + k, entry).catch(() => {});
+
         // Strip heavy images from localStorage payload
         let lightweightData = item.data;
         if (lightweightData && typeof lightweightData === 'object' && Array.isArray(lightweightData.capturedImages)) {
@@ -514,7 +519,7 @@ export const AutosaveProvider: React.FC<{ children: ReactNode }> = ({ children }
         console.error('Flush error during unload:', e);
       }
     });
-  }, [currentUser?.id]);
+  }, [currentUser?.id, fullDraftMemoryCache]);
 
   // Setup BroadcastChannel for Sync-Lock & Multi-Tab Realtime Messaging
   useEffect(() => {
@@ -657,10 +662,11 @@ export const AutosaveProvider: React.FC<{ children: ReactNode }> = ({ children }
       } catch (e) {}
 
       try {
-        const cachedState = localStorage.getItem('smantri_cloud_state');
-        if (cachedState && typeof navigator !== 'undefined' && navigator.sendBeacon) {
-          const blob = new Blob([cachedState], { type: 'application/json' });
-          navigator.sendBeacon('/api/state/sync', blob);
+        // Safe delta-only Outbox beacon on teardown (never overwrites full server state!)
+        const batchPayload = networkAdaptiveEngine.buildBeaconBatchPayload();
+        if (batchPayload && typeof navigator !== 'undefined' && navigator.onLine && navigator.sendBeacon) {
+          const blob = new Blob([JSON.stringify(batchPayload)], { type: 'application/json' });
+          navigator.sendBeacon('/api/state/batch-patch', blob);
         }
       } catch (e) {}
     };

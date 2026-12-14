@@ -37,6 +37,22 @@ import {
   saveStateToIndexedDB,
   getStateFromIndexedDB,
 } from '../utils/safeStorage';
+import {
+  HydrationLifecycle,
+  SyncUiStatus,
+  RollingSnapshotMeta,
+  getUnifiedStateFromIDB,
+  saveUnifiedStateToIDB,
+  validateSafeStateTransition,
+  migrateLegacyStateTimestamps,
+  isPopulatedAppState,
+  countPopulatedGrades,
+  getActiveOutboxProtection,
+  mergeRemoteStateWithOutboxProtection,
+  createRollingSnapshot,
+  listRollingSnapshotsMeta,
+  getRollingSnapshotById,
+} from '../utils/unifiedPersistenceEngine';
 import masterDb from '../data/permanentMasterDatabase.json';
 import { getStudentCbtCredentials } from '../utils/cbtCredentialHelper';
 import {
@@ -76,6 +92,12 @@ interface AppContextType {
   isOnline: boolean;
   lastSyncTime: string | null;
   cloudSyncStatus: 'synced' | 'syncing' | 'offline';
+  hydrationStatus: HydrationLifecycle;
+  syncUiStatus: SyncUiStatus;
+  pendingMutationCount: number;
+  failedMutationCount: number;
+  rollingSnapshots: RollingSnapshotMeta[];
+  restoreRollingSnapshot: (snapshotId: string) => Promise<boolean>;
   forceCloudSync: () => Promise<void>;
   syncEngineMetrics: SyncEngineMetrics;
   setSyncDataSaverPreference: (pref: 'auto' | 'ultra_saver' | 'balanced' | 'full_speed') => void;
@@ -459,55 +481,152 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
-  // Hydrate asynchronously from IndexedDB for unlimited offline retention without quota limits
+  const [hydrationStatus, setHydrationStatus] = useState<HydrationLifecycle>({
+    isHydrating: true,
+    isHydrated: false,
+    hasLoadedFromLocal: false,
+    hasSyncedWithCloud: false,
+  });
+  const hydrationStatusRef = useRef<HydrationLifecycle>(hydrationStatus);
+  hydrationStatusRef.current = hydrationStatus;
+
+  const [pendingMutationCount, setPendingMutationCount] = useState<number>(() =>
+    networkAdaptiveEngine.getPendingQueueCount()
+  );
+  const [failedMutationCount, setFailedMutationCount] = useState<number>(() =>
+    networkAdaptiveEngine.getFailedQueueCount()
+  );
+  const [rollingSnapshots, setRollingSnapshots] = useState<RollingSnapshotMeta[]>([]);
+
+  // Subscribe to NetworkAdaptiveEngine queue counters so Header UI reflects real-time Outbox counts
   useEffect(() => {
-    getStateFromIndexedDB()
-      .then((idbState) => {
-        if (idbState && typeof idbState === 'object' && (idbState.version || 0) > (stateRef.current?.version || 0)) {
-          const delSet = new Set<string>([
-            ...(stateRef.current?.deletedIds || []),
-            ...(Array.isArray(idbState.deletedIds) ? idbState.deletedIds : [])
-          ]);
-          const cachedPhotos = getCachedTeacherPhotos();
-          if (Array.isArray(idbState.students)) {
-            idbState.students = idbState.students.filter((s: any) => s && !delSet.has(s.id) && !isDummyRecord(s?.id));
-          }
-          if (Array.isArray(idbState.classes)) {
-            idbState.classes = idbState.classes.filter((c: any) => c && !delSet.has(c.id) && !isDummyRecord(c?.id));
-          }
-          if (Array.isArray(idbState.subjects)) {
-            idbState.subjects = idbState.subjects.filter((sbj: any) => sbj && !delSet.has(sbj.id) && !isDummyRecord(sbj?.id));
-          }
-          if (Array.isArray(idbState.assessments)) {
-            idbState.assessments = idbState.assessments.filter((a: any) => a && !delSet.has(a.id) && !isDummyRecord(a?.id));
-          }
-          if (Array.isArray(idbState.teachers)) {
-            idbState.teachers = idbState.teachers
-              .filter((t: any) => t && !delSet.has(t.id) && !isDummyRecord(t?.id))
-              .map((t: any) => (!t.fotoUrl && cachedPhotos[t.id] ? { ...t, fotoUrl: cachedPhotos[t.id] } : t));
-          }
-          if (Array.isArray(idbState.bkProfiles)) {
-            idbState.bkProfiles = idbState.bkProfiles.filter((p: any) => p && !delSet.has(p.id) && !isDummyRecord(p?.id));
-          }
-          if (Array.isArray(idbState.bkEmotionLogs)) {
-            idbState.bkEmotionLogs = idbState.bkEmotionLogs.filter((e: any) => e && !delSet.has(e.id) && !isDummyRecord(e?.id));
-          }
-          if (Array.isArray(idbState.bkReferrals)) {
-            idbState.bkReferrals = idbState.bkReferrals.filter((r: any) => r && !delSet.has(r.id) && !isDummyRecord(r?.id));
-          }
-          if (Array.isArray(idbState.bkCounselingLogs)) {
-            idbState.bkCounselingLogs = idbState.bkCounselingLogs.filter((c: any) => c && !delSet.has(c.id) && !isDummyRecord(c?.id));
-          }
-          if (Array.isArray(idbState.bkHabitLogs)) {
-            idbState.bkHabitLogs = idbState.bkHabitLogs.filter((h: any) => h && !delSet.has(h.id) && !isDummyRecord(h?.id));
-          }
-          idbState.deletedIds = Array.from(delSet);
-          stateRef.current = idbState;
-          setState(idbState);
-          safeSetItem('smantri_cloud_state', JSON.stringify(cleanStateForLocalStorage(idbState)));
+    const syncCounts = () => {
+      setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+      setFailedMutationCount(networkAdaptiveEngine.getFailedQueueCount());
+    };
+    syncCounts();
+    const unsub = networkAdaptiveEngine.subscribe(() => {
+      syncCounts();
+    });
+    return unsub;
+  }, []);
+
+  // Hydrate asynchronously from Unified IndexedDB (Single Source of Truth) BEFORE enabling auto-saves or cloud pulls
+  useEffect(() => {
+    let active = true;
+    const hydrateFromLocalIDB = async () => {
+      try {
+        const [unifiedState, legacyIdbState] = await Promise.all([
+          getUnifiedStateFromIDB(),
+          getStateFromIndexedDB(),
+        ]);
+
+        if (!active) return;
+
+        // Pick richest/newest state between Unified IDB and Legacy IDB
+        let idbState: AppState | null = null;
+        if (unifiedState && legacyIdbState) {
+          const uVer = Number(unifiedState.version) || 0;
+          const lVer = Number(legacyIdbState.version) || 0;
+          const uTime = unifiedState.lastUpdated ? Date.parse(unifiedState.lastUpdated) || 0 : 0;
+          const lTime = legacyIdbState.lastUpdated ? Date.parse(legacyIdbState.lastUpdated) || 0 : 0;
+          idbState =
+            uVer > lVer || (uVer === lVer && uTime >= lTime) ? unifiedState : legacyIdbState;
+        } else {
+          idbState = unifiedState || legacyIdbState;
         }
-      })
-      .catch(() => {});
+
+        if (idbState && typeof idbState === 'object') {
+          const cur = stateRef.current;
+          const curVer = Number(cur?.version) || 0;
+          const idbVer = Number(idbState.version) || 0;
+          const curGrades = countPopulatedGrades(cur);
+          const idbGrades = countPopulatedGrades(idbState);
+          const idbPopulated = isPopulatedAppState(idbState);
+          const curPopulated = isPopulatedAppState(cur);
+          const curTime = cur?.lastUpdated ? Date.parse(cur.lastUpdated) || 0 : 0;
+          const idbTime = idbState.lastUpdated ? Date.parse(idbState.lastUpdated) || 0 : 0;
+
+          const shouldAdoptIDB =
+            idbVer >= curVer ||
+            idbTime >= curTime ||
+            idbGrades > curGrades ||
+            (idbPopulated && !curPopulated);
+
+          if (shouldAdoptIDB) {
+            const migrated = migrateLegacyStateTimestamps(idbState);
+            const delSet = new Set<string>([
+              ...(cur?.deletedIds || []),
+              ...(Array.isArray(migrated.deletedIds) ? migrated.deletedIds : []),
+            ]);
+            const cachedPhotos = getCachedTeacherPhotos();
+            if (Array.isArray(migrated.students)) {
+              migrated.students = migrated.students.filter((s: any) => s && !delSet.has(s.id) && !isDummyRecord(s?.id));
+            }
+            if (Array.isArray(migrated.classes)) {
+              migrated.classes = migrated.classes.filter((c: any) => c && !delSet.has(c.id) && !isDummyRecord(c?.id));
+            }
+            if (Array.isArray(migrated.subjects)) {
+              migrated.subjects = migrated.subjects.filter((sbj: any) => sbj && !delSet.has(sbj.id) && !isDummyRecord(sbj?.id));
+            }
+            if (Array.isArray(migrated.assessments)) {
+              migrated.assessments = migrated.assessments.filter((a: any) => a && !delSet.has(a.id) && !isDummyRecord(a?.id));
+            }
+            if (Array.isArray(migrated.teachers)) {
+              migrated.teachers = migrated.teachers
+                .filter((t: any) => t && !delSet.has(t.id) && !isDummyRecord(t?.id))
+                .map((t: any) => (!t.fotoUrl && cachedPhotos[t.id] ? { ...t, fotoUrl: cachedPhotos[t.id] } : t));
+            }
+            if (Array.isArray(migrated.bkProfiles)) {
+              migrated.bkProfiles = migrated.bkProfiles.filter((p: any) => p && !delSet.has(p.id) && !isDummyRecord(p?.id));
+            }
+            if (Array.isArray(migrated.bkEmotionLogs)) {
+              migrated.bkEmotionLogs = migrated.bkEmotionLogs.filter((e: any) => e && !delSet.has(e.id) && !isDummyRecord(e?.id));
+            }
+            if (Array.isArray(migrated.bkReferrals)) {
+              migrated.bkReferrals = migrated.bkReferrals.filter((r: any) => r && !delSet.has(r.id) && !isDummyRecord(r?.id));
+            }
+            if (Array.isArray(migrated.bkCounselingLogs)) {
+              migrated.bkCounselingLogs = migrated.bkCounselingLogs.filter((c: any) => c && !delSet.has(c.id) && !isDummyRecord(c?.id));
+            }
+            if (Array.isArray(migrated.bkHabitLogs)) {
+              migrated.bkHabitLogs = migrated.bkHabitLogs.filter((h: any) => h && !delSet.has(h.id) && !isDummyRecord(h?.id));
+            }
+            migrated.deletedIds = Array.from(delSet);
+            const cleanHydrated = normalizeStateSubjects(deduplicateAppState(migrated));
+            stateRef.current = cleanHydrated;
+            setState(cleanHydrated);
+            safeSetItem('smantri_cloud_state', JSON.stringify(cleanStateForLocalStorage(cleanHydrated)));
+            await saveUnifiedStateToIDB(cleanHydrated);
+            await createRollingSnapshot(cleanHydrated, 'boot_hydration', { minIntervalMs: 0 });
+          }
+        } else if (stateRef.current && isPopulatedAppState(stateRef.current)) {
+          await saveUnifiedStateToIDB(stateRef.current);
+        }
+
+        const snaps = await listRollingSnapshotsMeta();
+        if (active) setRollingSnapshots(snaps);
+      } catch (err) {
+        console.warn('[HydrationGuard] Local IDB hydration error:', err);
+      } finally {
+        if (active) {
+          const nextHydration: HydrationLifecycle = {
+            isHydrating: false,
+            isHydrated: true,
+            hasLoadedFromLocal: true,
+            hasSyncedWithCloud: hasHydratedFromCloudRef.current,
+          };
+          hydrationStatusRef.current = nextHydration;
+          setHydrationStatus(nextHydration);
+          setLoading(false);
+        }
+      }
+    };
+
+    hydrateFromLocalIDB();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const [currentUser, setCurrentUserState] = useState<Teacher | null>(() => {
@@ -715,15 +834,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Centralized local state persistence helper:
   // - Strips heavy base64 images before writing to localStorage
   // - Never throws QuotaExceededError
-  // - Saves full state (with images) to IndexedDB with virtually unlimited capacity
+  // - Saves full state (with images & timestamps) to Unified IndexedDB + Legacy IDB
   const persistLocalState = useCallback((newState: AppState) => {
     try {
-      const lightweight = cleanStateForLocalStorage(newState);
+      const migrated = migrateLegacyStateTimestamps(newState);
+      const lightweight = cleanStateForLocalStorage(migrated);
       safeSetItem('smantri_cloud_state', JSON.stringify(lightweight));
-      saveStateToIndexedDB(newState).catch(() => {});
+      saveUnifiedStateToIDB(migrated).catch(() => {});
+      saveStateToIndexedDB(migrated).catch(() => {});
+      createRollingSnapshot(migrated, 'auto_checkpoint', { minIntervalMs: 120000 })
+        .then((created) => {
+          if (created) {
+            listRollingSnapshotsMeta().then(setRollingSnapshots).catch(() => {});
+          }
+        })
+        .catch(() => {});
       const activeUserId = currentUserRef.current?.id || safeGetItem('smantri_user_id');
-      if (activeUserId && Array.isArray(newState.teachers)) {
-        const matched = newState.teachers.find((t) => t.id === activeUserId);
+      if (activeUserId && Array.isArray(migrated.teachers)) {
+        const matched = migrated.teachers.find((t) => t.id === activeUserId);
         if (matched) {
           const serialized = JSON.stringify(matched);
           safeSetItem('smantri_user_profile', serialized);
@@ -738,19 +866,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Sync state to cloud backend server with reliable immediate persistence & adaptive background execution
-  const syncStateToServer = useCallback(async (incomingState: AppState, immediate: boolean = false, sliceHint: StateSliceName = 'all') => {
+  // Sync state to cloud backend server with Hydration Guard, Zero-Reset Guard, and persistent Outbox
+  const syncStateToServer = useCallback(async (
+    incomingState: AppState,
+    immediate: boolean = false,
+    sliceHint: StateSliceName = 'all',
+    options?: { explicitAction?: boolean }
+  ) => {
     const prev = stateRef.current;
+
+    // 0a. Strict Hydration Guard: Block auto-saves / pushes before local IDB finishes hydrating
+    if (!hydrationStatusRef.current.isHydrated && !options?.explicitAction) {
+      console.warn('[HydrationGuard] Blocked premature save/sync before local hydration completed.');
+      return Promise.resolve(false);
+    }
+
+    // 0b. Zero-Reset & Destructive Overwrite Guard: Reject suspicious mass empty / reset-to-zero mutations
+    const safetyCheck = validateSafeStateTransition(prev, incomingState, {
+      isHydrated: hydrationStatusRef.current.isHydrated,
+      explicitAction: options?.explicitAction,
+    });
+    if (!safetyCheck.allowed) {
+      console.error('[ZeroResetGuard]', safetyCheck.reason);
+      return Promise.resolve(false);
+    }
+
     const curVer = Number(prev?.version) || 1;
     const targetVer = Math.max(curVer + 1, (Number(incomingState.version) || 1) + 1);
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
-    const newState: AppState = {
+    const newState: AppState = migrateLegacyStateTimestamps({
       ...incomingState,
       version: targetVer,
       lastUpdated: nowIso,
-    };
+    });
 
     let effectiveSlice: StateSliceName = sliceHint;
     let multiChangedSlices: StateSliceName[] = [];
@@ -820,6 +970,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? computeDeltaPatch((prev as any)[effectiveSlice], slicePayload, nowMs, txId)
         : undefined;
 
+    const singleTouchedEntityId =
+      deltaPatch?.mode === 'delta'
+        ? (deltaPatch.entityPatches?.length === 1 && !deltaPatch.upserts?.length
+            ? String(deltaPatch.entityPatches[0].id)
+            : deltaPatch.upserts?.length === 1 && !deltaPatch.entityPatches?.length
+            ? String(deltaPatch.upserts[0].id)
+            : undefined)
+        : undefined;
+
     const syncEvt = {
       metadata: {
         id: txId,
@@ -833,6 +992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       payload: {
         slice: effectiveSlice,
+        entityId: singleTouchedEntityId,
         action: 'PATCH' as const,
         data: slicePayload,
         delta: deltaPatch,
@@ -889,6 +1049,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const slPayload = (newState as any)[sl];
         const slTxId = generateTxId(myDeviceId);
         const slDelta = computeDeltaPatch((prev as any)[sl], slPayload, nowMs, slTxId);
+        const slEntityId =
+          slDelta?.mode === 'delta'
+            ? (slDelta.entityPatches?.length === 1 && !slDelta.upserts?.length
+                ? String(slDelta.entityPatches[0].id)
+                : slDelta.upserts?.length === 1 && !slDelta.entityPatches?.length
+                ? String(slDelta.upserts[0].id)
+                : undefined)
+            : undefined;
         const slEvt = {
           metadata: {
             id: slTxId,
@@ -902,6 +1070,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
           payload: {
             slice: sl,
+            entityId: slEntityId,
             action: 'PATCH' as const,
             data: slPayload,
             delta: slDelta,
@@ -913,9 +1082,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       Promise.allSettled(promises)
         .then(() => {
-          const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-          setLastSyncTime(timeNow);
-          safeSetItem('smantri_last_synced_time', timeNow);
+          setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+          setFailedMutationCount(networkAdaptiveEngine.getFailedQueueCount());
+          if (networkAdaptiveEngine.getPendingQueueCount() === 0 && networkAdaptiveEngine.getFailedQueueCount() === 0) {
+            const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            setLastSyncTime(timeNow);
+            safeSetItem('smantri_last_synced_time', timeNow);
+          }
           safeRemoveItem('smantri_pending_sync');
         })
         .finally(() => {
@@ -949,9 +1122,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       networkAdaptiveEngine
         .enqueueMutation(syncEvt, syncPriority, { immediate })
         .then(() => {
-          const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-          setLastSyncTime(timeNow);
-          safeSetItem('smantri_last_synced_time', timeNow);
+          setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+          setFailedMutationCount(networkAdaptiveEngine.getFailedQueueCount());
+          if (networkAdaptiveEngine.getPendingQueueCount() === 0 && networkAdaptiveEngine.getFailedQueueCount() === 0) {
+            const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            setLastSyncTime(timeNow);
+            safeSetItem('smantri_last_synced_time', timeNow);
+          }
           safeRemoveItem('smantri_pending_sync');
         })
         .catch(() => {})
@@ -1385,29 +1562,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Helper to instantly load latest local state from storage for cross-tab sync
+  // Helper to safely load latest local state from localStorage ONLY when no un-synced Outbox changes exist and localStorage is strictly newer
   const reloadFromLocalStorage = useCallback(() => {
+    if (networkAdaptiveEngine.getPendingQueueCount() > 0) return;
     const rawLocal = safeGetItem('smantri_cloud_state') || safeGetItem('smantri_app_state');
     if (rawLocal) {
       try {
         const parsed = JSON.parse(rawLocal);
         if (parsed && typeof parsed === 'object') {
-          const curVer = stateRef.current?.version || 0;
+          const cur = stateRef.current;
+          const curVer = cur?.version || 0;
           const localVer = parsed.version || 0;
-          if (!stateRef.current || localVer >= curVer || parsed.lastUpdated !== stateRef.current?.lastUpdated) {
+          if (!cur || localVer > curVer) {
             const cachedPhotos = getCachedTeacherPhotos();
             if (Array.isArray(parsed.teachers)) {
               parsed.teachers = parsed.teachers.map((t: Teacher) =>
                 !t.fotoUrl && cachedPhotos[t.id] ? { ...t, fotoUrl: cachedPhotos[t.id] } : t
               );
             }
-            let cleanCached = deduplicateAppState(parsed);
+            // Preserve local scannedImages that were stripped from localStorage
+            if (cur && Array.isArray(parsed.assessments) && Array.isArray(cur.assessments)) {
+              const localSubImgs = new Map<string, { scannedImage?: string; scannedImages?: string[] }>();
+              cur.assessments.forEach((asm) => {
+                (asm.submissions || []).forEach((sub) => {
+                  if (sub.scannedImage || (sub.scannedImages && sub.scannedImages.length > 0)) {
+                    localSubImgs.set(`${asm.id}_${sub.studentId}`, {
+                      scannedImage: sub.scannedImage,
+                      scannedImages: sub.scannedImages,
+                    });
+                  }
+                });
+              });
+              parsed.assessments = parsed.assessments.map((a: any) => ({
+                ...a,
+                submissions: Array.isArray(a.submissions)
+                  ? a.submissions.map((sub: any) => {
+                      const imgs = localSubImgs.get(`${a.id}_${sub.studentId}`);
+                      return imgs
+                        ? { ...sub, scannedImage: sub.scannedImage || imgs.scannedImage, scannedImages: sub.scannedImages || imgs.scannedImages }
+                        : sub;
+                    })
+                  : a.submissions,
+              }));
+            }
+            let cleanCached = deduplicateAppState(migrateLegacyStateTimestamps(parsed));
             cleanCached = normalizeStateSubjects(cleanCached);
             stateRef.current = cleanCached;
             setState(cleanCached);
-            const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-            setLastSyncTime(timeNow);
-            safeSetItem('smantri_last_synced_time', timeNow);
 
             const savedUserId = safeGetItem('smantri_user_id') || sessionStorage.getItem('smantri_user_id');
             if (savedUserId && cleanCached.teachers) {
@@ -1424,8 +1625,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Fetch state from cloud server so Android, Tablet, Chromebook & Laptop always have identical data
+  // Fetch state from cloud server while strictly respecting Hydration Guard and Outbox Priority
   const refreshState = useCallback(async (silent = false, forceLocalReload = false, forceCloudCheck = false) => {
+    // Wait until initial IDB hydration finishes so cloud fetch can never race with offline IndexedDB load
+    if (!hydrationStatusRef.current.isHydrated) {
+      return;
+    }
+
     if (forceLocalReload) {
       reloadFromLocalStorage();
     }
@@ -1434,24 +1640,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const isPopulatedSchoolState = (s?: Partial<AppState> | null): boolean => {
-      if (!s || typeof s !== 'object') return false;
-      return (
-        (Array.isArray(s.students) && s.students.length > 0) ||
-        (Array.isArray(s.assessments) && s.assessments.length > 0) ||
-        (Array.isArray(s.classes) && s.classes.length > 0) ||
-        (Array.isArray(s.teachers) && s.teachers.length > 1) ||
-        (Array.isArray(s.dailyAttendances) && s.dailyAttendances.length > 0) ||
-        (Array.isArray(s.jurnalMengajar) && s.jurnalMengajar.length > 0) ||
-        (Array.isArray(s.gradeRecapSheets) && s.gradeRecapSheets.length > 0)
-      );
-    };
+    // Drain any queued local Outbox mutations FIRST before pulling from cloud
+    if ((typeof navigator === 'undefined' || navigator.onLine) && networkAdaptiveEngine.getPendingQueueCount() > 0) {
+      try {
+        await networkAdaptiveEngine.drainQueue();
+      } catch {}
+    }
 
-    const mustHydrateCloud = !hasHydratedFromCloudRef.current || !silent || !stateRef.current;
+    const protection = await getActiveOutboxProtection();
+
+    const mustHydrateCloud = !hasHydratedFromCloudRef.current || !silent || !stateRef.current || forceCloudCheck;
 
     // Incremental Delta Sync (NO full table fetch; uses ETag / If-None-Match 304)
-    let shouldFetchFullState = mustHydrateCloud;
-    if (!mustHydrateCloud && stateRef.current) {
+    let shouldFetchFullState = !hasHydratedFromCloudRef.current || !silent || !stateRef.current;
+    if (!shouldFetchFullState && stateRef.current) {
       try {
         const deltaStart = Date.now();
         const deltaRes = await cloudRealtimeSyncEngine.pullDeltas();
@@ -1466,10 +1668,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (deltaRes.events.length > 0) {
           let nextState: any = stateRef.current;
           for (const evt of deltaRes.events) {
-            if (evt.payload.slice === 'all' && evt.payload.data && typeof evt.payload.data === 'object') {
-              nextState = { ...nextState, ...evt.payload.data };
+            const targetSlice = evt.payload.slice;
+            const targetEntityId = evt.payload.entityId;
+            // Strict Outbox Ownership Rule: do not overwrite locally pending slice/record
+            if (
+              networkAdaptiveEngine.hasPendingForSlice(targetSlice, targetEntityId) ||
+              protection.protectedSlices.has('all')
+            ) {
+              continue;
+            }
+            if (targetSlice === 'all' && evt.payload.data && typeof evt.payload.data === 'object') {
+              const protectedMerged = mergeRemoteStateWithOutboxProtection(
+                nextState,
+                evt.payload.data as AppState,
+                protection
+              );
+              nextState = { ...nextState, ...protectedMerged };
             } else {
-              const targetSlice = evt.payload.slice;
               const mergedSlice = applyDeltaToSlice(
                 nextState[targetSlice],
                 evt.payload.delta,
@@ -1486,11 +1701,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
           nextState = normalizeStateSubjects(
-            deduplicateAppState({
-              ...nextState,
-              version: Math.max(nextState.version || 1, deltaRes.version || 1),
-              lastUpdated: new Date(deltaRes.updatedAtMs || Date.now()).toISOString(),
-            })
+            deduplicateAppState(
+              migrateLegacyStateTimestamps({
+                ...nextState,
+                version: Math.max(nextState.version || 1, deltaRes.version || 1),
+                lastUpdated: new Date(deltaRes.updatedAtMs || Date.now()).toISOString(),
+              })
+            )
           );
           stateRef.current = nextState;
           setState(nextState);
@@ -1505,12 +1722,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
       } catch (e) {
-        // Non-fatal; skip full fetch unless forced
         return;
       }
     }
 
-    if (!shouldFetchFullState) return;
+    if (!shouldFetchFullState && !mustHydrateCloud) return;
 
     try {
       if (!silent) setLoading(true);
@@ -1537,14 +1753,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const apiData = apiOutcome[0].status === 'fulfilled' ? apiOutcome[0].value : null;
 
       hasHydratedFromCloudRef.current = true;
+      const nextHydration = {
+        ...hydrationStatusRef.current,
+        hasSyncedWithCloud: Boolean(apiData),
+      };
+      hydrationStatusRef.current = nextHydration;
+      setHydrationStatus(nextHydration);
 
-      const reconciledRemote: AppState | null = apiData ? apiData : null;
+      const reconciledRemote: AppState | null = apiData ? migrateLegacyStateTimestamps(apiData) : null;
 
       const localCur = stateRef.current;
       const localVersion = Number(localCur?.version) || 0;
       const remoteVersion = Number(reconciledRemote?.version) || 0;
-      const localPopulated = isPopulatedSchoolState(localCur);
-      const remotePopulated = isPopulatedSchoolState(reconciledRemote);
+      const localPopulated = isPopulatedAppState(localCur);
+      const remotePopulated = isPopulatedAppState(reconciledRemote);
 
       const shouldApplyRemote =
         reconciledRemote &&
@@ -1557,7 +1779,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (reconciledRemote && shouldApplyRemote) {
         setIsOnline(true);
-        let activeData: AppState = reconciledRemote;
+
+        // Rolling Backup Snapshot before applying incoming cloud snapshot
+        if (localCur && isPopulatedAppState(localCur)) {
+          await createRollingSnapshot(localCur, 'pre_cloud_sync', { minIntervalMs: 15000 });
+        }
+
+        // Re-check latest Outbox protection and merge field-level LWW on critical nested slices
+        const latestProtection = await getActiveOutboxProtection();
+        let activeData: AppState = localCur
+          ? mergeRemoteStateWithOutboxProtection(localCur, reconciledRemote, latestProtection)
+          : reconciledRemote;
+
+        // Protect & LWW-merge gradeRecapSheets + assessments against local state so concurrent offline edits never clobber!
+        if (localCur) {
+          const remoteTsMs = reconciledRemote.lastUpdated ? Date.parse(reconciledRemote.lastUpdated) || Date.now() : Date.now();
+          if (Array.isArray(localCur.gradeRecapSheets) && Array.isArray(activeData.gradeRecapSheets) && !latestProtection.protectedSlices.has('gradeRecapSheets')) {
+            activeData.gradeRecapSheets = applyDeltaToSlice(
+              localCur.gradeRecapSheets,
+              undefined,
+              activeData.gradeRecapSheets,
+              {
+                id: 'cloud_pull_sheets',
+                txId: 'cloud_pull_sheets',
+                updatedAt: reconciledRemote.lastUpdated || new Date(remoteTsMs).toISOString(),
+                updatedAtMs: remoteTsMs,
+                timestamp: remoteTsMs,
+                deviceId: 'cloud',
+                tabId: 'cloud',
+                version: remoteVersion,
+              }
+            );
+          }
+          if (Array.isArray(localCur.assessments) && Array.isArray(activeData.assessments) && !latestProtection.protectedSlices.has('assessments')) {
+            activeData.assessments = applyDeltaToSlice(
+              localCur.assessments,
+              undefined,
+              activeData.assessments,
+              {
+                id: 'cloud_pull_asm',
+                txId: 'cloud_pull_asm',
+                updatedAt: reconciledRemote.lastUpdated || new Date(remoteTsMs).toISOString(),
+                updatedAtMs: remoteTsMs,
+                timestamp: remoteTsMs,
+                deviceId: 'cloud',
+                tabId: 'cloud',
+                version: remoteVersion,
+              }
+            );
+          }
+        }
 
         const allDeleted = new Set<string>([
           ...(stateRef.current?.deletedIds || []),
@@ -1622,7 +1893,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         activeData = deduplicateAppState(activeData);
         activeData = normalizeStateSubjects(activeData);
-        activeData = { ...activeData, teachers: mergeTeachersWithPresence(activeData.teachers || []) };
+        activeData = migrateLegacyStateTimestamps({
+          ...activeData,
+          teachers: mergeTeachersWithPresence(activeData.teachers || []),
+        });
 
         stateRef.current = activeData;
         setState(activeData);
@@ -1644,7 +1918,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       } else if (!reconciledRemote) {
-        reloadFromLocalStorage();
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setIsOnline(false);
+        }
       } else {
         setIsOnline(true);
         if (reconciledRemote) {
@@ -1655,7 +1931,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     } catch (err) {
-      reloadFromLocalStorage();
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsOnline(false);
+      }
     } finally {
       setIsSyncing(false);
       if (!silent) setLoading(false);
@@ -1807,16 +2085,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Initial load + Real-time Multi-Device Polling & Cross-Tab Broadcast Channel
   useEffect(() => {
     let isMounted = true;
-    refreshState();
-
-    // Flush any pending unsynced changes
-    const pending = localStorage.getItem('smantri_pending_sync');
-    if (pending) {
-      try {
-        const parsedPending = JSON.parse(pending);
-        syncStateToServer(parsedPending);
-      } catch (e) {}
-    }
+    const waitAndBootSync = async () => {
+      // Wait for local IDB hydration to complete (strict Hydration Gate) before cloud sync
+      let tries = 0;
+      while (!hydrationStatusRef.current.isHydrated && tries < 60 && isMounted) {
+        await new Promise((r) => setTimeout(r, 35));
+        tries++;
+      }
+      if (!isMounted) return;
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        await networkAdaptiveEngine.drainQueue().catch(() => {});
+        await refreshState();
+      } else {
+        hasHydratedFromCloudRef.current = true;
+      }
+    };
+    waitAndBootSync();
 
     // BroadcastChannel for instant same-browser cross-tab & cross-window sync
     try {
@@ -2019,12 +2303,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    const handleOnline = () => {
+    const handleOnline = async () => {
       setIsOnline(true);
-      reloadFromLocalStorage();
-      refreshState(true, true, true);
-      safeRemoveItem('smantri_pending_sync');
-      showToast('Status Koneksi Online', 'Sistem terhubung kembali. Akun guru aktif dan dapat melakukan sinkronisasi real-time.', 'success');
+      try {
+        await networkAdaptiveEngine.retryFailedMutations();
+        await networkAdaptiveEngine.drainQueue();
+      } catch {}
+      setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+      setFailedMutationCount(networkAdaptiveEngine.getFailedQueueCount());
+      refreshState(true, false, true);
+      showToast('Status Koneksi Online', 'Koneksi pulih! Data lokal otomatis disinkronkan ke cloud server.', 'success');
       const liveUsr = currentUserRef.current;
       if (liveUsr) {
         const nowMs = Date.now();
@@ -2103,10 +2391,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     // Refresh when user returns to window/tab or Android/iOS mobile wakes from sleep
-    const handleFocus = () => {
-      reloadFromLocalStorage();
-      refreshState(true, true, true);
-      safeRemoveItem('smantri_pending_sync');
+    const handleFocus = async () => {
+      if (!hydrationStatusRef.current.isHydrated) return;
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        if (networkAdaptiveEngine.getPendingQueueCount() > 0) {
+          await networkAdaptiveEngine.drainQueue().catch(() => {});
+        }
+        refreshState(true, false, true);
+      }
 
       const liveUsr = currentUserRef.current;
       if (
@@ -2135,23 +2427,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         handleFocus();
+      } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        handleTeardown();
       }
     };
 
-    // Zero-delay teardown detection when closing browser / last tab (only beacons if unsaved queue exists)
+    // Zero-delay teardown detection when closing browser / switching tab: persist locally & send delta-only Outbox beacon
     const handleTeardown = () => {
       try {
+        if (!hydrationStatusRef.current.isHydrated) return;
         const cur = stateRef.current;
         if (cur) {
           persistLocalState(cur);
+          const batchPayload = networkAdaptiveEngine.buildBeaconBatchPayload();
           if (
-            (isSyncingRef.current || networkAdaptiveEngine.getPendingQueueCount() > 0) &&
+            batchPayload &&
             typeof navigator !== 'undefined' &&
+            navigator.onLine &&
             navigator.sendBeacon
           ) {
-            const clean = cleanStateForLocalStorage(cur);
-            const blob = new Blob([JSON.stringify(clean)], { type: 'application/json' });
-            navigator.sendBeacon('/api/state/sync', blob);
+            const blob = new Blob([JSON.stringify(batchPayload)], { type: 'application/json' });
+            navigator.sendBeacon('/api/state/batch-patch', blob);
           }
         }
         const liveUsr = currentUserRef.current;
@@ -2322,22 +2618,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch(() => {});
     }
 
-    // Universal Real-Time Engine Subscribers (Cross-Tab & Cloud Delta Streams with Field-Level LWW)
-    const applyIncomingSyncEvent = (event: any) => {
+    // Universal Real-Time Engine Subscribers (Cross-Tab & Cloud Delta Streams with Outbox Ownership & Field-Level LWW)
+    const applyIncomingSyncEvent = async (event: any) => {
+      if (!hydrationStatusRef.current.isHydrated) return;
       const cur = stateRef.current;
       if (!cur || !event.payload) return;
-      const { slice, data, delta } = event.payload;
+      const { slice, entityId, data, delta } = event.payload;
       if (data === undefined && delta === undefined) return;
       if (data && typeof data === 'object' && (data as any).signalOnly) {
         refreshState(true, false, true);
         return;
       }
 
+      // Strict Outbox Ownership Guard: remote event MUST NOT overwrite pending local offline mutations
+      if (event.source !== 'tab' && networkAdaptiveEngine.hasPendingForSlice(slice, entityId)) {
+        return;
+      }
+
       if (slice === 'all') {
-        const normalized = normalizeStateSubjects({
-          ...(data || {}),
-          teachers: mergeTeachersWithPresence(data?.teachers || cur.teachers || []),
-        });
+        const protection = await getActiveOutboxProtection();
+        const safeIncoming = mergeRemoteStateWithOutboxProtection(cur, data as AppState, protection);
+        const normalized = normalizeStateSubjects(
+          migrateLegacyStateTimestamps({
+            ...safeIncoming,
+            teachers: mergeTeachersWithPresence(safeIncoming?.teachers || cur.teachers || []),
+          })
+        );
         stateRef.current = normalized;
         setState(normalized);
         persistLocalState(normalized);
@@ -2352,12 +2658,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           slice === 'teachers' && Array.isArray(mergedSlice)
             ? mergeTeachersWithPresence(mergedSlice)
             : mergedSlice;
-        const nextState = normalizeStateSubjects({
-          ...cur,
-          [slice]: nextSliceData,
-          version: Math.max(cur.version || 1, Number(event.metadata?.version) || 1),
-          lastUpdated: event.metadata?.updatedAt || new Date().toISOString(),
-        });
+        const nextState = normalizeStateSubjects(
+          migrateLegacyStateTimestamps({
+            ...cur,
+            [slice]: nextSliceData,
+            version: Math.max(cur.version || 1, Number(event.metadata?.version) || 1),
+            lastUpdated: event.metadata?.updatedAt || new Date().toISOString(),
+          })
+        );
         stateRef.current = nextState;
         setState(nextState);
         persistLocalState(nextState);
@@ -4764,7 +5072,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stateRef.current = newState;
       setState(newState);
       persistLocalState(newState);
-      await syncStateToServer(newState);
+      await syncStateToServer(newState, true, 'assessments', { explicitAction: true });
       showToast(
         'Koreksi & Grafik Direset!', 
         'Semua nilai siswa dan diagram progress berhasil dikosongkan ke 0. Anda siap memulai penilaian dari awal!', 
@@ -5347,7 +5655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Seluruh data modul Bimbingan Konseling telah dikosongkan dan siap digunakan dari awal.',
       'info'
     );
-    await syncStateToServer(newState);
+    await syncStateToServer(newState, true, 'all', { explicitAction: true });
     return true;
   };
 
@@ -6815,7 +7123,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Seluruh data presensi siswa telah berhasil direset menjadi 0. Siap dihubungkan dengan Master Data.',
       'info'
     );
-    await syncStateToServer(newState);
+    await syncStateToServer(newState, true, 'dailyAttendances', { explicitAction: true });
     return true;
   };
 
@@ -6977,10 +7285,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const existingSheets = cur.gradeRecapSheets ? [...cur.gradeRecapSheets] : [];
     const idx = existingSheets.findIndex((s) => s.id === sheet.id);
+    const nowMs = Date.now();
     const updatedSheet = {
       ...sheet,
-      updatedAt: new Date().toISOString(),
-      lastAutosavedAt: new Date().toISOString(),
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: Math.max(Number(sheet.updatedAtMs) || 0, nowMs),
+      lastAutosavedAt: new Date(nowMs).toISOString(),
     };
 
     if (idx >= 0) {
@@ -7209,7 +7519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     showToast('Rekap Nilai Dihapus', 'Lembar rekapitulasi nilai telah dihapus.', 'info');
-    await syncStateToServer(newState);
+    await syncStateToServer(newState, true, 'gradeRecapSheets', { explicitAction: true });
     return true;
   };
 
@@ -7238,9 +7548,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `${removedCount} lembar rekapitulasi nilai telah dihapus oleh Administrator.`,
       'info'
     );
-    await syncStateToServer(newState);
+    await syncStateToServer(newState, true, 'gradeRecapSheets', { explicitAction: true });
     return true;
   };
+
+  const restoreRollingSnapshot = async (snapshotId: string): Promise<boolean> => {
+    try {
+      const snap = await getRollingSnapshotById(snapshotId);
+      if (!snap || !snap.state) {
+        showToast('Snapshot Tidak Ditemukan', 'Cadangan lokal tidak tersedia atau sudah kadaluarsa.', 'error');
+        return false;
+      }
+      const restored = normalizeStateSubjects(deduplicateAppState(migrateLegacyStateTimestamps({
+        ...snap.state,
+        version: Math.max((stateRef.current?.version || 1) + 1, (snap.state.version || 1) + 1),
+        lastUpdated: new Date().toISOString(),
+      })));
+      stateRef.current = restored;
+      setState(restored);
+      persistLocalState(restored);
+      await syncStateToServer(restored, true, 'all', { explicitAction: true });
+      const snaps = await listRollingSnapshotsMeta();
+      setRollingSnapshots(snaps);
+      showToast('Pemulihan Snapshot Berhasil', `Data sistem dipulihkan ke cadangan lokal ${new Date(snap.createdAtMs).toLocaleString('id-ID')}.`, 'success');
+      return true;
+    } catch {
+      showToast('Gagal Memulihkan Snapshot', 'Terjadi kesalahan saat memulihkan cadangan lokal.', 'error');
+      return false;
+    }
+  };
+
+  const computedSyncUiStatus: SyncUiStatus =
+    isSyncing
+      ? 'syncing'
+      : !isOnline
+      ? 'offline_local'
+      : failedMutationCount > 0
+      ? 'sync_error'
+      : 'online_synced';
 
   return (
     <AppContext.Provider
@@ -7257,17 +7602,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isOnline,
         lastSyncTime,
         cloudSyncStatus: isSyncing ? 'syncing' : (isOnline ? 'synced' : 'offline'),
+        hydrationStatus,
+        syncUiStatus: computedSyncUiStatus,
+        pendingMutationCount,
+        failedMutationCount,
+        rollingSnapshots,
+        restoreRollingSnapshot,
         forceCloudSync: async () => {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setIsOnline(false);
+            showToast(
+              'Mode Offline (Tersimpan Lokal)',
+              `${pendingMutationCount} perubahan tetap aman di antrean lokal dan akan tersinkron otomatis saat koneksi internet kembali.`,
+              'warning'
+            );
+            return;
+          }
           try {
             setIsSyncing(true);
+            await networkAdaptiveEngine.retryFailedMutations();
+            await networkAdaptiveEngine.drainQueue();
+            setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+            setFailedMutationCount(networkAdaptiveEngine.getFailedQueueCount());
             await refreshState(false, false, true);
+            const snaps = await listRollingSnapshotsMeta();
+            setRollingSnapshots(snaps);
             showToast(
               'Sinkronisasi Cloud Berhasil',
-              'Seluruh data sistem dan pekerjaan terakhir telah disinkronkan secara real-time dari cloud server ke perangkat ini.',
+              'Seluruh antrean perubahan lokal dan data terbaru telah tersinkronisasi aman ke cloud server.',
               'success'
             );
           } catch (e) {
-            showToast('Gagal Sinkronisasi', 'Tidak dapat memperbarui dari server cloud saat ini.', 'error');
+            showToast('Perlu Sinkronisasi Ulang', 'Antrean lokal tetap aman tersimpan di perangkat. Silakan coba sinkronkan kembali saat jaringan stabil.', 'warning');
           } finally {
             setIsSyncing(false);
           }

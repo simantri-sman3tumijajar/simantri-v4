@@ -3399,33 +3399,44 @@ export const MassGradingView: React.FC = () => {
       true
     );
 
+    const nowMs = Date.now();
+    const resolvedNilaiAkhir =
+      gradingResult && Number.isFinite(Number(gradingResult.nilaiAkhir))
+        ? Number(gradingResult.nilaiAkhir)
+        : (existingSubmission?.nilaiAkhir ?? 0);
+    const resolvedNilaiMurni =
+      gradingResult && Number.isFinite(Number(gradingResult.nilaiMurni ?? gradingResult.nilaiAkhir))
+        ? Number(gradingResult.nilaiMurni ?? gradingResult.nilaiAkhir)
+        : (existingSubmission?.nilaiMurni ?? resolvedNilaiAkhir);
+
     const rawDraftSub: Submission = {
-      id: existingSubmission?.id || `sub-draft-${Date.now()}`,
+      id: existingSubmission?.id || `sub-draft-${nowMs}`,
       studentId: selectedStudent.id,
       studentName: selectedStudent.nama,
       nisn: selectedStudent.nisn,
       kelas: selectedStudent.kelas,
-      nilaiAkhir: gradingResult ? gradingResult.nilaiAkhir : (existingSubmission?.nilaiAkhir || 0),
-      nilaiMurni: gradingResult ? (gradingResult.nilaiMurni || gradingResult.nilaiAkhir) : (existingSubmission?.nilaiMurni || 0),
+      nilaiAkhir: resolvedNilaiAkhir,
+      nilaiMurni: resolvedNilaiMurni,
       kualitasTulisan: gradingResult?.kualitasTulisan || existingSubmission?.kualitasTulisan,
       umpanBalikUmum: gradingResult?.umpanBalikUmum || existingSubmission?.umpanBalikUmum,
-      aiDetected: gradingResult?.aiDetected || false,
-      aiProbability: gradingResult?.aiProbability || 0,
-      aiPenaltyPercent: gradingResult?.aiPenaltyPercent || 0,
-      aiPenaltyDeduction: gradingResult?.aiPenaltyDeduction || 0,
-      aiExplanation: gradingResult?.aiExplanation || '',
-      tuntas: gradingResult ? gradingResult.tuntas : false,
+      aiDetected: gradingResult?.aiDetected ?? existingSubmission?.aiDetected ?? false,
+      aiProbability: gradingResult?.aiProbability ?? existingSubmission?.aiProbability ?? 0,
+      aiPenaltyPercent: gradingResult?.aiPenaltyPercent ?? existingSubmission?.aiPenaltyPercent ?? 0,
+      aiPenaltyDeduction: gradingResult?.aiPenaltyDeduction ?? existingSubmission?.aiPenaltyDeduction ?? 0,
+      aiExplanation: gradingResult?.aiExplanation || existingSubmission?.aiExplanation || '',
+      tuntas: gradingResult ? gradingResult.tuntas : (existingSubmission?.tuntas ?? false),
       statusKoreksi: 'Draf Koreksi Guru (Belum Selesai)',
-      waktuKoreksi: new Date().toISOString().replace('T', ' ').substring(0, 16),
+      waktuKoreksi: new Date(nowMs).toISOString().replace('T', ' ').substring(0, 16),
+      updatedAtMs: nowMs,
       capaianKompetensi: sanitizeCapaianKompetensi(
         gradingResult?.capaianKompetensi || existingSubmission?.capaianKompetensi,
         selectedStudent.nama,
         gradingResult ? gradingResult.tuntas : (existingSubmission ? existingSubmission.tuntas : false),
         activeAssessment.mataPelajaran,
-        gradingResult ? gradingResult.nilaiAkhir : (existingSubmission?.nilaiAkhir || 0)
+        resolvedNilaiAkhir
       ),
-      itemScores: gradingResult?.itemScores || [],
-      studentAnswers: gradingResult?.studentAnswers || [],
+      itemScores: gradingResult?.itemScores || existingSubmission?.itemScores || [],
+      studentAnswers: gradingResult?.studentAnswers || existingSubmission?.studentAnswers || [],
       scannedImage: capturedImages[0] || existingSubmission?.scannedImage || undefined,
       scannedImages: capturedImages.length > 0 ? capturedImages : (existingSubmission?.scannedImages || (existingSubmission?.scannedImage ? [existingSubmission.scannedImage] : [])),
     };
@@ -3445,6 +3456,8 @@ export const MassGradingView: React.FC = () => {
     const updatedAssessment: Assessment = {
       ...activeAssessment,
       submissions: updatedSubmissions,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
     };
 
     try {

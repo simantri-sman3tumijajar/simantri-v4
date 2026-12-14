@@ -339,7 +339,8 @@ export function buildUnifiedGradeUpsertState(
   updatedCount: number;
 } {
   const { assessmentId, subjectName, examKind, entries, updatedAssessmentFields } = params;
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const formattedTime = nowIso.replace('T', ' ').substring(0, 16);
 
   const targetSubjectLower = (subjectName || '').trim().toLowerCase();
@@ -377,8 +378,12 @@ export function buildUnifiedGradeUpsertState(
     entries.forEach((entry) => {
       const sId = entry.student.id;
       const sNameLower = (entry.student.nama || '').trim().toLowerCase();
-      const score = Number(entry.nilaiAkhir) || 0;
+      const rawScore = Number(entry.nilaiAkhir);
+      if (!Number.isFinite(rawScore)) return;
+      const score = Math.max(0, Math.min(100, rawScore));
       const isTuntas = score >= kktpVal;
+      const rawMurni = entry.nilaiMurni !== undefined ? Number(entry.nilaiMurni) : score;
+      const safeMurni = Number.isFinite(rawMurni) ? rawMurni : score;
 
       const builtSub: Submission = entry.submission
         ? {
@@ -392,9 +397,10 @@ export function buildUnifiedGradeUpsertState(
             nilaiAkhir: score,
             nilaiMurni: entry.nilaiMurni ?? entry.submission.nilaiMurni ?? score,
             tuntas: isTuntas,
+            updatedAtMs: nowMs,
           }
         : {
-            id: `sub-${Date.now()}-${sId}`,
+            id: `sub-${nowMs}-${sId}`,
             studentId: sId,
             studentName: entry.student.nama,
             namaSiswa: entry.student.nama,
@@ -402,7 +408,7 @@ export function buildUnifiedGradeUpsertState(
             nisn: entry.student.nisn || '',
             kelas: entry.student.kelas || '',
             nilaiAkhir: score,
-            nilaiMurni: entry.nilaiMurni ?? score,
+            nilaiMurni: safeMurni,
             aiDetected: false,
             aiPenaltyPercent: 0,
             aiPenaltyDeduction: 0,
@@ -411,6 +417,7 @@ export function buildUnifiedGradeUpsertState(
             isLocked: false,
             statusKoreksi: entry.statusNote || `Sudah Dikoreksi (${params.metodeUjian})`,
             waktuKoreksi: formattedTime,
+            updatedAtMs: nowMs,
             capaianKompetensi: sanitizeCapaianKompetensi(
               generateBloomDeepLearningCK(score, kktpVal, subjectName),
               entry.student.nama,
@@ -432,6 +439,7 @@ export function buildUnifiedGradeUpsertState(
           ...nextSubs[existingIdx],
           ...builtSub,
           id: nextSubs[existingIdx].id || builtSub.id,
+          updatedAtMs: nowMs,
         };
       } else {
         nextSubs.push(builtSub);
@@ -444,6 +452,8 @@ export function buildUnifiedGradeUpsertState(
       ...(updatedAssessmentFields || {}),
       metode_ujian: params.metodeUjian,
       submissions: nextSubs,
+      updatedAt: nowIso,
+      updatedAtMs: nowMs,
     };
   }
 
@@ -539,7 +549,9 @@ export function buildUnifiedGradeUpsertState(
     clsEntries.forEach((entry) => {
       const sId = entry.student.id;
       const sNameLower = (entry.student.nama || '').trim().toLowerCase();
-      const score = Number(entry.nilaiAkhir) || 0;
+      const rawScore = Number(entry.nilaiAkhir);
+      if (!Number.isFinite(rawScore)) return;
+      const score = Math.max(0, Math.min(100, rawScore));
 
       let recIdx = targetSheet.studentRecords.findIndex(
         (r) =>
@@ -562,25 +574,32 @@ export function buildUnifiedGradeUpsertState(
       }
 
       const prevRec = targetSheet.studentRecords[recIdx];
+      const nextFts: Record<string, number> = { ...(prevRec._fieldTimestamps || {}) };
       const nextRec: StudentGradeRecord = {
         ...prevRec,
         tpScores: { ...(prevRec.tpScores || {}) },
         syncSources: { ...(prevRec.syncSources || {}) },
+        updatedAtMs: nowMs,
+        _fieldTimestamps: nextFts,
       };
 
       const sourceLabel = `${examKind} (${params.metodeUjian})`;
       if (examKind === 'ASTS') {
         nextRec.ptsScore = score;
         nextRec.syncSources!['PTS'] = sourceLabel;
+        nextFts.ptsScore = nowMs;
       } else if (examKind === 'ASAS' || examKind === 'ASAJ') {
         nextRec.pasScore = score;
         nextRec.syncSources!['PAS'] = sourceLabel;
+        nextFts.pasScore = nowMs;
       } else {
         // SIMULASI / Olimpiade / DSMART -> upsert to TP-1 or PAS depending on existing data
         nextRec.tpScores['TP-1'] = score;
         nextRec.syncSources!['TP-1'] = sourceLabel;
+        nextFts['tpScores.TP-1'] = nowMs;
         if (nextRec.pasScore === null || nextRec.pasScore === undefined) {
           nextRec.pasScore = score;
+          nextFts.pasScore = nowMs;
         }
       }
 
@@ -588,6 +607,7 @@ export function buildUnifiedGradeUpsertState(
     });
 
     targetSheet.updatedAt = nowIso;
+    targetSheet.updatedAtMs = nowMs;
 
     if (sheetIdx >= 0) {
       currentSheets[sheetIdx] = targetSheet;

@@ -26,6 +26,12 @@ import {
 } from './types';
 import { cloudRealtimeSyncEngine } from './cloudRealtimeSync';
 import { coalesceSyncEvents, mergeEntityFieldLevelLWW } from './conflictResolver';
+import {
+  deleteOutboxMutation,
+  getAllOutboxMutations,
+  OutboxMutationItem,
+  putOutboxMutation,
+} from '../../utils/unifiedPersistenceEngine';
 
 const IDB_NAME = 'simantri_offline_queue_v3';
 const STORE_NAME = 'pending_mutations';
@@ -95,23 +101,63 @@ export class NetworkAdaptiveEngine {
   private async hydrateMemoryQueueFromIndexedDB(): Promise<void> {
     try {
       const db = await this.initDatabase();
-      if (!db || this.isDestroyed) return;
-      const items = await new Promise<QueueItem[]>((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const req = tx.objectStore(STORE_NAME).getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => resolve([]);
-        } catch {
-          resolve([]);
+      if (db && !this.isDestroyed) {
+        const items = await new Promise<QueueItem[]>((resolve) => {
+          try {
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const req = tx.objectStore(STORE_NAME).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          } catch {
+            resolve([]);
+          }
+        });
+        items.forEach((item) => {
+          if (item && item.id && (item.status === 'PENDING' || item.status === 'IN_FLIGHT' || item.status === 'FAILED')) {
+            item.status = 'PENDING';
+            item.retryCount = Math.min(item.retryCount || 0, 2);
+            item.scheduledAt = Date.now();
+            this.memoryQueue.set(item.id, item);
+          }
+        });
+      }
+
+      // Also sync state with unified outbox store for any missed items
+      const unifiedItems = await getAllOutboxMutations();
+      for (const u of unifiedItems) {
+        if ((u.status === 'pending' || u.status === 'syncing' || u.status === 'failed') && !this.memoryQueue.has(u.mutationId)) {
+          this.memoryQueue.set(u.mutationId, {
+            id: u.mutationId,
+            event: {
+              metadata: {
+                id: u.mutationId,
+                txId: u.mutationId,
+                updatedAt: u.updatedAt,
+                updatedAtMs: u.updatedAtMs,
+                timestamp: u.updatedAtMs,
+                deviceId: u.deviceId,
+                tabId: u.tabId,
+                version: u.version,
+              },
+              payload: {
+                slice: u.slice as any,
+                entityId: u.recordId,
+                action: 'PATCH',
+                data: u.data,
+                delta: u.delta,
+              },
+              source: 'local',
+            },
+            status: 'PENDING',
+            priority: u.priority,
+            retryCount: Math.min(u.retryCount || 0, 2),
+            maxRetries: 6,
+            createdAt: u.createdAt,
+            scheduledAt: Date.now(),
+          });
         }
-      });
-      items.forEach((item) => {
-        if (item && item.id && (item.status === 'PENDING' || item.status === 'IN_FLIGHT')) {
-          item.status = 'PENDING';
-          this.memoryQueue.set(item.id, item);
-        }
-      });
+      }
+      this.notifyStatusListeners();
     } catch {}
   }
 
@@ -155,7 +201,7 @@ export class NetworkAdaptiveEngine {
     const jitter = Math.floor(Math.random() * 500) + 150;
     setTimeout(() => {
       if (!this.isDestroyed && navigator.onLine) {
-        this.drainQueue();
+        this.retryFailedMutations().then(() => this.drainQueue());
       }
     }, jitter);
   };
@@ -424,6 +470,28 @@ export class NetworkAdaptiveEngine {
 
     this.memoryQueue.set(queueId, queueItem);
 
+    // Mirror into Unified Outbox Store for persistent cross-reload outbox protection
+    const outboxItem: OutboxMutationItem = {
+      mutationId: queueId,
+      entityPath: `${mergedEvent.payload.slice}${mergedEvent.payload.entityId ? '.' + mergedEvent.payload.entityId : ''}`,
+      slice: mergedEvent.payload.slice,
+      recordId: mergedEvent.payload.entityId,
+      fieldChanges: mergedEvent.payload.delta?.changedFields,
+      delta: mergedEvent.payload.delta,
+      data: mergedEvent.payload.data,
+      updatedAt: mergedEvent.metadata.updatedAt || new Date().toISOString(),
+      updatedAtMs: mergedEvent.metadata.updatedAtMs || Date.now(),
+      deviceId: mergedEvent.metadata.deviceId || 'local',
+      tabId: mergedEvent.metadata.tabId || 'local',
+      version: mergedEvent.metadata.version || 1,
+      status: 'pending',
+      retryCount: queueItem.retryCount,
+      nextRetryAt: queueItem.scheduledAt,
+      createdAt: queueItem.createdAt,
+      priority: queueItem.priority,
+    };
+    putOutboxMutation(outboxItem).catch(() => {});
+
     // Persist immediately to IndexedDB & backup storage
     try {
       const db = await this.initDatabase();
@@ -436,6 +504,8 @@ export class NetworkAdaptiveEngine {
     } catch {
       this.saveBackupToLocalStorage();
     }
+    this.saveBackupToLocalStorage();
+    this.notifyStatusListeners();
 
     const status = this.getNetworkStatus();
     if (status.isOnline) {
@@ -541,6 +611,7 @@ export class NetworkAdaptiveEngine {
         for (const item of batch) {
           item.status = 'COMMITTED';
           this.memoryQueue.delete(item.id);
+          deleteOutboxMutation(item.id).catch(() => {});
           if (db) {
             try {
               const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -558,12 +629,14 @@ export class NetworkAdaptiveEngine {
             if (ok) {
               item.status = 'COMMITTED';
               this.memoryQueue.delete(item.id);
+              deleteOutboxMutation(item.id).catch(() => {});
               if (db) {
                 const tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).delete(item.id);
               }
             } else {
               this.handleItemRetry(item, 'Server rejected write or offline');
+              this.syncQueueItemToUnifiedOutbox(item);
               if (db) {
                 const tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).put(item);
@@ -571,18 +644,43 @@ export class NetworkAdaptiveEngine {
             }
           } catch (err: any) {
             this.handleItemRetry(item, err?.message || String(err));
+            this.syncQueueItemToUnifiedOutbox(item);
           }
         }
       }
 
       this.saveBackupToLocalStorage();
+      this.notifyStatusListeners();
     } finally {
       this.isProcessingQueue = false;
 
-      if (!this.isDestroyed && this.memoryQueue.size > 0 && this.isOnline) {
+      if (!this.isDestroyed && this.getPendingQueueCount() > 0 && this.isOnline) {
         this.scheduleDrain(600);
       }
     }
+  }
+
+  private syncQueueItemToUnifiedOutbox(item: QueueItem): void {
+    putOutboxMutation({
+      mutationId: item.id,
+      entityPath: `${item.event.payload.slice}${item.event.payload.entityId ? '.' + item.event.payload.entityId : ''}`,
+      slice: item.event.payload.slice,
+      recordId: item.event.payload.entityId,
+      fieldChanges: item.event.payload.delta?.changedFields,
+      delta: item.event.payload.delta,
+      data: item.event.payload.data,
+      updatedAt: item.event.metadata.updatedAt || new Date().toISOString(),
+      updatedAtMs: item.event.metadata.updatedAtMs || Date.now(),
+      deviceId: item.event.metadata.deviceId || 'local',
+      tabId: item.event.metadata.tabId || 'local',
+      version: item.event.metadata.version || 1,
+      status: item.status === 'FAILED' ? 'failed' : item.status === 'IN_FLIGHT' ? 'syncing' : 'pending',
+      retryCount: item.retryCount,
+      nextRetryAt: item.scheduledAt,
+      createdAt: item.createdAt,
+      lastError: item.lastError,
+      priority: item.priority,
+    }).catch(() => {});
   }
 
   private preparePayloadForTier(event: SyncEvent, tier: NetworkAdaptiveTier): SyncEvent {
@@ -709,7 +807,76 @@ export class NetworkAdaptiveEngine {
   }
 
   public getPendingQueueCount(): number {
-    return Array.from(this.memoryQueue.values()).filter((i) => i.status === 'PENDING').length;
+    let count = 0;
+    for (const item of this.memoryQueue.values()) {
+      if (item.status === 'PENDING' || item.status === 'IN_FLIGHT') count++;
+    }
+    return count;
+  }
+
+  public getFailedQueueCount(): number {
+    let count = 0;
+    for (const item of this.memoryQueue.values()) {
+      if (item.status === 'FAILED') count++;
+    }
+    return count;
+  }
+
+  public hasPendingForSlice(slice: string, recordId?: string): boolean {
+    for (const item of this.memoryQueue.values()) {
+      if (item.status === 'COMMITTED') continue;
+      if (item.event.payload.slice === 'all') return true;
+      if (item.event.payload.slice === slice) {
+        if (!recordId || !item.event.payload.entityId || item.event.payload.entityId === recordId) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public async retryFailedMutations(): Promise<void> {
+    let changed = false;
+    const now = Date.now();
+    for (const item of this.memoryQueue.values()) {
+      if (item.status === 'FAILED' || (item.status === 'PENDING' && item.scheduledAt > now)) {
+        item.status = 'PENDING';
+        item.retryCount = 0;
+        item.scheduledAt = now;
+        changed = true;
+        this.syncQueueItemToUnifiedOutbox(item);
+      }
+    }
+    if (changed) {
+      this.saveBackupToLocalStorage();
+      this.notifyStatusListeners();
+    }
+  }
+
+  public buildBeaconBatchPayload(): { items: any[] } | null {
+    const pending = Array.from(this.memoryQueue.values())
+      .filter((i) => i.status === 'PENDING' || i.status === 'IN_FLIGHT')
+      .slice(0, 20);
+    if (pending.length === 0) return null;
+
+    const status = this.getNetworkStatus();
+    return {
+      items: pending.map((i) => {
+        const prepared = this.preparePayloadForTier(i.event, status.tier);
+        return {
+          txId: prepared.metadata.txId || prepared.metadata.id,
+          slice: prepared.payload.slice,
+          entityId: prepared.payload.entityId,
+          action: prepared.payload.action,
+          data: prepared.payload.data,
+          delta: prepared.payload.delta,
+          updatedAtMs: prepared.metadata.updatedAtMs || prepared.metadata.timestamp,
+          deviceId: prepared.metadata.deviceId,
+          tabId: prepared.metadata.tabId,
+          fieldTimestamps: prepared.metadata.fieldTimestamps,
+        };
+      }),
+    };
   }
 
   public subscribe(listener: (status: NetworkStatus) => void): () => void {

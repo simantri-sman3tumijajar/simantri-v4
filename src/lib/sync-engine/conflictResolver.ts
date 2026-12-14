@@ -42,9 +42,106 @@ function stableEqual(a: any, b: any): boolean {
   }
 }
 
+function mergeNestedStudentRecordsLWW(
+  localRecords: any[],
+  remoteRecords: any[],
+  remoteFallbackMs: number,
+  remoteTxId: string
+): any[] {
+  const recMap = new Map<string, any>();
+  const order: string[] = [];
+
+  for (const r of localRecords || []) {
+    if (!r || !r.studentId) continue;
+    const id = String(r.studentId);
+    recMap.set(id, r);
+    order.push(id);
+  }
+
+  for (const r of remoteRecords || []) {
+    if (!r || !r.studentId) continue;
+    const id = String(r.studentId);
+    const localRec = recMap.get(id);
+    if (!localRec) {
+      recMap.set(id, r);
+      order.push(id);
+      continue;
+    }
+
+    const rMs = extractTimestampMs(r.updatedAtMs) || extractTimestampMs(r.updatedAt) || remoteFallbackMs;
+    const mergedRec = mergeEntityFieldLevelLWW(localRec, r, rMs, remoteTxId, r._fieldTimestamps);
+
+    // Deep-merge tpScores, tpAchievements, and manualFlags at key level
+    if (localRec.tpScores || r.tpScores) {
+      const localTp = localRec.tpScores || {};
+      const remoteTp = r.tpScores || {};
+      const localMs = extractTimestampMs(localRec.updatedAtMs) || 0;
+      const mergedTp: Record<string, number | null> = { ...localTp };
+      for (const k of Object.keys(remoteTp)) {
+        const lTpTs = localRec._fieldTimestamps?.[`tpScores.${k}`] ?? localMs;
+        const rTpTs = r._fieldTimestamps?.[`tpScores.${k}`] ?? rMs;
+        if (mergedTp[k] === undefined || mergedTp[k] === null) {
+          if (remoteTp[k] !== undefined) mergedTp[k] = remoteTp[k];
+        } else if (remoteTp[k] !== undefined && (rTpTs > lTpTs || (rTpTs === lTpTs && remoteTxId >= String(localRec._lastTxId || '')))) {
+          mergedTp[k] = remoteTp[k];
+        }
+      }
+      mergedRec.tpScores = mergedTp;
+    }
+
+    if (localRec.tpAchievements || r.tpAchievements) {
+      mergedRec.tpAchievements = { ...(localRec.tpAchievements || {}), ...(r.tpAchievements || {}) };
+    }
+    if (localRec.manualFlags || r.manualFlags) {
+      mergedRec.manualFlags = { ...(localRec.manualFlags || {}), ...(r.manualFlags || {}) };
+    }
+
+    recMap.set(id, mergedRec);
+  }
+
+  return order.map((id) => recMap.get(id)).filter(Boolean);
+}
+
+function mergeNestedSubmissionsLWW(
+  localSubs: any[],
+  remoteSubs: any[],
+  remoteFallbackMs: number,
+  remoteTxId: string
+): any[] {
+  const subMap = new Map<string, any>();
+  const order: string[] = [];
+
+  const getSubKey = (s: any) => String(s.studentId || s.id || '');
+
+  for (const s of localSubs || []) {
+    if (!s) continue;
+    const k = getSubKey(s);
+    if (!k) continue;
+    subMap.set(k, s);
+    order.push(k);
+  }
+
+  for (const s of remoteSubs || []) {
+    if (!s) continue;
+    const k = getSubKey(s);
+    if (!k) continue;
+    const localSub = subMap.get(k);
+    if (!localSub) {
+      subMap.set(k, s);
+      order.push(k);
+      continue;
+    }
+    const rMs = extractTimestampMs(s.updatedAtMs) || extractTimestampMs(s.waktuKoreksi?.replace?.(' ', 'T')) || remoteFallbackMs;
+    subMap.set(k, mergeEntityFieldLevelLWW(localSub, s, rMs, remoteTxId, s._fieldTimestamps));
+  }
+
+  return order.map((k) => subMap.get(k)).filter(Boolean);
+}
+
 /**
  * Merges two objects/entities field-by-field using per-field millisecond timestamps
  * with deterministic transaction ID tie-breaking.
+ * Supports nested record-level merging for `studentRecords` (gradeRecapSheets) and `submissions` (assessments).
  */
 export function mergeEntityFieldLevelLWW<T extends Record<string, any>>(
   localItem: T | null | undefined,
@@ -92,6 +189,20 @@ export function mergeEntityFieldLevelLWW<T extends Record<string, any>>(
     const localVal = merged[key];
     const lTs = localFieldTs[key] ?? localFallbackMs;
     const rTs = incomingFieldTs[key] ?? remoteUpdatedAtMs;
+
+    // Nested record-level merge for gradeRecapSheets.studentRecords
+    if (key === 'studentRecords' && Array.isArray(localVal) && Array.isArray(remoteVal)) {
+      merged[key] = mergeNestedStudentRecordsLWW(localVal, remoteVal, rTs, String(remoteTxId));
+      mergedFieldTs[key] = Math.max(lTs, rTs);
+      continue;
+    }
+
+    // Nested record-level merge for assessments.submissions
+    if (key === 'submissions' && Array.isArray(localVal) && Array.isArray(remoteVal)) {
+      merged[key] = mergeNestedSubmissionsLWW(localVal, remoteVal, rTs, String(remoteTxId));
+      mergedFieldTs[key] = Math.max(lTs, rTs);
+      continue;
+    }
 
     if (localVal === undefined) {
       merged[key] = remoteVal;
@@ -339,14 +450,12 @@ export function applyDeltaToSlice(
     return result;
   }
 
-  // 2. Full-slice fallback with Field-Level LWW merge
+  // 2. Full-slice fallback with Field-Level LWW merge (additive/non-destructive for offline items)
   if (Array.isArray(fallbackData)) {
     if (!Array.isArray(currentSliceData) || currentSliceData.length === 0) {
       return fallbackData;
     }
 
-    // Respect remote deletions when full slice array is authoritatively replaced,
-    // while keeping newer local concurrent edits on surviving entities via Field-Level LWW.
     const localMap = new Map<string, any>();
     for (const item of currentSliceData) {
       if (item && item.id !== undefined) {
@@ -354,9 +463,12 @@ export function applyDeltaToSlice(
       }
     }
 
-    return fallbackData.map((remoteItem: any) => {
+    const seenIds = new Set<string>();
+    const mergedList = fallbackData.map((remoteItem: any) => {
       if (!remoteItem || remoteItem.id === undefined) return remoteItem;
-      const localItem = localMap.get(String(remoteItem.id));
+      const idStr = String(remoteItem.id);
+      seenIds.add(idStr);
+      const localItem = localMap.get(idStr);
       if (!localItem) return remoteItem;
       return mergeEntityFieldLevelLWW(
         localItem,
@@ -366,6 +478,18 @@ export function applyDeltaToSlice(
         remoteItem._fieldTimestamps
       );
     });
+
+    // Preserve locally created items that are newer or not yet on server (never drop offline creations)
+    for (const [idStr, localItem] of localMap.entries()) {
+      if (!seenIds.has(idStr) && !localItem?.isDeleted) {
+        const localMs = extractTimestampMs(localItem?.updatedAtMs) || extractTimestampMs(localItem?.updatedAt) || 0;
+        if (localMs >= remoteUpdatedAtMs || delta?.mode !== 'full') {
+          mergedList.push(localItem);
+        }
+      }
+    }
+
+    return mergedList;
   }
 
   if (fallbackData && typeof fallbackData === 'object') {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { detectGradeLevel, normalizeCanonical } from '../utils/masterDataMatcher';
+import { getItemFromIndexedDB, saveItemToIndexedDB, safeSetItem } from '../utils/safeStorage';
 import {
   BookOpen,
   Plus,
@@ -113,11 +114,34 @@ export const TugasHarianView: React.FC = () => {
     const saved = localStorage.getItem('smantri_tugas_harian_list');
     if (saved) {
       try {
-        return JSON.parse(saved);
-      } catch (e) {}
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {}
     }
     return DEFAULT_TUGAS;
   });
+
+  const hasMutatedTugasRef = React.useRef(false);
+  useEffect(() => {
+    let active = true;
+    getItemFromIndexedDB<TugasItem[]>('smantri_tugas_harian_list')
+      .then((idbList) => {
+        if (!active || hasMutatedTugasRef.current) return;
+        if (Array.isArray(idbList) && idbList.length > 0) {
+          setTugasList((prev) => {
+            if (prev === DEFAULT_TUGAS || idbList.length >= prev.length) {
+              safeSetItem('smantri_tugas_harian_list', JSON.stringify(idbList));
+              return idbList;
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [activeTab, setActiveTab] = useState<'daftar' | 'penilaian' | 'rubrik'>('daftar');
   const [selectedMapelFilter, setSelectedMapelFilter] = useState<string>('ALL');
@@ -181,8 +205,10 @@ export const TugasHarianView: React.FC = () => {
     };
 
     const updated = [created, ...tugasList];
+    hasMutatedTugasRef.current = true;
     setTugasList(updated);
-    localStorage.setItem('smantri_tugas_harian_list', JSON.stringify(updated));
+    safeSetItem('smantri_tugas_harian_list', JSON.stringify(updated));
+    void saveItemToIndexedDB('smantri_tugas_harian_list', updated);
     setIsCreateModalOpen(false);
 
     // Reset form
@@ -194,8 +220,10 @@ export const TugasHarianView: React.FC = () => {
   const handleDeleteTugas = (id: string) => {
     if (confirm('Apakah Anda yakin ingin menghapus tugas formatif ini?')) {
       const updated = tugasList.filter((t) => t.id !== id);
+      hasMutatedTugasRef.current = true;
       setTugasList(updated);
-      localStorage.setItem('smantri_tugas_harian_list', JSON.stringify(updated));
+      safeSetItem('smantri_tugas_harian_list', JSON.stringify(updated));
+      void saveItemToIndexedDB('smantri_tugas_harian_list', updated);
       showToast('Dihapus', 'Tugas formatif berhasil dihapus.', 'info');
     }
   };
