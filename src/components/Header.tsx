@@ -20,15 +20,8 @@ import {
   Laptop,
   LayoutDashboard,
   BookOpen,
-  Cloud,
-  RefreshCw,
   Calculator,
   UserCheck,
-  WifiOff,
-  AlertTriangle,
-  CheckCircle2,
-  History,
-  RotateCcw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -70,35 +63,19 @@ export const Header: React.FC<HeaderProps> = ({
     toggleTeacherOnlineStatus,
     showToast,
     isOnline,
-    isSyncing,
-    lastSyncTime,
-    syncUiStatus,
-    pendingMutationCount,
-    failedMutationCount,
-    forceCloudSync,
-    rollingSnapshots,
-    restoreRollingSnapshot,
   } = useApp();
   const { t } = useLanguage();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [showSyncPopover, setShowSyncPopover] = useState(false);
-  const [confirmRestoreSnapshotId, setConfirmRestoreSnapshotId] = useState<string | null>(null);
-  const [isRestoringSnapshot, setIsRestoringSnapshot] = useState(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
-  const syncPopoverRef = useRef<HTMLDivElement>(null);
 
-  // Close profile dropdown menu & sync popover when clicking anywhere outside
+  // Close profile dropdown menu when clicking anywhere outside
   useEffect(() => {
-    if (!showProfileMenu && !showSyncPopover) return;
+    if (!showProfileMenu) return;
 
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
         setShowProfileMenu(false);
-      }
-      if (syncPopoverRef.current && !syncPopoverRef.current.contains(event.target as Node)) {
-        setShowSyncPopover(false);
-        setConfirmRestoreSnapshotId(null);
       }
     };
 
@@ -109,7 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [showProfileMenu, showSyncPopover]);
+  }, [showProfileMenu]);
 
   if (!state || !currentUser) return null;
 
@@ -300,209 +277,13 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Indikator Tahun Pelajaran (Hanya di layar besar agar tidak memadati layar kecil/tablet) */}
-            <div className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200/80 shrink-0">
+            <div className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200/80 shrink-0">
               <Calendar className="w-3.5 h-3.5 text-slate-500" />
               <span>
                 T.P {school.tahunAjaranAktif} ({school.semesterAktif})
               </span>
-            </div>
-
-            {/* Indikator Status Penyimpanan Offline-First & Sinkronisasi Real-Time */}
-            <div className="relative flex items-center gap-1.5 shrink-0" ref={syncPopoverRef}>
-              <button
-                type="button"
-                onClick={() => setShowSyncPopover((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer shrink-0 ${
-                  syncUiStatus === 'offline_local'
-                    ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                    : syncUiStatus === 'sync_error'
-                    ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
-                    : syncUiStatus === 'syncing' || isSyncing
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                }`}
-                title={
-                  syncUiStatus === 'offline_local'
-                    ? `Mode Offline (Tersimpan Lokal${pendingMutationCount > 0 ? ` • ${pendingMutationCount} antrean` : ''})`
-                    : syncUiStatus === 'sync_error'
-                    ? 'Perlu Sinkronisasi Ulang — Klik untuk detail'
-                    : syncUiStatus === 'syncing' || isSyncing
-                    ? 'Menyinkronkan data ke server...'
-                    : `Online & Tersimpan${lastSyncTime ? ` (${lastSyncTime})` : ''}`
-                }
-              >
-                {syncUiStatus === 'offline_local' ? (
-                  <WifiOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                ) : syncUiStatus === 'sync_error' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                ) : syncUiStatus === 'syncing' || isSyncing ? (
-                  <RefreshCw className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                )}
-                <span className="hidden sm:inline whitespace-nowrap">
-                  {syncUiStatus === 'offline_local'
-                    ? 'Mode Offline (Tersimpan Lokal)'
-                    : syncUiStatus === 'sync_error'
-                    ? 'Perlu Sinkronisasi Ulang'
-                    : syncUiStatus === 'syncing' || isSyncing
-                    ? 'Menyinkronkan...'
-                    : 'Online & Tersimpan'}
-                </span>
-                {pendingMutationCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-white/80 text-[10px] font-black border border-current/20 leading-none">
-                    {pendingMutationCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void forceCloudSync()}
-                disabled={!isOnline || isSyncing}
-                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all shrink-0 ${
-                  !isOnline
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                    : syncUiStatus === 'sync_error' || pendingMutationCount > 0
-                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 cursor-pointer shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
-                }`}
-                title={isOnline ? 'Sinkronkan Semua Data Sekarang' : 'Perangkat sedang offline — data aman tersimpan lokal'}
-              >
-                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span className="hidden lg:inline whitespace-nowrap">Sinkronkan Sekarang</span>
-              </button>
-
-              <AnimatePresence>
-                {showSyncPopover && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                    transition={{ duration: 0.15, ease: 'easeOut' }}
-                    className="absolute right-0 top-full mt-2 w-[min(21rem,calc(100vw-1rem))] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white border border-slate-200 shadow-2xl p-3 z-50 text-slate-700 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                          <Cloud className="w-4 h-4 text-indigo-600 shrink-0" />
-                          <span>Status Penyimpanan &amp; Sinkronisasi</span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {syncUiStatus === 'offline_local'
-                            ? 'Perangkat offline. Seluruh perubahan disimpan aman di IndexedDB lokal.'
-                            : syncUiStatus === 'sync_error'
-                            ? 'Sebagian antrean perubahan perlu disinkronkan ulang ke server.'
-                            : syncUiStatus === 'syncing' || isSyncing
-                            ? 'Sedang mengirim pembaruan lokal ke server sekolah...'
-                            : 'Data lokal (IndexedDB) dan server sekolah dalam kondisi sinkron.'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
-                        <div className="text-slate-400 font-medium">Antrean Outbox</div>
-                        <div className="font-black text-slate-800 mt-0.5">
-                          {pendingMutationCount} pending{failedMutationCount > 0 ? ` • ${failedMutationCount} gagal` : ''}
-                        </div>
-                      </div>
-                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
-                        <div className="text-slate-400 font-medium">Sinkron Terakhir</div>
-                        <div className="font-black text-slate-800 mt-0.5 truncate">
-                          {lastSyncTime || 'Tersimpan Lokal'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => void forceCloudSync()}
-                      disabled={!isOnline || isSyncing}
-                      className={`w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-                        !isOnline || isSyncing
-                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                          : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shadow-xs'
-                      }`}
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                      <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}</span>
-                    </button>
-
-                    {rollingSnapshots && rollingSnapshots.length > 0 && (
-                      <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
-                          <span className="flex items-center gap-1.5">
-                            <History className="w-3.5 h-3.5 text-slate-500" />
-                            <span>Cadangan Lokal Otomatis ({rollingSnapshots.length})</span>
-                          </span>
-                        </div>
-                        <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
-                          {rollingSnapshots.map((snap) => (
-                            <div
-                              key={snap.id}
-                              className="p-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-[10.5px]"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-800 truncate">
-                                  {new Date(snap.createdAtMs).toLocaleString('id-ID', {
-                                    day: '2-digit',
-                                    month: 'short',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </div>
-                                <div className="text-slate-500 truncate">
-                                  {snap.sheetCount} leger • {snap.studentCount} siswa
-                                </div>
-                              </div>
-                              {confirmRestoreSnapshotId === snap.id ? (
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    disabled={isRestoringSnapshot}
-                                    onClick={async () => {
-                                      setIsRestoringSnapshot(true);
-                                      try {
-                                        await restoreRollingSnapshot(snap.id);
-                                        setConfirmRestoreSnapshotId(null);
-                                        setShowSyncPopover(false);
-                                      } finally {
-                                        setIsRestoringSnapshot(false);
-                                      }
-                                    }}
-                                    className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
-                                  >
-                                    {isRestoringSnapshot ? '...' : 'Ya'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmRestoreSnapshotId(null)}
-                                    className="px-1.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold cursor-pointer"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmRestoreSnapshotId(snap.id)}
-                                  className="px-2 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Pulihkan</span>
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
 
             {/* Lonceng Notifikasi Real-Time Selektif & Anti-Spam */}
