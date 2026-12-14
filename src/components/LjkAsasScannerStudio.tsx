@@ -293,8 +293,17 @@ export const LjkAsasScannerStudio: React.FC = () => {
         });
 
         const json = await response.json().catch(() => ({}));
-        if (!response.ok || !json?.success || !json?.data) {
-          throw new Error(json?.message || 'Gagal menganalisis foto LJK dengan Gemini AI Vision.');
+        if (
+          !response.ok ||
+          !json?.success ||
+          !json?.data ||
+          !Array.isArray(json?.data?.jawaban)
+        ) {
+          const rawMsg = String(json?.message || '');
+          const cleanMsg = rawMsg.toLowerCase().includes('acknowledged by cloudflare edge')
+            ? 'Endpoint /api/gemini/scan-ljk-asas-full belum diteruskan ke fungsi Gemini Edge Worker. Pastikan folder functions/api/gemini ter-deploy dan GEMINI_API_KEY aktif.'
+            : rawMsg || 'Gagal menganalisis foto LJK dengan Gemini AI Vision.';
+          throw new Error(cleanMsg);
         }
 
         const extracted: LjkAsasFullVisionResult = json.data;

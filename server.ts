@@ -3059,6 +3059,7 @@ const FALLBACK_MODELS = [
   'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
   'gemini-4-neon',
+  'gemini-2.5-flash',
 ];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

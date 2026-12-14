@@ -52,6 +52,18 @@ export async function onRequest(context: { request: Request; params: { path: str
     );
   }
 
+  // Never spoof 200 OK for AI Vision or Image Proxy endpoints if misrouted
+  if (path.startsWith('gemini/') || path === 'proxy-image') {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        message: `Endpoint /api/${path} tidak ditemukan pada Cloudflare Pages Functions.`,
+        timestamp: Date.now(),
+      }),
+      { status: 501, headers: JSON_HEADERS }
+    );
+  }
+
   // General POST
   return new Response(
     JSON.stringify({
