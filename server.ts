@@ -5527,6 +5527,58 @@ Kembalikan JSON sesuai skema dengan confidence_score bernilai desimal 0.0 sampai
   }
 });
 
+// Safe Image Proxy for A4 PDF Logo Embedding (prevents browser CORS blocks on external hosts like iili.io)
+app.get('/api/proxy-image', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ success: false, message: 'Parameter url wajib diisi.' });
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ success: false, message: 'URL gambar tidak valid.' });
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return res.status(400).json({ success: false, message: 'Hanya protokol HTTPS yang diizinkan.' });
+    }
+    const host = parsedUrl.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return res.status(403).json({ success: false, message: 'Host tidak diizinkan.' });
+    }
+
+    const upstream = await fetch(parsedUrl.toString(), {
+      headers: { Accept: 'image/*,*/*;q=0.8' },
+    });
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ success: false, message: 'Gagal mengambil gambar dari server asal.' });
+    }
+    const contentType = upstream.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      return res.status(415).json({ success: false, message: 'Respons bukan berkas gambar yang valid.' });
+    }
+    const arrayBuf = await upstream.arrayBuffer();
+    if (arrayBuf.byteLength > 6 * 1024 * 1024) {
+      return res.status(413).json({ success: false, message: 'Ukuran gambar melebihi batas 6MB.' });
+    }
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(Buffer.from(arrayBuf));
+  } catch (err: any) {
+    console.error('[Proxy Image Error]:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memproksi gambar.' });
+  }
+});
+
 // 5k. AI Feedback Synthesizer & Actionable Improvement Prompt Generator Endpoint
 app.post('/api/gemini/synthesize-feedback', async (req: Request, res: Response) => {
   try {

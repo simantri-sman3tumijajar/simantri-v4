@@ -332,6 +332,13 @@ export const LjkAsasDesignerView: React.FC = () => {
                   src={config.logoUrl || DEFAULT_LJK_ASAS_LOGO_URL}
                   alt="Logo LJK"
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (!target.dataset.fallbackApplied) {
+                      target.dataset.fallbackApplied = '1';
+                      target.src = '/assets/ljk-asas-logo.png';
+                    }
+                  }}
                   className="max-w-full max-h-full object-contain"
                 />
               </div>

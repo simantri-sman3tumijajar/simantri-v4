@@ -23,43 +23,94 @@ function mixWithWhite(rgb: [number, number, number], tintWeight: number): [numbe
   ];
 }
 
-async function loadImageAsPngDataUrl(url: string): Promise<{ dataUrl: string; width: number; height: number } | null> {
-  if (!url) return null;
-  try {
-    const loadImg = (src: string, crossOrigin?: string) =>
-      new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image();
-        if (crossOrigin) img.crossOrigin = crossOrigin;
-        img.onload = () => resolve(img);
-        img.onerror = (e) => reject(e);
-        img.src = src;
-      });
+const LOCAL_DEFAULT_LOGO_PATH = '/assets/ljk-asas-logo.png';
 
-    let imgEl: HTMLImageElement;
-    if (url.startsWith('data:')) {
-      imgEl = await loadImg(url);
-    } else {
-      try {
-        const res = await fetch(url, { mode: 'cors' });
-        if (!res.ok) throw new Error('fetch failed');
-        const blob = await res.blob();
-        const objUrl = URL.createObjectURL(blob);
-        try {
-          imgEl = await loadImg(objUrl);
-        } finally {
-          URL.revokeObjectURL(objUrl);
-        }
-      } catch {
-        imgEl = await loadImg(url, 'anonymous');
-      }
+async function loadImageElementFromBlobUrl(blob: Blob): Promise<HTMLImageElement> {
+  const objUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = objUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+
+async function fetchImageElement(url: string): Promise<HTMLImageElement | null> {
+  if (!url) return null;
+
+  if (url.startsWith('data:')) {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = url;
+    });
+  }
+
+  // 1. Try direct fetch (works for same-origin or CORS-enabled hosts)
+  try {
+    const res = await fetch(url, { mode: url.startsWith('/') ? 'same-origin' : 'cors' });
+    if (res.ok) {
+      const blob = await res.blob();
+      if (blob.size > 0) return await loadImageElementFromBlobUrl(blob);
     }
+  } catch {
+    // Expected for external hosts without Access-Control-Allow-Origin (e.g. iili.io)
+  }
+
+  // 2. Try same-origin server proxy for HTTPS URLs (bypasses CORS cleanly)
+  if (url.startsWith('https://')) {
+    try {
+      const proxyRes = await fetch(`/api/proxy-image?url=${encodeURIComponent(url)}`);
+      if (proxyRes.ok) {
+        const blob = await proxyRes.blob();
+        if (blob.size > 0) return await loadImageElementFromBlobUrl(blob);
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  // 3. Try local bundled fallback asset for default school logo (works even offline)
+  try {
+    const localRes = await fetch(LOCAL_DEFAULT_LOGO_PATH);
+    if (localRes.ok) {
+      const blob = await localRes.blob();
+      if (blob.size > 0) return await loadImageElementFromBlobUrl(blob);
+    }
+  } catch {
+    // Ignore
+  }
+
+  return null;
+}
+
+async function loadImageAsPngDataUrl(url: string): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  const targetUrl = url || DEFAULT_LJK_ASAS_LOGO_URL;
+  try {
+    let imgEl = await fetchImageElement(targetUrl);
+    if (!imgEl && targetUrl !== DEFAULT_LJK_ASAS_LOGO_URL) {
+      imgEl = await fetchImageElement(DEFAULT_LJK_ASAS_LOGO_URL);
+    }
+    if (!imgEl) return null;
+
+    const srcW = imgEl.naturalWidth || imgEl.width || 240;
+    const srcH = imgEl.naturalHeight || imgEl.height || 240;
+    const maxDim = 720;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
 
     const canvas = document.createElement('canvas');
-    canvas.width = imgEl.naturalWidth || imgEl.width || 240;
-    canvas.height = imgEl.naturalHeight || imgEl.height || 240;
+    canvas.width = Math.max(1, Math.round(srcW * scale));
+    canvas.height = Math.max(1, Math.round(srcH * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(imgEl, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
     return {
       dataUrl: canvas.toDataURL('image/png'),
       width: canvas.width,
@@ -132,14 +183,14 @@ export async function exportLjkAsasA4Pdf(config: LjkAsasTemplateConfig): Promise
   // Logo
   const logoImg = await loadImageAsPngDataUrl(config.logoUrl || DEFAULT_LJK_ASAS_LOGO_URL);
   if (logoImg) {
-    const maxW = headerLeftW - 16;
-    const maxH = headerH - 10.5;
+    const maxW = headerLeftW - 14;
+    const maxH = headerH - 9.5;
     const ratio = Math.min(maxW / logoImg.width, maxH / logoImg.height);
     const drawW = logoImg.width * ratio;
     const drawH = logoImg.height * ratio;
     const imgX = marginX + (headerLeftW - drawW) / 2;
-    const imgY = headerY + (headerH - 7.5 - drawH) / 2 + 0.5;
-    doc.addImage(logoImg.dataUrl, 'PNG', imgX, imgY, drawW, drawH);
+    const imgY = headerY + (headerH - 7 - drawH) / 2;
+    doc.addImage(logoImg.dataUrl, 'PNG', imgX, imgY, drawW, drawH, 'LJK_LOGO', 'FAST');
   }
 
   // Banner "LEMBAR JAWABAN KOMPUTER"

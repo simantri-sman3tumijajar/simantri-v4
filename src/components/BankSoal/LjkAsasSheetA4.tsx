@@ -128,6 +128,13 @@ export const LjkAsasSheetA4: React.FC<LjkAsasSheetA4Props> = ({ config, classNam
                 src={config.logoUrl || DEFAULT_LJK_ASAS_LOGO_URL}
                 alt="Logo Sekolah"
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (!target.dataset.fallbackApplied) {
+                    target.dataset.fallbackApplied = '1';
+                    target.src = '/assets/ljk-asas-logo.png';
+                  }
+                }}
                 style={{
                   maxHeight: '25mm',
                   maxWidth: '48mm',
