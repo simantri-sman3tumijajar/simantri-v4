@@ -77,6 +77,7 @@ function choiceFromVisionItem(item?: {
   status?: string;
 }): string {
   if (!item) return '-';
+  if (item.status === 'RAGU' || item.pilihan === 'RAGU') return '?';
   if (item.status === 'DOUBLE' || item.pilihan === 'DOUBLE') return 'G';
   const ch = String(item.pilihan || '').trim().toUpperCase();
   if (['A', 'B', 'C', 'D', 'E'].includes(ch)) return ch;
@@ -323,8 +324,8 @@ export const LjkAsasScannerStudio: React.FC = () => {
 
       try {
         const pre = await preprocessLjkAsasPhoto(item.rawDataUrl, {
-          maxDimension: 1800,
-          jpegQuality: 0.90,
+          maxDimension: 2048,
+          jpegQuality: 0.94,
         });
 
         const payloadTemplate = {
@@ -358,11 +359,11 @@ export const LjkAsasScannerStudio: React.FC = () => {
             throw firstErr;
           }
 
-          // Auto-recovery Percobaan #2: kirim 1 citra ringkas (1536px q=0.84) agar bebas 413/timeout/noise dual-image
+          // Auto-recovery Percobaan #2: kirim 1 citra ringkas (1800px q=0.90) agar bebas 413/timeout/noise dual-image
           await new Promise((r) => setTimeout(r, 600));
           const compactSingle = pre.isPdf
             ? pre.enhancedDataUrl
-            : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1536, 0.84);
+            : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1800, 0.90);
 
           json = await postLjkScanRequest({
             imageBase64: compactSingle,
@@ -544,7 +545,7 @@ export const LjkAsasScannerStudio: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
     enqueueImages([dataUrl], 'Kamera HP');
     showToast('Foto LJK Diambil', 'Langsung diproses oleh Gemini AI Vision.', 'info');
   };
@@ -595,7 +596,10 @@ export const LjkAsasScannerStudio: React.FC = () => {
     if (!activeItem) return null;
     const keySlice = activeMasterKey.slice(0, activeSoalCount);
     if (!keySlice) return null;
-    const studentSeq = activeItem.editedChoices.slice(0, keySlice.length).join('');
+    const studentSeq = activeItem.editedChoices
+      .slice(0, keySlice.length)
+      .map((c) => (c === '?' ? '-' : c))
+      .join('');
     const bobot = Number(activeAssessment?.bobotMaksimal) > 0 ? Number(activeAssessment?.bobotMaksimal) : 100;
     return gradePaperSequence(studentSeq, keySlice, bobot, 2);
   }, [activeItem, activeMasterKey, activeSoalCount, activeAssessment?.bobotMaksimal]);
@@ -605,9 +609,12 @@ export const LjkAsasScannerStudio: React.FC = () => {
     const set = new Set<number>();
     activeItem.result.jawaban.forEach((it) => {
       if (
-        it.confidence_score < 0.78 ||
+        it.confidence === 'MEDIUM' ||
+        it.confidence === 'LOW' ||
+        it.confidence_score < 0.80 ||
         it.status === 'ERASED_SMUDGE' ||
         it.status === 'DOUBLE' ||
+        it.status === 'RAGU' ||
         it.status === 'EMPTY'
       ) {
         set.add(it.nomor);
@@ -655,7 +662,10 @@ export const LjkAsasScannerStudio: React.FC = () => {
     }
 
     const keySlice = activeMasterKey.slice(0, activeSoalCount);
-    const seqStr = activeItem.editedChoices.slice(0, keySlice.length).join('');
+    const seqStr = activeItem.editedChoices
+      .slice(0, keySlice.length)
+      .map((c) => (c === '?' ? '-' : c))
+      .join('');
     const bobotMax = Number(activeAssessment.bobotMaksimal) > 0 ? Number(activeAssessment.bobotMaksimal) : 100;
     const graded = gradePaperSequence(seqStr, keySlice, bobotMax, 2);
     const kktpVal = Number(activeAssessment.kktp) || 75;
@@ -1284,17 +1294,63 @@ export const LjkAsasScannerStudio: React.FC = () => {
               </div>
             ) : (
               <>
+                {/* Global Warning Banner when AI detects blur/glare/issues */}
+                {(activeItem.result?.peringatan_global ||
+                  activeItem.result?.catatan_umum ||
+                  activeItem.result?.kualitas_gambar === 'BURUK' ||
+                  activeItem.result?.kualitas_gambar === 'KURANG') && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                      activeItem.result?.kualitas_gambar === 'BURUK' ||
+                      activeItem.result?.kualitas_gambar === 'KURANG'
+                        ? 'bg-rose-50 border-rose-300 text-rose-900'
+                        : 'bg-amber-50 border-amber-300 text-amber-900'
+                    }`}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-bold">Peringatan Pemindaian AI Vision: </span>
+                      <span>
+                        {activeItem.result?.peringatan_global ||
+                          activeItem.result?.catatan_umum ||
+                          'Kualitas foto kurang ideal. Periksa nomor yang disorot kuning/merah sebelum menyimpan.'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* Identity Extraction & Student Match */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-3 border-b border-slate-100">
                   <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Identitas Terbaca AI · Kualitas {activeItem.result?.kualitas_gambar || 'BAIK'}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                      <span>Identitas Terbaca AI</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                          activeItem.result?.kualitas_gambar === 'BAIK'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : activeItem.result?.kualitas_gambar === 'CUKUP'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                      >
+                        Kualitas: {activeItem.result?.kualitas_gambar || 'BAIK'}
+                      </span>
                     </div>
                     <div className="text-sm font-bold text-slate-900">
-                      {activeItem.result?.nama_peserta || '(Nama Tidak Terbaca)'}
+                      {activeItem.result?.identitas?.nama ||
+                        activeItem.result?.nama_peserta ||
+                        '(Nama Tidak Terbaca)'}
                     </div>
                     <div className="text-xs text-slate-600 space-x-2 tabular-nums">
-                      <span>No: {activeItem.result?.nomor_peserta || '—'}</span>
+                      <span>
+                        No: {activeItem.result?.identitas?.nomor_peserta || activeItem.result?.nomor_peserta || '—'}
+                      </span>
+                      {(activeItem.result?.identitas?.kelas || activeItem.result?.kelas) && (
+                        <>
+                          <span>·</span>
+                          <span>Kelas: {activeItem.result?.identitas?.kelas || activeItem.result?.kelas}</span>
+                        </>
+                      )}
                       <span>·</span>
                       <span>Tgl: {activeItem.result?.tgl_lahir || '—'}</span>
                       <span>·</span>
@@ -1422,14 +1478,46 @@ export const LjkAsasScannerStudio: React.FC = () => {
                       const currentChoice = activeItem.editedChoices[idx] || '-';
                       const keyChoice = activeMasterKey[idx] || '';
                       const isCorrect = keyChoice && currentChoice === keyChoice;
-                      const isWrong = keyChoice && currentChoice !== '-' && currentChoice !== keyChoice;
+                      const isWrong = keyChoice && currentChoice !== '-' && currentChoice !== '?' && currentChoice !== keyChoice;
+
+                      const confTier =
+                        visionItem?.confidence ||
+                        (typeof visionItem?.confidence_score === 'number'
+                          ? visionItem.confidence_score >= 0.82
+                            ? 'HIGH'
+                            : visionItem.confidence_score >= 0.65
+                            ? 'MEDIUM'
+                            : 'LOW'
+                          : 'HIGH');
+
+                      const isRedHighlight =
+                        confTier === 'LOW' ||
+                        visionItem?.status === 'DOUBLE' ||
+                        visionItem?.status === 'RAGU' ||
+                        currentChoice === '?' ||
+                        currentChoice === 'G';
+
+                      const isYellowHighlight =
+                        !isRedHighlight &&
+                        (confTier === 'MEDIUM' || visionItem?.status === 'ERASED_SMUDGE');
+
+                      const tooltipText =
+                        visionItem?.catatan ||
+                        (isRedHighlight
+                          ? 'Keyakinan RENDAH / Ganda / Ragu — wajib cek foto sebelum simpan.'
+                          : isYellowHighlight
+                          ? 'Keyakinan SEDANG / ada bekas ralat — mohon verifikasi.'
+                          : '');
 
                       return (
                         <div
                           key={qNum}
+                          title={tooltipText || undefined}
                           className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
-                            needsReview
-                              ? 'border-amber-300 bg-amber-50/60'
+                            isRedHighlight
+                              ? 'border-rose-400 bg-rose-50/90 ring-1 ring-rose-300'
+                              : isYellowHighlight
+                              ? 'border-amber-400 bg-amber-50/90 ring-1 ring-amber-300'
                               : isCorrect
                               ? 'border-emerald-200 bg-emerald-50/30'
                               : isWrong
@@ -1438,18 +1526,39 @@ export const LjkAsasScannerStudio: React.FC = () => {
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-1 text-xs font-bold text-slate-900 tabular-nums">
                               <span>#{qNum}</span>
                               {keyChoice && (
                                 <span className="text-[11px] font-mono text-slate-500">Kunci: {keyChoice}</span>
                               )}
+                              {visionItem && (
+                                <span
+                                  className={`px-1 py-0.2 rounded text-[9px] font-extrabold uppercase ${
+                                    isRedHighlight
+                                      ? 'bg-rose-200 text-rose-900'
+                                      : isYellowHighlight
+                                      ? 'bg-amber-200 text-amber-950'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {currentChoice === '?' || visionItem.status === 'RAGU'
+                                    ? 'RAGU'
+                                    : currentChoice === 'G' || visionItem.status === 'DOUBLE'
+                                    ? 'GANDA'
+                                    : confTier}
+                                </span>
+                              )}
                             </div>
                             {visionItem && (
-                              <div className="text-[10px] text-slate-500 tabular-nums truncate">
-                                {visionItem.status === 'DOUBLE'
-                                  ? 'Ganda'
+                              <div className="text-[10px] text-slate-600 leading-tight mt-0.5 break-words">
+                                {visionItem.catatan
+                                  ? visionItem.catatan
+                                  : visionItem.status === 'DOUBLE'
+                                  ? 'Terdeteksi jawaban ganda'
+                                  : visionItem.status === 'RAGU'
+                                  ? 'Buram / silau — belum bisa dipastikan'
                                   : visionItem.status === 'ERASED_SMUDGE'
-                                  ? 'Bekas hapusan'
+                                  ? 'Indikasi bekas hapusan / ralat'
                                   : visionItem.status === 'EMPTY'
                                   ? 'Kosong'
                                   : `Yakin ${Math.round(visionItem.confidence_score * 100)}%`}
@@ -1476,13 +1585,13 @@ export const LjkAsasScannerStudio: React.FC = () => {
                               type="button"
                               onClick={() => handleUpdateChoice(idx, '-')}
                               className={`w-6 h-6 rounded-md text-[11px] font-bold transition-colors ${
-                                currentChoice === '-'
+                                currentChoice === '-' || currentChoice === '?'
                                   ? 'bg-amber-600 text-white'
                                   : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-100'
                               }`}
                               title="Tandai kosong"
                             >
-                              -
+                              {currentChoice === '?' ? '?' : '-'}
                             </button>
                           </div>
                         </div>

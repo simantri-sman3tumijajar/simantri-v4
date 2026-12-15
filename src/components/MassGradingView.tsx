@@ -2369,9 +2369,9 @@ export const MassGradingView: React.FC = () => {
       ): StageRunResult => {
         const aiData = parseAndNormalizeLJKResponse(resp, totalSoal);
         const list = Array.isArray(aiData?.hasilJawaban) ? aiData.hasilJawaban : [];
-        const answeredCount = list.filter((h) => h.jawaban !== 'KOSONG').length;
+        const answeredCount = list.filter((h) => h.jawaban !== 'KOSONG' && h.jawaban !== 'RAGU').length;
         const confidentCount = list.filter(
-          (h) => h.jawaban !== 'KOSONG' || h.confidence >= 70
+          (h) => (h.jawaban !== 'KOSONG' && h.jawaban !== 'RAGU') || h.confidence >= 70
         ).length;
         const avgConfidence =
           list.length > 0
@@ -2443,6 +2443,8 @@ export const MassGradingView: React.FC = () => {
                 originalImageBase64: secondaryImage,
                 includeOriginal: Boolean(secondaryImage),
                 questionCount: qCount,
+                opsiJawaban:
+                  state?.schoolInfo?.ljkAsasTemplateConfig?.opsiJawaban === 'A-D' ? 'A-D' : 'A-E',
                 precisionMode: stage === 3 ? 'super_teliti' : visionPrecisionMode,
                 studentName: selectedStudentRef.current?.nama,
                 subjectName: currentAsm.mataPelajaran,
@@ -2490,7 +2492,8 @@ export const MassGradingView: React.FC = () => {
             stage1Passed =
               s1.list.length >= minStage1Count &&
               (s1.answeredCount > 0 || s1.confidentCount >= minStage1Count) &&
-              s1.aiData.kualitasGambar !== 'KURANG';
+              s1.aiData.kualitasGambar !== 'KURANG' &&
+              s1.aiData.kualitasGambar !== 'BURUK';
           } catch (err) {
             lastError = err;
             console.debug('[ASAS LJK Scan] Tahap 1 error, lanjut auto-fallback Tahap 2:', err);
@@ -2508,6 +2511,7 @@ export const MassGradingView: React.FC = () => {
               stage2Passed =
                 s2.list.length >= minStage2Count &&
                 s2.aiData.kualitasGambar !== 'KURANG' &&
+                s2.aiData.kualitasGambar !== 'BURUK' &&
                 (s2.answeredCount > 0 || s2.avgConfidence >= 65);
             } catch (err) {
               lastError = err;
@@ -2671,6 +2675,9 @@ export const MassGradingView: React.FC = () => {
             if (
               item.needsReview ||
               code === 'GANDA' ||
+              code === 'RAGU' ||
+              item.confidenceLevel === 'MEDIUM' ||
+              item.confidenceLevel === 'LOW' ||
               (typeof item.confidence === 'number' && item.confidence < 80)
             ) {
               nomorMeragukan.push(item.nomor);
@@ -2685,7 +2692,7 @@ export const MassGradingView: React.FC = () => {
             const autoSeq = Array.from({ length: totalSoal }, (_, idx) => {
               const v = jawabanMap[String(idx + 1)] || 'KOSONG';
               if (v === 'GANDA') return 'G';
-              if (v === 'KOSONG') return '-';
+              if (v === 'KOSONG' || v === 'RAGU') return '-';
               return v;
             }).join('');
             setSelectedStudentId(targetStudent.id);
@@ -2702,10 +2709,11 @@ export const MassGradingView: React.FC = () => {
             precisionMode: bestResult.precisionMode || (bestResult.stage === 3 ? 'super_teliti' : visionPrecisionMode),
             kualitasGambar: bestResult.aiData.kualitasGambar,
             peringatanUmum: bestResult.aiData.peringatanUmum,
+            identitas: bestResult.aiData.identitas,
             totalTerdeteksi: finalDaftar.length,
             hasilJawaban: completeHasil,
-            nama_terbaca_mentah: '',
-            nomor_peserta: '',
+            nama_terbaca_mentah: bestResult.aiData.identitas?.nama || '',
+            nomor_peserta: bestResult.aiData.identitas?.nomor_peserta || '',
             tanggal_lahir: '',
             program_studi: '',
             kode_soal: '',
@@ -2745,7 +2753,13 @@ export const MassGradingView: React.FC = () => {
         setVisionLoadingStage('');
       }
     },
-    [currentMaxQ, visionPrecisionMode, showToast, handleSetStudentAnswerString]
+    [
+      currentMaxQ,
+      visionPrecisionMode,
+      showToast,
+      handleSetStudentAnswerString,
+      state?.schoolInfo?.ljkAsasTemplateConfig?.opsiJawaban,
+    ]
   );
 
   const handleUpdateLjkAnswer = useCallback((scanId: string, nomor: number, value: LjkAnswerValue) => {
@@ -2773,7 +2787,7 @@ export const MassGradingView: React.FC = () => {
           const updatedSeq = Array.from({ length: totalSoal }, (_, idx) => {
             const v = nextJawaban[String(idx + 1)] || 'KOSONG';
             if (v === 'GANDA') return 'G';
-            if (v === 'KOSONG') return '-';
+            if (v === 'KOSONG' || v === 'RAGU') return '-';
             return v;
           }).join('');
           handleSetStudentAnswerString(scan.selectedStudentId, updatedSeq);
@@ -2798,7 +2812,7 @@ export const MassGradingView: React.FC = () => {
           const autoSeq = Array.from({ length: totalSoal }, (_, idx) => {
             const v = scan.jawaban[String(idx + 1)] || 'KOSONG';
             if (v === 'GANDA') return 'G';
-            if (v === 'KOSONG') return '-';
+            if (v === 'KOSONG' || v === 'RAGU') return '-';
             return v;
           }).join('');
           handleSetStudentAnswerString(studentId, autoSeq);
@@ -2834,7 +2848,7 @@ export const MassGradingView: React.FC = () => {
         const rawSeq = Array.from({ length: totalSoal }, (_, idx) => {
           const v = scan.jawaban[String(idx + 1)] || 'KOSONG';
           if (v === 'GANDA') return 'G';
-          if (v === 'KOSONG') return '-';
+          if (v === 'KOSONG' || v === 'RAGU') return '-';
           return v;
         }).join('');
 

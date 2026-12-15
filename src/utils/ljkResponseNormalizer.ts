@@ -4,7 +4,7 @@ import type {
   AsasVisionScanResult,
 } from '../types';
 
-export type NormalizedLjkAnswerCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
+export type NormalizedLjkAnswerCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA' | 'RAGU';
 
 const VALID_ANSWERS = new Set<NormalizedLjkAnswerCode>([
   'A',
@@ -14,6 +14,7 @@ const VALID_ANSWERS = new Set<NormalizedLjkAnswerCode>([
   'E',
   'KOSONG',
   'GANDA',
+  'RAGU',
 ]);
 
 const VALID_MARKS = new Set<AsasMarkStyle>([
@@ -69,6 +70,9 @@ function normalizeAnswerCode(rawVal: unknown): NormalizedLjkAnswerCode {
   if (!s || s === '-' || s === 'BLANK' || s === 'KOSONG' || s === 'TIDAK_ADA' || s === 'NONE') {
     return 'KOSONG';
   }
+  if (s === 'RAGU' || s === 'UNCERTAIN' || s === 'AMBIGUOUS' || s === 'BLUR' || s === '?') {
+    return 'RAGU';
+  }
   if (
     s === 'G' ||
     s === 'GANDA' ||
@@ -97,12 +101,13 @@ function normalizeMarkStyle(rawVal: unknown): AsasMarkStyle {
   return 'LAINNYA';
 }
 
-function normalizeQuality(rawVal: unknown): 'BAIK' | 'CUKUP' | 'KURANG' {
+function normalizeQuality(rawVal: unknown): 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG' {
   const s = String(rawVal ?? '')
     .trim()
     .toUpperCase();
   if (s === 'BAIK' || s === 'GOOD') return 'BAIK';
-  if (s === 'KURANG' || s === 'POOR' || s === 'BAD') return 'KURANG';
+  if (s === 'BURUK' || s === 'BAD' || s === 'POOR') return 'BURUK';
+  if (s === 'KURANG') return 'KURANG';
   return 'CUKUP';
 }
 
@@ -232,7 +237,7 @@ export function parseAndNormalizeLJKResponse(
     if (!Number.isInteger(nomor) || nomor < 1 || nomor > safeMaxQ) return;
     if (deduped.has(nomor)) return;
 
-    const jawaban = normalizeAnswerCode(item.jawaban ?? item.answer ?? item.opsi);
+    const jawaban = normalizeAnswerCode(item.pilihan ?? item.jawaban ?? item.answer ?? item.opsi);
     const hasExplicitMark =
       item.jenisTanda !== undefined && item.jenisTanda !== null && String(item.jenisTanda).trim() !== '';
     const jenisTanda = hasExplicitMark
@@ -241,24 +246,43 @@ export function parseAndNormalizeLJKResponse(
         ? 'TIDAK_ADA'
         : 'LAINNYA';
 
+    const rawConfStr = typeof item.confidence === 'string' ? item.confidence.trim().toUpperCase() : '';
     const rawConfidence = Number(item.confidence);
-    const confidence = Number.isFinite(rawConfidence)
-      ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
-      : 88;
+    let confidenceLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+    let confidence: number;
+
+    if (rawConfStr === 'HIGH' || rawConfStr === 'MEDIUM' || rawConfStr === 'LOW') {
+      confidenceLevel = rawConfStr;
+      confidence = rawConfStr === 'HIGH' ? 95 : rawConfStr === 'MEDIUM' ? 72 : 45;
+    } else if (Number.isFinite(rawConfidence)) {
+      confidence = Math.max(0, Math.min(100, Math.round(rawConfidence)));
+      confidenceLevel = confidence >= 82 ? 'HIGH' : confidence >= 65 ? 'MEDIUM' : 'LOW';
+    } else {
+      confidenceLevel = jawaban === 'RAGU' || jawaban === 'GANDA' ? 'LOW' : 'HIGH';
+      confidence = confidenceLevel === 'LOW' ? 45 : 92;
+    }
+
+    if (jawaban === 'RAGU' || jawaban === 'GANDA') {
+      confidenceLevel = 'LOW';
+      confidence = Math.min(confidence, 55);
+    }
 
     const catatan = String(item.catatan ?? item.note ?? '').trim();
     const needsReview =
       Boolean(item.needsReview) ||
+      confidenceLevel !== 'HIGH' ||
       confidence < 80 ||
       jawaban === 'KOSONG' ||
       jawaban === 'GANDA' ||
-      Boolean(catatan && /coret|hapus|ragu|tipis|ganda/i.test(catatan));
+      jawaban === 'RAGU' ||
+      Boolean(catatan && /coret|hapus|ragu|tipis|ganda|ralat|tip-ex|buram|silau/i.test(catatan));
 
     deduped.set(nomor, {
       nomor,
       jawaban,
       jenisTanda,
       confidence,
+      confidenceLevel,
       needsReview,
       catatan,
     });
@@ -317,11 +341,21 @@ export function parseAndNormalizeLJKResponse(
   }
 
   const normalizedArray = Array.from(deduped.values()).sort((a, b) => a.nomor - b.nomor);
+  const rawIdentitas = parsed?.identitas && typeof parsed.identitas === 'object' ? parsed.identitas : null;
 
   return {
     totalTerdeteksi: normalizedArray.length,
     kualitasGambar: normalizeQuality(parsed?.kualitasGambar ?? parsed?.kualitas_gambar),
-    peringatanUmum: String(parsed?.peringatanUmum ?? parsed?.peringatan_umum ?? '').trim(),
+    peringatanUmum: String(
+      parsed?.peringatan_global ?? parsed?.peringatanUmum ?? parsed?.peringatan_umum ?? ''
+    ).trim(),
+    identitas: rawIdentitas
+      ? {
+          nama: String(rawIdentitas.nama || '').trim().toUpperCase(),
+          kelas: String(rawIdentitas.kelas || '').trim(),
+          nomor_peserta: String(rawIdentitas.nomor_peserta || '').trim(),
+        }
+      : undefined,
     hasilJawaban: normalizedArray,
   };
 }

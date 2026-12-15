@@ -3203,7 +3203,9 @@ function toLowercaseJsonSchemaServer(schema: any): any {
   if (Array.isArray(schema)) return schema.map(toLowercaseJsonSchemaServer);
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(schema)) {
-    if (k === 'type' && typeof v === 'string') {
+    if (k === 'format' && v === 'enum') {
+      continue;
+    } else if (k === 'type' && typeof v === 'string') {
       out[k] = v.toLowerCase();
     } else if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
       const nextProps: Record<string, any> = {};
@@ -3230,14 +3232,9 @@ function normalizeContentsToParts(contents: any): any[] {
   return [contents];
 }
 
-function toServerInteractionsInput(contents: any, mediaResolution?: string): any[] {
+function toServerInteractionsInput(contents: any, highMediaResolution = false): any[] {
   const parts = normalizeContentsToParts(contents);
   const items: any[] = [];
-  const wantsHighRes =
-    mediaResolution === MediaResolution.MEDIA_RESOLUTION_HIGH ||
-    mediaResolution === 'MEDIA_RESOLUTION_HIGH' ||
-    mediaResolution === 'high';
-
   for (const part of parts) {
     if (typeof part === 'string' && part.trim()) {
       items.push({ type: 'text', text: part });
@@ -3252,15 +3249,15 @@ function toServerInteractionsInput(contents: any, mediaResolution?: string): any
         : mime.startsWith('video/')
         ? 'video'
         : 'document';
-      const mediaItem: Record<string, any> = {
+      const item: Record<string, any> = {
         type: contentType,
         data: part.inlineData.data,
         mime_type: mime,
       };
-      if (wantsHighRes && contentType === 'image') {
-        mediaItem.resolution = 'high';
+      if (contentType === 'image' && highMediaResolution) {
+        item.resolution = 'high';
       }
-      items.push(mediaItem);
+      items.push(item);
     }
   }
   return items;
@@ -3302,7 +3299,7 @@ async function generateContentWithFallback(options: {
   contents: any;
   config?: any;
   preferredModel?: string;
-  preferGenerateContent?: boolean;
+  highMediaResolution?: boolean;
 }): Promise<{ response: any; responseText: string; usedModel: string }> {
   if (!geminiApiKey) {
     throw new Error('Kunci API Gemini (GEMINI_API_KEY) belum dikonfigurasi pada server. Silakan periksa Settings > Secrets.');
@@ -3319,34 +3316,31 @@ async function generateContentWithFallback(options: {
   let lastError: any = null;
 
   for (const modelName of modelsToTry) {
-    const interactionsInput = toServerInteractionsInput(
-      options.contents,
-      options.config?.mediaResolution
-    );
+    const isGemini4 = modelName.startsWith('gemini-4');
     const wantsJsonWithoutSchema =
       options.config?.responseMimeType === 'application/json' && !options.config?.responseSchema;
 
-    // 1. Primary protocol: Interactions API (unless caller prefers generateContent for explicit mediaResolution/temperature/seed control)
-    if (
-      !options.preferGenerateContent &&
-      interactionsInput.length > 0 &&
-      !wantsJsonWithoutSchema &&
-      typeof (ai as any)?.interactions?.create === 'function'
-    ) {
+    // 1. Primary protocol: Interactions API (when input is non-empty and compatible)
+    const initialInteractionsInput = toServerInteractionsInput(options.contents, Boolean(options.highMediaResolution));
+    if (initialInteractionsInput.length > 0 && !wantsJsonWithoutSchema && typeof (ai as any)?.interactions?.create === 'function') {
       const requestedThinking = options.config?.thinkingConfig?.thinkingLevel;
       const interactionThinking =
-        modelName.startsWith('gemini-4') && requestedThinking
+        isGemini4 && requestedThinking
           ? String(requestedThinking).toLowerCase()
-          : modelName.startsWith('gemini-4')
+          : isGemini4
           ? 'low'
           : undefined;
+      let includeOptionalInteractionConfig = true;
 
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           console.log(`[Gemini Interactions] Requesting model "${modelName}" (attempt ${attempt})...`);
           const interactionParams: Record<string, any> = {
             model: modelName,
-            input: interactionsInput,
+            input: toServerInteractionsInput(
+              options.contents,
+              Boolean(options.highMediaResolution && includeOptionalInteractionConfig)
+            ),
             store: false,
           };
           if (typeof options.config?.systemInstruction === 'string' && options.config.systemInstruction.trim()) {
@@ -3355,8 +3349,12 @@ async function generateContentWithFallback(options: {
           if (options.config?.responseSchema) {
             interactionParams.response_format = toLowercaseJsonSchemaServer(options.config.responseSchema);
           }
-          if (interactionThinking) {
-            interactionParams.generation_config = { thinking_level: interactionThinking };
+          if (includeOptionalInteractionConfig) {
+            if (interactionThinking) {
+              interactionParams.generation_config = { thinking_level: interactionThinking };
+            } else if (!isGemini4 && typeof options.config?.temperature === 'number') {
+              interactionParams.generation_config = { temperature: options.config.temperature };
+            }
           }
 
           const interaction = await (ai as any).interactions.create(interactionParams);
@@ -3374,6 +3372,10 @@ async function generateContentWithFallback(options: {
           if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
             throw err;
           }
+          if ((errMsg.includes('400') || errMsg.includes('INVALID_ARGUMENT')) && includeOptionalInteractionConfig && attempt < 2) {
+            includeOptionalInteractionConfig = false;
+            continue;
+          }
           const isRateLimit =
             errMsg.includes('503') ||
             errMsg.includes('429') ||
@@ -3389,26 +3391,32 @@ async function generateContentWithFallback(options: {
       }
     }
 
-    // 2. generateContent call with model-aware parameter guard & safe 400 recovery
-    const currentConfig: Record<string, any> = { ...(options.config || {}) };
-    if (modelName.startsWith('gemini-4')) {
-      if (!currentConfig.thinkingConfig) {
-        currentConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
-      // Gemini 4 series rejects deprecated sampling params (temperature/topP/topK); use deterministic seed instead
-      if (typeof currentConfig.temperature === 'number' && currentConfig.seed === undefined) {
-        currentConfig.seed = 42;
-      }
-      delete currentConfig.temperature;
-      delete currentConfig.topP;
-      delete currentConfig.topK;
-      delete currentConfig.candidateCount;
-    } else {
-      // Non-Gemini 4 (e.g. gemini-3.5-flash-lite) supports temperature=0.0 but not Gemini 4 thinkingLevel
-      delete currentConfig.thinkingConfig;
-    }
+    // 2. Protocol fallback on same model: generateContent
+    let includeOptionalGenerateConfig = true;
 
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const currentConfig = { ...(options.config || {}) };
+      if (isGemini4) {
+        if (!currentConfig.thinkingConfig) {
+          currentConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        }
+        delete currentConfig.temperature;
+        delete currentConfig.topP;
+        delete currentConfig.topK;
+        delete currentConfig.candidateCount;
+      } else {
+        // gemini-3.5-flash-lite uses MINIMAL default thinking; omit LOW/HIGH thinkingConfig
+        delete currentConfig.thinkingConfig;
+      }
+      if (includeOptionalGenerateConfig && options.highMediaResolution) {
+        currentConfig.mediaResolution = MediaResolution.MEDIA_RESOLUTION_HIGH;
+      } else {
+        delete currentConfig.mediaResolution;
+        if (!includeOptionalGenerateConfig) {
+          delete currentConfig.temperature;
+        }
+      }
+
       try {
         console.log(`[Gemini Proxy] Requesting model "${modelName}" (attempt ${attempt})...`);
         const response = await ai.models.generateContent({
@@ -3436,21 +3444,8 @@ async function generateContentWithFallback(options: {
         if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
           throw err;
         }
-
-        // Graceful 400 fallback if a specific model rejects optional config fields (mediaResolution, seed, thinkingConfig)
-        const isParamUnsupported =
-          (errMsg.includes('400') || errMsg.includes('INVALID_ARGUMENT')) &&
-          (currentConfig.mediaResolution !== undefined ||
-            currentConfig.seed !== undefined ||
-            currentConfig.thinkingConfig !== undefined);
-        if (isParamUnsupported && attempt < 2) {
-          if (/media_?resolution/i.test(errMsg)) delete currentConfig.mediaResolution;
-          else if (/seed/i.test(errMsg)) delete currentConfig.seed;
-          else if (/thinking/i.test(errMsg)) delete currentConfig.thinkingConfig;
-          else {
-            delete currentConfig.mediaResolution;
-            delete currentConfig.seed;
-          }
+        if ((errMsg.includes('400') || errMsg.includes('INVALID_ARGUMENT')) && includeOptionalGenerateConfig && attempt < 2) {
+          includeOptionalGenerateConfig = false;
           continue;
         }
 
@@ -5198,154 +5193,102 @@ Kembalikan dalam JSON.`;
   }
 });
 
-// ============================================================================
-// ZERO-SHIFT PROTOCOL: SHARED BUILDERS FOR ALL LJK ASAS OMR VISION ENDPOINTS
-// ============================================================================
-function buildZeroShiftLjkSystemInstruction(options: {
+// =====================================================================
+// ZERO-SHIFT PROTOCOL OMR AUDIT BUILDERS (MIRROR EDGE / EXPRESS)
+// =====================================================================
+function buildZeroShiftSystemInstructionServer(params: {
   activeCount: number;
   opsiMode: 'A-D' | 'A-E';
+  validChoices: string[];
   includeFullIdentity?: boolean;
   daftarMapel?: string[];
   daftarProdi?: string[];
   daftarKode?: string[];
   fallbackSubjectName?: string;
 }): string {
-  const { activeCount, opsiMode, includeFullIdentity, daftarMapel, daftarProdi, daftarKode, fallbackSubjectName } = options;
-  const opsiLetters = opsiMode === 'A-D' ? 'A, B, C, D' : 'A, B, C, D, E';
-  const opsiCount = opsiMode === 'A-D' ? 4 : 5;
-  const posMapping = opsiMode === 'A-D' ? '1=A, 2=B, 3=C, 4=D' : '1=A, 2=B, 3=C, 4=D, 5=E';
+  const {
+    activeCount,
+    opsiMode,
+    validChoices,
+    includeFullIdentity = false,
+    daftarMapel = [],
+    daftarProdi = [],
+    daftarKode = [],
+    fallbackSubjectName = '',
+  } = params;
 
-  const identityBlock = includeFullIdentity
-    ? `\nEKSTRAKSI IDENTITAS LJK (JIKA TERLIHAT PADA LEMBAR):
-- Isi objek "identitas" = { "nama", "kelas", "nomor_peserta", "tgl_lahir", "mata_pelajaran", "prog_studi", "kode_soal" }.
-- Gabungkan huruf tulisan tangan kotak atas dengan bulatan A–Z/0–9 di bawahnya (jika salah satu pudar, jadikan kotak tulisan tangan sebagai verifikasi silang).
-- Jika daftar mata pelajaran tersedia: cocokkan dengan ${JSON.stringify(daftarMapel || [])}${fallbackSubjectName ? ` (default bila kosong: "${fallbackSubjectName}")` : ''}.
-- Jika program studi tersedia: cocokkan dengan ${JSON.stringify(daftarProdi || ['IPA', 'IPS'])}.
-- Jika kode soal tersedia: cocokkan dengan ${JSON.stringify(daftarKode || ['A', 'B'])}.
-- Jika bagian identitas terpotong (mode ROI kotak jawaban saja), isi string kosong "" tanpa mengarang.`
-    : `\nEKSTRAKSI IDENTITAS (OPSIONAL):
-- Jika nama/kelas/nomor peserta terlihat di foto, ekstrak ke objek "identitas" ({ "nama", "kelas", "nomor_peserta" }). Jika foto hanya berisi kotak tabel jawaban (ROI), isi string kosong "" tanpa mengarang.`;
+  const colRanges = [
+    'Kolom 1: nomor 1–10',
+    'Kolom 2: nomor 11–20',
+    'Kolom 3: nomor 21–30',
+    ...(activeCount >= 40 ? ['Kolom 4: nomor 31–40'] : []),
+    ...(activeCount >= 50 ? ['Kolom 5: nomor 41–50'] : []),
+  ].join(', ');
 
-  return `PERAN:
-Anda adalah Mesin Audit OMR (Optical Mark Recognition) berpresisi tinggi untuk Lembar Jawaban Komputer (LJK) ASAS sistem SiMantri. DILARANG MENEBAK (ZERO-HALLUCINATION). Akurasi koordinat baris & kolom adalah prioritas mutlak—tidak boleh pernah terjadi pergeseran posisi jawaban (misalnya di kertas nomor 1 adalah A tetapi terbaca B).
+  const identitySection = includeFullIdentity
+    ? `
+EKSTRAKSI IDENTITAS & METADATA LJK:
+- identitas.nama / nama_peserta: Gabungkan huruf tulisan tangan di kotak NAMA PESERTA dengan bulatan A–Z di bawahnya menjadi huruf kapital wajar (contoh: "AJI MUFANDI").
+- identitas.kelas: Baca kelas siswa bila tertulis pada lembar (atau "" jika tidak tercantum).
+- identitas.nomor_peserta / nomor_peserta: Baca digit/tanda hubung dari kotak & bulatan 0–9 NOMOR PESERTA.
+- tgl_lahir: Baca 6 digit DD-MM-YY (atau "" jika kosong).
+- mata_pelajaran: Cocokkan bulatan aktif dengan daftar: ${JSON.stringify(daftarMapel)}${fallbackSubjectName ? ` (default bila kosong: "${fallbackSubjectName}")` : ''}.
+- prog_studi: Cocokkan dengan ${JSON.stringify(daftarProdi)} (atau "").
+- kode_soal: Cocokkan dengan ${JSON.stringify(daftarKode)} (atau "").`
+    : '';
 
-ZERO-SHIFT PROTOCOL (WAJIB DIJALANKAN SECARA BERURUTAN):
+  return `PERAN & MISI UTAMA
+Anda adalah Mesin Audit OMR (Optical Mark Recognition) dan Computer Vision berpresisi tinggi untuk sistem penilaian ASAS di SiMantri. Tugas tunggal Anda adalah membaca Lembar Jawaban Komputer (LJK) yang diunggah atau dipindai (kamera HP, aplikasi scan B&W/Magic Color, maupun scanner printer/PDF) dengan tingkat akurasi dan konsistensi maksimal, tanpa menebak-nebak (zero-hallucination).
 
-TAHAP 1 — KALIBRASI GEOMETRI:
-- Koreksi perspektif foto miring, rotasi (90°/180°/270°), atau kertas melengkung secara mental sebelum membaca sel apa pun.
-- Deteksi batas luar kotak tabel "JAWABAN" dan seluruh batas blok kolom soal (misal format 5x10: 1–10, 11–20, 21–30, 31–40, 41–50; atau format 1–20, 21–40 sesuai kertas yang difoto) beserta 4 bulatan hitam sudut (fiducial) jika ada.
-- ABAIKAN 100% area di luar tabel jawaban: meja, jari, bayangan tepi, kop/judul, lubang perforasi/binder di luar garis bawah, teks identitas di atas kotak "JAWABAN", serta noda/ceklis kecil yang berada di kolom angka nomor soal (sebelah kiri kolom A).
+PRINSIP MUTLAK ANTI-PERGESERAN (ZERO-SHIFT PROTOCOL)
+Kesalahan membaca 1:A menjadi 1:B atau melompati baris adalah kegagalan fatal. Anda WAJIB mengikuti alur inspeksi spasial 4 tahap secara berurutan sebelum menghasilkan output:
 
-TAHAP 2 — PENGUNCIAN SUMBU X DAN Y (ANTI-SHIFT):
-- Kunci koordinat horizontal (sumbu X) untuk TEPAT ${opsiCount} kolom huruf (${opsiLetters}) berdasarkan header kolom dan posisi mutlak kiri-ke-kanan di setiap blok [${posMapping}].
-- Untuk setiap nomor soal (sumbu Y), ikuti kemiringan garis baris aktual pada kertas dari angka nomor soal ke kanan melintasi tepat ${opsiCount} sel opsi (${opsiLetters}).
-- SELALU verifikasi ulang label huruf pada sumbu X (kiri-ke-kanan: ${posMapping}) DAN nomor soal pada sumbu Y sebelum mencatat pilihan agar tidak pernah bergeser 1 kolom ke kiri/kanan atau 1 baris ke atas/bawah.
+TAHAP 1: KALIBRASI GEOMETRI & ORIENTASI
+1. Identifikasi orientasi lembar jawaban (potret/lanskap/miring/terputar) dan lakukan koreksi perspektif secara mental menggunakan 4 bulatan hitam besar fiducial di sudut luar kertas serta kop LJK agar garis baris horizontal dan kolom vertikal sejajar lurus.
+2. Temukan batas blok tabel "JAWABAN". Deteksi pembagian kolom besar LJK (${colRanges}) dan baca berurutan dari nomor terkecil hingga terbesar (1 sampai ${activeCount}).
+3. Abaikan sepenuhnya elemen di luar kotak jawaban (kop soal, bayangan meja, jari, lipatan tepi kertas, 2 lubang perforasi bawah, atau coretan di margin/angka nomor soal).
 
-TAHAP 3 — INSPEKSI SEL & KOMPENSASI CAHAYA:
-- Pada setiap nomor soal, bandingkan densitas/kegelapan tinta setiap opsi (${opsiLetters}) secara relatif terhadap opsi kosong di BARIS YANG SAMA agar bayangan, foto redup, atau kertas fotokopi tidak terbaca sebagai jawaban.
-- Kenali semua jenis penandaan sah siswa: arsiran penuh (pensil 2B/pulpen), silang (X), centang (✓), atau lingkaran.
-- Coretan ralat / tip-ex / bekas hapusan: jika ada bekas hapusan/coretan ralat pada satu opsi sementara SATU opsi lain jauh lebih tegas/pekat, pilih opsi yang tegas tersebut dengan confidence "MEDIUM" dan jelaskan singkat pada field "catatan" (contoh: "Bekas hapusan di B, opsi D jauh lebih tegas").
-- Dua opsi sama-sama pekat tanpa tanda ralat yang jelas: tandai pilihan "GANDA" dengan confidence "LOW" dan tulis opsi mana saja yang terisi pada "catatan" (contoh: "Opsi A dan C sama-sama diarsir pekat").
-- Semua opsi pada baris tersebut bersih/kosong: tandai pilihan "KOSONG" dengan confidence "HIGH" (atau "MEDIUM" jika sedikit kusam).
-- Buram, silau lampu, bayangan pekat menutupi sel, terpotong, atau tidak dapat dipastikan: DILARANG MENEBAK—tandai pilihan "RAGU" dengan confidence "LOW" dan jelaskan penyebabnya pada "catatan".
+TAHAP 2: PENGUNCIAN SUMBU X (OPSI) & SUMBU Y (NOMOR SOAL)
+1. Kunci posisi horizontal (Sumbu X) setiap huruf pilihan (${validChoices.join(', ')}) berdasarkan header kolom dan posisi huruf di dalam lingkaran/kotak pada blok tersebut (${validChoices.map((c, idx) => `posisi ${idx + 1}=${c}`).join(', ')}).
+2. Pastikan setiap nomor soal (Sumbu Y) dibaca lurus mengikuti kemiringan garis baris pada kertas, bukan garis lurus layar, untuk mengantisipasi foto miring atau kertas melengkung.
+3. JANGAN PERNAH mengasumsikan urutan posisi tanpa memverifikasi ulang label huruf (${validChoices.join('/')}) di baris tersebut atau di header kolomnya.
 
-TAHAP 4 — SELF-CHECK WAJIB SEBELUM OUTPUT:
-- Validasi ulang 100% nomor soal dari 1 sampai ${activeCount} agar:
-  1. Tidak ada nomor soal yang terloncat atau terduplikasi.
-  2. Jumlah elemen pada array "jawaban" sesuai rentang yang diminta dan terurut menaik.
-  3. Tidak ada pergeseran 1 kolom ke kiri/kanan (verifikasi ulang kolom A sebagai kolom paling kiri dan kolom terakhir sebagai ${opsiMode === 'A-D' ? 'D' : 'E'}).
-- Isi "kualitas_gambar" ("BAIK" | "CUKUP" | "BURUK") dan "peringatan_global" (kosong "" bila gambar bersih & utuh, atau peringatan singkat jika miring parah/buram/terpotong/silau).${identityBlock}`;
+TAHAP 3: INSPEKSI SEL PER SEL & KOMPENSASI CAHAYA
+Untuk setiap nomor soal (1 s.d. ${activeCount}), evaluasi seluruh opsi (${validChoices.join(' sampai ')}) secara komparatif di baris yang sama:
+1. Kompensasi Bayangan & Pencahayaan: Bandingkan tingkat kegelapan/densitas tinta setiap opsi terhadap opsi kosong di BARIS YANG SAMA (bukan terhadap keseluruhan halaman). Ini mencegah area yang terkena bayangan terbaca sebagai jawaban.
+2. Jenis Tanda Sah: Kenali arsiran penuh (pensil 2B/pulpen), tanda silang (X), tanda centang (✓), atau lingkaran penuh pada huruf opsi.
+3. Penanganan Koreksi/Ralat Siswa:
+   - Jika satu opsi memiliki tanda coretan ralat/tip-ex/hapusan samar, dan opsi lain dihitamkan/disilang jauh lebih pekat dan tegas, pilih opsi yang paling tegas sebagai jawaban akhir, lalu set confidence: "MEDIUM" dan tulis alasan singkat di catatan.
+   - Jika terdapat 2 atau lebih opsi yang sama-sama pekat tanpa indikasi koreksi yang jelas, tandai pilihan sebagai "GANDA" dengan confidence: "LOW" dan tulis alasan di catatan.
+4. Kebijakan Tidak Menebak (Anti-Hallucination):
+   - Jika tidak ada tanda goresan nyata pada semua opsi, isi pilihan "KOSONG" dengan confidence: "HIGH" (jika bersih jelas) atau "MEDIUM" (jika agak redup).
+   - Jika gambar pada baris tersebut terlalu buram, terpotong, silau (glare), atau terlalu ambigu, JANGAN MENEBAK. Isi pilihan "RAGU" dan set confidence: "LOW" serta tulis alasan di catatan.
+
+TAHAP 4: AUDIT VERIFIKASI MANDIRI (SELF-CHECK)
+Sebelum mencetak output JSON:
+1. Periksa ulang kesesuaian indeks nomor soal: pastikan tidak ada nomor yang terloncat, terduplikasi, atau tertukar antar blok kolom (wajib tepat berurutan 1..${activeCount}).
+2. Lakukan verifikasi silang ulang untuk 100% nomor soal: "Apakah bulatan/tanda yang terisi pada Nomor X benar-benar berada tepat di kolom huruf yang saya tulis, bukan bergeser 1 kolom ke kiri atau ke kanan?"
+3. Pastikan format output 100% mematuhi skema JSON yang ditetapkan tanpa teks tambahan di luar JSON.${identitySection}`;
 }
 
-function buildZeroShiftLjkUserPrompt(options: {
-  startNumber?: number;
-  endNumber: number;
-  totalQuestions: number;
+function buildZeroShiftDynamicPromptServer(params: {
+  activeCount: number;
   opsiMode: 'A-D' | 'A-E';
-  studentName?: string;
+  validChoices: string[];
+  rangeStart?: number;
+  rangeEnd?: number;
   subjectName?: string;
-  modeDirective?: string;
+  studentName?: string;
+  extraContext?: string;
 }): string {
-  const startNum = options.startNumber ?? 1;
-  const opsiLetters = options.opsiMode === 'A-D' ? 'A, B, C, D (4 opsi)' : 'A, B, C, D, E (5 opsi)';
-  const allowedChoiceList =
-    options.opsiMode === 'A-D'
-      ? '"A" | "B" | "C" | "D" | "KOSONG" | "GANDA" | "RAGU"'
-      : '"A" | "B" | "C" | "D" | "E" | "KOSONG" | "GANDA" | "RAGU"';
+  const start = params.rangeStart ?? 1;
+  const end = params.rangeEnd ?? params.activeCount;
+  return `PARAMETER KONFIGURASI UJIAN AKTIF (SiMantri):
+- Rentang nomor soal yang wajib dibaca: Nomor ${start} sampai ${end} (total aktif: ${params.activeCount} soal).
+- Pilihan jawaban yang berlaku: ${params.opsiMode} (${params.validChoices.join(', ')}).${params.subjectName ? `\n- Mata Pelajaran: ${params.subjectName}.` : ''}${params.studentName ? `\n- Referensi Nama Siswa: ${params.studentName}.` : ''}${params.extraContext ? `\n- Mode Pemindaian: ${params.extraContext}` : ''}
 
-  return `KONFIGURASI UJIAN AKTIF (SiMantri):
-- Rentang nomor soal yang wajib dibaca: Nomor ${startNum} sampai Nomor ${options.endNumber} (dari total ${options.totalQuestions} soal aktif).
-- Jumlah opsi yang berlaku: ${opsiLetters}.
-${options.subjectName ? `- Mata Pelajaran: ${options.subjectName}\n` : ''}${options.studentName ? `- Referensi Siswa: ${options.studentName}\n` : ''}${options.modeDirective ? `- Konteks Tangkapan: ${options.modeDirective}\n` : ''}
 INSTRUKSI TEGAS:
-Baca secara berurutan dari nomor ${startNum} hingga nomor ${options.endNumber} menggunakan ZERO-SHIFT PROTOCOL (Tahap 1 Kalibrasi Geometri -> Tahap 2 Kunci Sumbu X/Y -> Tahap 3 Inspeksi Sel & Kompensasi Cahaya -> Tahap 4 Self-Check).
-- Kembalikan JSON valid sesuai schema dengan:
-  * "kualitas_gambar": "BAIK" | "CUKUP" | "BURUK"
-  * "peringatan_global": string (kosong "" jika tidak ada kendala)
-  * "identitas": { "nama", "kelas", "nomor_peserta" }
-  * "jawaban": array terurut dari nomor ${startNum} sampai ${options.endNumber}, setiap elemen berisi:
-    - "nomor": integer (${startNum}..${options.endNumber})
-    - "pilihan": ${allowedChoiceList}
-    - "confidence": "HIGH" | "MEDIUM" | "LOW"
-    - "catatan": string singkat (kosong "" jika terbaca tegas dengan confidence HIGH; wajib diisi alasan jelas jika MEDIUM, LOW, GANDA, atau RAGU).`;
-}
-
-function buildZeroShiftLjkResponseSchemaServer(
-  opsiMode: 'A-D' | 'A-E',
-  includeExtendedIdentity = false
-) {
-  const choiceEnum =
-    opsiMode === 'A-D'
-      ? ['A', 'B', 'C', 'D', 'KOSONG', 'GANDA', 'RAGU']
-      : ['A', 'B', 'C', 'D', 'E', 'KOSONG', 'GANDA', 'RAGU'];
-
-  const identitasProps: Record<string, any> = {
-    nama: { type: Type.STRING },
-    kelas: { type: Type.STRING },
-    nomor_peserta: { type: Type.STRING },
-  };
-  if (includeExtendedIdentity) {
-    identitasProps.tgl_lahir = { type: Type.STRING };
-    identitasProps.mata_pelajaran = { type: Type.STRING };
-    identitasProps.prog_studi = { type: Type.STRING };
-    identitasProps.kode_soal = { type: Type.STRING };
-  }
-
-  return {
-    type: Type.OBJECT,
-    properties: {
-      kualitas_gambar: {
-        type: Type.STRING,
-        enum: ['BAIK', 'CUKUP', 'BURUK'],
-      },
-      peringatan_global: { type: Type.STRING },
-      identitas: {
-        type: Type.OBJECT,
-        properties: identitasProps,
-        required: ['nama', 'kelas', 'nomor_peserta'],
-      },
-      jawaban: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            nomor: { type: Type.INTEGER },
-            pilihan: {
-              type: Type.STRING,
-              enum: choiceEnum,
-            },
-            confidence: {
-              type: Type.STRING,
-              enum: ['HIGH', 'MEDIUM', 'LOW'],
-            },
-            catatan: { type: Type.STRING },
-          },
-          required: ['nomor', 'pilihan', 'confidence', 'catatan'],
-        },
-      },
-    },
-    required: ['kualitas_gambar', 'peringatan_global', 'identitas', 'jawaban'],
-  };
+Jalankan Zero-Shift Protocol Tahap 1 hingga Tahap 4, lalu baca secara berurutan mulai dari nomor ${start} hingga nomor ${end} tanpa melewati atau menggeser kolom jawaban satu pun. Kembalikan 100% JSON valid sesuai skema (kualitas_gambar, peringatan_global, identitas, jawaban). Untuk item dengan confidence "HIGH" yang jelas bersih, isi catatan: "". Untuk item "MEDIUM", "LOW", "GANDA", atau "RAGU", wajib isi alasan singkat di catatan.`;
 }
 
 // 8b. Gemini AI Vision OMR Digital Scanner for Lembar Jawaban Komputer (LJK) ASAS/Kertas (Legacy Full-LJK)
@@ -5370,22 +5313,29 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
     const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
     const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(imageBase64, mimeType);
 
-    const systemInstruction = buildZeroShiftLjkSystemInstruction({
+    const jawabanProperties: Record<string, any> = {};
+    for (let i = 1; i <= activeCount; i++) {
+      jawabanProperties[String(i)] = { type: Type.STRING };
+    }
+
+    const systemInstruction = buildZeroShiftSystemInstructionServer({
       activeCount,
       opsiMode,
+      validChoices,
       includeFullIdentity: true,
     });
-    const prompt = buildZeroShiftLjkUserPrompt({
-      startNumber: 1,
-      endNumber: activeCount,
-      totalQuestions: activeCount,
+
+    const prompt = `${buildZeroShiftDynamicPromptServer({
+      activeCount,
       opsiMode,
-    });
-    const responseSchema = buildZeroShiftLjkResponseSchemaServer(opsiMode, true);
+      validChoices,
+      extraContext: 'Legacy Full-LJK 40-50 PG',
+    })}
+Isi juga: nama_terbaca_mentah, nomor_peserta, tanggal_lahir, program_studi ("IPA"|"IPS"|"KOSONG"), kode_soal ("A"|"B"|"KOSONG"), jawaban map nomor "1".."${activeCount}", nomor_meragukan, dan catatan_kualitas_gambar.`;
 
     const { response, responseText, usedModel } = await generateContentWithFallback({
       preferredModel: 'gemini-4-hydrogen',
-      preferGenerateContent: true,
+      highMediaResolution: true,
       contents: {
         parts: [
           {
@@ -5399,39 +5349,61 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
       },
       config: {
         temperature: 0.0,
-        seed: 42,
-        mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
         thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
         systemInstruction,
         responseMimeType: 'application/json',
-        responseSchema,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            nama_terbaca_mentah: { type: Type.STRING },
+            nomor_peserta: { type: Type.STRING },
+            tanggal_lahir: { type: Type.STRING },
+            program_studi: { type: Type.STRING },
+            kode_soal: { type: Type.STRING },
+            jawaban: {
+              type: Type.OBJECT,
+              properties: jawabanProperties,
+              required: Object.keys(jawabanProperties),
+            },
+            nomor_meragukan: {
+              type: Type.ARRAY,
+              items: { type: Type.INTEGER },
+            },
+            catatan_kualitas_gambar: { type: Type.STRING },
+          },
+          required: ['nama_terbaca_mentah', 'jawaban', 'nomor_meragukan', 'catatan_kualitas_gambar'],
+        },
       },
     });
 
     const parsed = safeParseGeminiJson<any>(responseText || extractGeminiResponseText(response), {});
-    const normalized = parseAndNormalizeLJKResponse(parsed, activeCount, validChoices);
 
-    const normalizedJawaban: Record<string, 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA' | 'RAGU'> = {};
-    const meragukanSet = new Set<number>();
-    const byNum = new Map(normalized.hasilJawaban.map((h) => [h.nomor, h]));
+    const normalizedJawaban: Record<string, 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA'> = {};
+    const meragukanSet = new Set<number>(
+      Array.isArray(parsed.nomor_meragukan)
+        ? parsed.nomor_meragukan
+            .map((n: any) => Number(n))
+            .filter((n: number) => Number.isInteger(n) && n >= 1 && n <= activeCount)
+        : []
+    );
 
+    const rawAnswersObj = parsed.jawaban && typeof parsed.jawaban === 'object' ? parsed.jawaban : {};
     for (let i = 1; i <= activeCount; i++) {
-      const item = byNum.get(i);
-      const ans = item?.jawaban || 'KOSONG';
-      normalizedJawaban[String(i)] = ans;
-      if (
-        !item ||
-        item.needsReview ||
-        ans === 'GANDA' ||
-        ans === 'RAGU' ||
-        item.confidenceLevel === 'MEDIUM' ||
-        item.confidenceLevel === 'LOW'
-      ) {
+      const key = String(i);
+      const rawVal = String(rawAnswersObj[key] ?? '').trim().toUpperCase();
+      if (rawVal === 'GANDA' || rawVal === 'G' || rawVal.includes('GANDA') || /^[A-E]\s*[,/]\s*[A-E]/.test(rawVal)) {
+        normalizedJawaban[key] = 'GANDA';
         meragukanSet.add(i);
+      } else if (validChoices.includes(rawVal)) {
+        normalizedJawaban[key] = rawVal as 'A' | 'B' | 'C' | 'D' | 'E';
+      } else if (rawVal.length > 1 && validChoices.includes(rawVal[0]) && !rawVal.includes('KOSONG')) {
+        normalizedJawaban[key] = rawVal[0] as 'A' | 'B' | 'C' | 'D' | 'E';
+      } else {
+        normalizedJawaban[key] = 'KOSONG';
+        if (rawVal === 'RAGU' || rawVal === '?') meragukanSet.add(i);
       }
     }
 
-    const rawId = parsed?.identitas && typeof parsed.identitas === 'object' ? parsed.identitas : {};
     const normChoice = (val: any, allowed: string[]) => {
       const s = String(val ?? '').trim().toUpperCase();
       return allowed.includes(s) ? s : 'KOSONG';
@@ -5441,20 +5413,14 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
       success: true,
       usedModel,
       data: {
-        kualitas_gambar: normalized.kualitasGambar,
-        peringatan_global: normalized.peringatanGlobal || '',
-        identitas: normalized.identitas,
-        nama_terbaca_mentah: String(rawId.nama ?? parsed.nama_terbaca_mentah ?? '').trim().toUpperCase(),
-        kelas: String(rawId.kelas ?? '').trim().toUpperCase(),
-        nomor_peserta: String(rawId.nomor_peserta ?? parsed.nomor_peserta ?? '').trim(),
-        tanggal_lahir: String(rawId.tgl_lahir ?? parsed.tanggal_lahir ?? '').trim(),
-        program_studi: normChoice(rawId.prog_studi ?? parsed.program_studi, ['IPA', 'IPS', 'KOSONG']),
-        kode_soal: normChoice(rawId.kode_soal ?? parsed.kode_soal, ['A', 'B', 'KOSONG']),
+        nama_terbaca_mentah: String(parsed.nama_terbaca_mentah || '').trim().toUpperCase(),
+        nomor_peserta: String(parsed.nomor_peserta || '').trim(),
+        tanggal_lahir: String(parsed.tanggal_lahir || '').trim(),
+        program_studi: normChoice(parsed.program_studi, ['IPA', 'IPS', 'KOSONG']),
+        kode_soal: normChoice(parsed.kode_soal, ['A', 'B', 'KOSONG']),
         jawaban: normalizedJawaban,
-        hasilJawaban: normalized.hasilJawaban,
         nomor_meragukan: Array.from(meragukanSet).sort((a, b) => a - b),
-        catatan_kualitas_gambar:
-          normalized.peringatanGlobal || `Kualitas ${normalized.kualitasGambar} · Zero-Shift Protocol aktif`,
+        catatan_kualitas_gambar: String(parsed.catatan_kualitas_gambar || 'Pemindaian LJK selesai').trim(),
       },
     });
   } catch (err: any) {
@@ -5470,7 +5436,7 @@ app.post('/api/gemini/scan-ljk', async (req: Request, res: Response) => {
   }
 });
 
-// 8c. ASAS LJK Answer Block Scanner (Zero-Shift Protocol + High Media Resolution + Thinking + Structured JSON Schema)
+// 8c. ASAS LJK Zero-Shift OMR Scanner (Grid 5x10 + Structured JSON Schema + Auto-Slice)
 app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
   try {
     const {
@@ -5499,7 +5465,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 50)));
     const opsiMode: 'A-D' | 'A-E' = opsiJawaban === 'A-D' ? 'A-D' : 'A-E';
     const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
-    const isSuperTeliti = precisionMode === 'super_teliti' || activeStage === 3;
+    const isSuperTeliti = precisionMode === 'super_teliti' || activeStage >= 2;
     const preferredModel = 'gemini-4-hydrogen';
 
     const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
@@ -5509,17 +5475,6 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
         message: 'Gambar hasil tangkapan kamera LJK kosong atau terlalu kecil. Tunggu kamera siap lalu coba potret ulang.',
       });
     }
-
-    console.debug('[Gemini Scan ASAS LJK Zero-Shift] Memproses gambar:', {
-      activeStage,
-      activeSliceMode,
-      preferredModel,
-      activeCount,
-      opsiMode,
-      precisionMode,
-      optMime,
-      optBase64Len: optBase64.length,
-    });
 
     const parts: any[] = [];
     if (activeStage === 3 && originalImageBase64 && typeof originalImageBase64 === 'string') {
@@ -5531,87 +5486,118 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       parts.push({ text: '[Eksposur 2: Citra LJK dengan Normalisasi Pencahayaan Adaptif (Anti Bayangan/Redup)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else if (activeSliceMode === 'left_1_30') {
-      parts.push({ text: '[Potongan Resolusi Tinggi KIRI (Nomor 1 sampai 30)]' });
+      parts.push({ text: '[Potongan Resolusi Penuh KIRI (Kolom 1–3: Nomor 1 sampai 30)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else if (activeSliceMode === 'right_21_50') {
-      parts.push({ text: '[Potongan Resolusi Tinggi KANAN (Nomor 21 sampai 50)]' });
+      parts.push({ text: '[Potongan Resolusi Penuh KANAN (Kolom 3–5: Nomor 21 sampai 50)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else if (activeStage === 2) {
-      parts.push({ text: '[Citra Utuh Full-Frame LJK (Kalibrasi Geometri & Temukan Kotak JAWABAN)]' });
+      parts.push({ text: '[Citra Utuh Full-Frame LJK (Temukan Kotak JAWABAN 5x10 Secara Mandiri)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
     } else {
-      parts.push({ text: '[Citra Area Tabel Jawaban LJK ASAS Resolusi Tinggi]' });
+      parts.push({ text: '[Citra Kotak Jawaban LJK 5x10 (Kolom 1–5, Nomor 1–50)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
       if (includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
         const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
-        if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
-          parts.push({ text: '[Citra Asli LJK (Verifikasi Silang Arsiran/Coretan/Tip-Ex)]' });
+        if (origBase64 && origBase64.length > 1000) {
+          parts.push({ text: '[Citra Asli Cropped LJK (Verifikasi Silang Arsiran Pensil/Coretan)]' });
           parts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
         }
       }
     }
 
-    const startNum = activeSliceMode === 'right_21_50' ? 21 : 1;
-    const endNum = activeSliceMode === 'left_1_30' ? Math.min(30, activeCount) : activeCount;
+    const rangeStart = activeSliceMode === 'right_21_50' ? 21 : 1;
+    const rangeEnd = activeSliceMode === 'left_1_30' ? Math.min(30, activeCount) : activeCount;
 
-    const modeDirective =
-      activeSliceMode === 'left_1_30'
-        ? `Potongan zoom kiri (fokus nomor 1 s.d. ${endNum}).`
-        : activeSliceMode === 'right_21_50'
-        ? `Potongan zoom kanan (fokus nomor 21 s.d. ${endNum}).`
-        : activeStage === 3
-        ? `Mode Super Teliti Dual-Image: bandingkan citra asli & normalisasi pencahayaan untuk nomor 1 s.d. ${activeCount}.`
-        : activeStage === 2
-        ? `Mode Pemulihan Full-Frame: abaikan kop/identitas/lubang perforasi, fokus penuh ke tabel jawaban nomor 1 s.d. ${activeCount}.`
-        : `Mode ROI Tabel Jawaban Presisi Tinggi: baca berurutan nomor 1 s.d. ${activeCount}.`;
-
-    const systemInstruction = buildZeroShiftLjkSystemInstruction({
+    const systemInstruction = buildZeroShiftSystemInstructionServer({
       activeCount,
       opsiMode,
+      validChoices,
       includeFullIdentity: activeStage >= 2,
     });
 
-    const prompt = buildZeroShiftLjkUserPrompt({
-      startNumber: startNum,
-      endNumber: endNum,
-      totalQuestions: activeCount,
-      opsiMode,
-      studentName,
-      subjectName,
-      modeDirective,
+    const extraContext =
+      activeSliceMode === 'left_1_30'
+        ? `Potongan Kiri Resolusi Penuh (Kolom 1–3: nomor 1..${rangeEnd})`
+        : activeSliceMode === 'right_21_50'
+        ? `Potongan Kanan Resolusi Penuh (Kolom 3–5: nomor 21..${rangeEnd})`
+        : activeStage === 3
+        ? 'Super Teliti Dual-Image (Bandingkan citra asli vs normalisasi cahaya)'
+        : activeStage === 2
+        ? 'Pemulihan Full-Frame LJK (Deteksi blok tabel JAWABAN secara utuh)'
+        : 'Grid Jawaban 5x10 Presisi Tinggi';
+
+    parts.push({
+      text: buildZeroShiftDynamicPromptServer({
+        activeCount,
+        opsiMode,
+        validChoices,
+        rangeStart,
+        rangeEnd,
+        subjectName: subjectName || undefined,
+        studentName: studentName || undefined,
+        extraContext,
+      }),
     });
 
-    parts.push({ text: prompt });
-
-    const responseSchema = buildZeroShiftLjkResponseSchemaServer(opsiMode, false);
+    const choiceEnum = [...validChoices, 'KOSONG', 'GANDA', 'RAGU'];
 
     const { response, responseText, usedModel } = await generateContentWithFallback({
       preferredModel,
-      preferGenerateContent: true,
+      highMediaResolution: true,
       contents: { parts },
       config: {
         temperature: 0.0,
-        seed: 42,
-        mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
-        thinkingConfig: { thinkingLevel: isSuperTeliti || activeStage >= 2 ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM },
+        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM },
         systemInstruction,
         responseMimeType: 'application/json',
-        responseSchema,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            kualitas_gambar: {
+              type: Type.STRING,
+              format: 'enum',
+              enum: ['BAIK', 'CUKUP', 'BURUK'],
+            },
+            peringatan_global: { type: Type.STRING },
+            identitas: {
+              type: Type.OBJECT,
+              properties: {
+                nama: { type: Type.STRING },
+                kelas: { type: Type.STRING },
+                nomor_peserta: { type: Type.STRING },
+              },
+              required: ['nama', 'kelas', 'nomor_peserta'],
+            },
+            jawaban: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  pilihan: {
+                    type: Type.STRING,
+                    format: 'enum',
+                    enum: choiceEnum,
+                  },
+                  confidence: {
+                    type: Type.STRING,
+                    format: 'enum',
+                    enum: ['HIGH', 'MEDIUM', 'LOW'],
+                  },
+                  catatan: { type: Type.STRING },
+                },
+                required: ['nomor', 'pilihan', 'confidence', 'catatan'],
+              },
+            },
+          },
+          required: ['kualitas_gambar', 'peringatan_global', 'identitas', 'jawaban'],
+        },
       },
     });
 
     const rawResponseText = responseText || extractGeminiResponseText(response);
-    const normalizedData = parseAndNormalizeLJKResponse(rawResponseText, activeCount, validChoices);
-
-    if (normalizedData.hasilJawaban.length === 0) {
-      console.warn(`[Gemini Scan ASAS LJK Stage ${activeStage} / ${activeSliceMode}] 0 item jawaban terdeteksi. Raw Gemini snippet:`, rawResponseText.slice(0, 600));
-    } else {
-      console.debug(`[Gemini Scan ASAS LJK Stage ${activeStage} / ${activeSliceMode}] Selesai:`, {
-        usedModel,
-        totalTerdeteksi: normalizedData.totalTerdeteksi,
-        kualitasGambar: normalizedData.kualitasGambar,
-      });
-    }
+    const normalizedData = parseAndNormalizeLJKResponse(rawResponseText, activeCount);
 
     return res.json({
       success: true,
@@ -5643,7 +5629,14 @@ function normalizeFullLjkVisionPayloadServer(
   const parsed = rawParsed && typeof rawParsed === 'object' ? rawParsed : {};
   const itemByNum = new Map<number, any>();
 
-  // 1. Primary: Zero-Shift structured array `jawaban`
+  const colSpecs: Array<{ keys: string[]; start: number; end: number }> = [
+    { keys: ['kolom1_1_10', 'kolom1', 'col1'], start: 1, end: 10 },
+    { keys: ['kolom2_11_20', 'kolom2', 'col2'], start: 11, end: 20 },
+    { keys: ['kolom3_21_30', 'kolom3', 'col3'], start: 21, end: 30 },
+    { keys: ['kolom4_31_40', 'kolom4', 'col4'], start: 31, end: 40 },
+    { keys: ['kolom5_41_50', 'kolom5', 'col5'], start: 41, end: 50 },
+  ];
+
   const flatCandidates = Array.isArray(parsed.jawaban)
     ? parsed.jawaban
     : Array.isArray(parsed.hasilJawaban)
@@ -5659,15 +5652,6 @@ function normalizeFullLjkVisionPayloadServer(
       itemByNum.set(n, it);
     }
   }
-
-  // 2. Fallback: legacy per-column arrays if returned
-  const colSpecs: Array<{ keys: string[]; start: number; end: number }> = [
-    { keys: ['kolom1_1_10', 'kolom1', 'col1'], start: 1, end: 10 },
-    { keys: ['kolom2_11_20', 'kolom2', 'col2'], start: 11, end: 20 },
-    { keys: ['kolom3_21_30', 'kolom3', 'col3'], start: 21, end: 30 },
-    { keys: ['kolom4_31_40', 'kolom4', 'col4'], start: 31, end: 40 },
-    { keys: ['kolom5_41_50', 'kolom5', 'col5'], start: 41, end: 50 },
-  ];
 
   for (const col of colSpecs) {
     if (col.start > activeCount) continue;
@@ -5700,27 +5684,32 @@ function normalizeFullLjkVisionPayloadServer(
     const raw = itemByNum.get(q) || {};
     const rawChoice = String(raw.pilihan ?? raw.p ?? raw.jawaban ?? '').trim().toUpperCase();
     const rawStatus = String(raw.s ?? raw.status ?? '').trim().toUpperCase();
-    const rawConfStr = String(raw.confidence ?? '').trim().toUpperCase();
-    const rawCatatan = String(raw.catatan ?? '').trim();
 
-    let confidenceLevel: 'HIGH' | 'MEDIUM' | 'LOW' = 'HIGH';
-    let confidenceScore = 0.95;
+    const confLabelRaw = typeof raw.confidence === 'string' ? raw.confidence.trim().toUpperCase() : '';
+    let rawConf = Number(raw.c ?? raw.confidence_score ?? raw.confidence);
+    let confidenceLabel: 'HIGH' | 'MEDIUM' | 'LOW';
 
-    if (rawConfStr === 'HIGH' || rawConfStr === 'MEDIUM' || rawConfStr === 'LOW') {
-      confidenceLevel = rawConfStr;
-      confidenceScore = rawConfStr === 'HIGH' ? 0.96 : rawConfStr === 'MEDIUM' ? 0.72 : 0.45;
+    if (confLabelRaw === 'HIGH' || confLabelRaw === 'MEDIUM' || confLabelRaw === 'LOW') {
+      confidenceLabel = confLabelRaw;
+      rawConf = confLabelRaw === 'HIGH' ? 0.95 : confLabelRaw === 'MEDIUM' ? 0.72 : 0.45;
+    } else if (Number.isFinite(rawConf)) {
+      if (rawConf > 1) rawConf = rawConf / 100;
+      rawConf = Math.max(0, Math.min(1, Number(rawConf.toFixed(2))));
+      confidenceLabel = rawConf >= 0.82 ? 'HIGH' : rawConf >= 0.65 ? 'MEDIUM' : 'LOW';
     } else {
-      let numConf = Number(raw.c ?? raw.confidence_score ?? raw.confidence);
-      if (!Number.isFinite(numConf)) numConf = 0.9;
-      if (numConf > 1) numConf = numConf / 100;
-      confidenceScore = Math.max(0, Math.min(1, Number(numConf.toFixed(2))));
-      confidenceLevel = confidenceScore >= 0.82 ? 'HIGH' : confidenceScore >= 0.65 ? 'MEDIUM' : 'LOW';
+      confidenceLabel = itemByNum.has(q) ? 'HIGH' : 'LOW';
+      rawConf = itemByNum.has(q) ? 0.92 : 0.45;
     }
 
     let pilihan: 'A' | 'B' | 'C' | 'D' | 'E' | null | 'DOUBLE' | 'RAGU' = null;
     let status: 'FILLED' | 'EMPTY' | 'ERASED_SMUDGE' | 'DOUBLE' | 'RAGU' = 'EMPTY';
 
-    const isRagu = rawChoice === 'RAGU' || rawChoice === '?' || rawChoice === 'BURAM' || rawStatus === 'RAGU';
+    const isRagu =
+      rawChoice === 'RAGU' ||
+      rawChoice === '?' ||
+      rawChoice === 'UNCERTAIN' ||
+      rawStatus === 'RAGU';
+
     const isDouble =
       rawStatus === 'G' ||
       rawStatus === 'DOUBLE' ||
@@ -5729,30 +5718,25 @@ function normalizeFullLjkVisionPayloadServer(
       rawChoice === 'DOUBLE' ||
       rawChoice === 'GANDA' ||
       /^[A-E]\s*[,/&+]\s*[A-E]/.test(rawChoice);
+
     const isErased =
       rawStatus === 'E' ||
       rawStatus === 'ERASED_SMUDGE' ||
-      (confidenceLevel === 'MEDIUM' && /hapus|coret|tip-?ex|ralat/i.test(rawCatatan));
+      confidenceLabel === 'MEDIUM';
 
     if (isRagu) {
       pilihan = 'RAGU';
       status = 'RAGU';
-      confidenceLevel = 'LOW';
-      confidenceScore = Math.min(confidenceScore, 0.45);
+      confidenceLabel = 'LOW';
+      rawConf = Math.min(rawConf, 0.48);
     } else if (isDouble) {
       pilihan = 'DOUBLE';
       status = 'DOUBLE';
-      confidenceLevel = 'LOW';
-      confidenceScore = Math.min(confidenceScore, 0.48);
+      confidenceLabel = 'LOW';
+      rawConf = Math.min(rawConf, 0.55);
     } else if (validChoices.includes(rawChoice)) {
       pilihan = rawChoice as 'A' | 'B' | 'C' | 'D' | 'E';
       status = isErased ? 'ERASED_SMUDGE' : 'FILLED';
-    } else if (['A', 'B', 'C', 'D', 'E'].includes(rawChoice) && !validChoices.includes(rawChoice)) {
-      // Opsi di luar konfigurasi aktif (mis. E pada ujian A-D) -> tandai RAGU agar guru cek
-      pilihan = 'RAGU';
-      status = 'RAGU';
-      confidenceLevel = 'LOW';
-      confidenceScore = 0.45;
     } else if (
       rawChoice.length > 1 &&
       validChoices.includes(rawChoice[0]) &&
@@ -5761,11 +5745,11 @@ function normalizeFullLjkVisionPayloadServer(
     ) {
       pilihan = rawChoice[0] as 'A' | 'B' | 'C' | 'D' | 'E';
       status = isErased ? 'ERASED_SMUDGE' : 'FILLED';
-    } else if (isErased) {
+    } else if (rawStatus === 'E' || rawStatus === 'ERASED_SMUDGE') {
       pilihan = null;
       status = 'ERASED_SMUDGE';
-      confidenceLevel = confidenceLevel === 'HIGH' ? 'MEDIUM' : confidenceLevel;
-      confidenceScore = Math.min(confidenceScore, 0.65);
+      confidenceLabel = 'MEDIUM';
+      rawConf = Math.min(rawConf, 0.68);
     } else {
       pilihan = null;
       status = 'EMPTY';
@@ -5775,42 +5759,44 @@ function normalizeFullLjkVisionPayloadServer(
       nomor: q,
       pilihan,
       status,
-      confidence: confidenceLevel,
+      confidence: confidenceLabel,
       confidence_score:
-        pilihan === null && status === 'EMPTY' && confidenceLevel === 'HIGH'
-          ? Math.max(0.88, confidenceScore)
-          : confidenceScore,
-      catatan: rawCatatan,
+        pilihan === null && status === 'EMPTY' && confidenceLabel === 'HIGH'
+          ? Math.max(0.85, rawConf)
+          : rawConf,
+      catatan: String(raw.catatan || '').trim(),
     });
   }
 
   const qualityRaw = String(parsed.kualitas_gambar || 'BAIK').trim().toUpperCase();
-  const kualitas_gambar: 'BAIK' | 'CUKUP' | 'BURUK' =
-    qualityRaw === 'BURUK' || qualityRaw === 'KURANG' || qualityRaw === 'POOR' || qualityRaw === 'BAD'
+  const kualitas_gambar: 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG' =
+    qualityRaw === 'BURUK' || qualityRaw === 'BAD' || qualityRaw === 'POOR'
       ? 'BURUK'
+      : qualityRaw === 'KURANG'
+      ? 'KURANG'
       : qualityRaw === 'CUKUP'
       ? 'CUKUP'
       : 'BAIK';
 
-  const rawId = parsed.identitas && typeof parsed.identitas === 'object' ? parsed.identitas : {};
-  const namaPeserta = String(rawId.nama ?? parsed.nama_peserta ?? '').trim().toUpperCase();
-  const kelasPeserta = String(rawId.kelas ?? parsed.kelas ?? '').trim().toUpperCase();
-  const nomorPeserta = String(rawId.nomor_peserta ?? parsed.nomor_peserta ?? '').trim();
-  const peringatanGlobal = String(parsed.peringatan_global ?? parsed.catatan_umum ?? '').trim();
+  const rawIdentitas = parsed.identitas && typeof parsed.identitas === 'object' ? parsed.identitas : {};
+  const namaPeserta = String(rawIdentitas.nama || parsed.nama_peserta || '').trim().toUpperCase();
+  const nomorPeserta = String(rawIdentitas.nomor_peserta || parsed.nomor_peserta || '').trim();
+  const kelas = String(rawIdentitas.kelas || parsed.kelas || '').trim();
+  const peringatanGlobal = String(parsed.peringatan_global || parsed.catatan_umum || '').trim();
 
   return {
     parsedItemCount: itemByNum.size,
     data: {
       nama_peserta: namaPeserta,
-      kelas: kelasPeserta,
       nomor_peserta: nomorPeserta,
-      tgl_lahir: String(rawId.tgl_lahir ?? parsed.tgl_lahir ?? '').trim(),
-      mata_pelajaran: String(rawId.mata_pelajaran ?? parsed.mata_pelajaran ?? fallbackSubjectName ?? '').trim(),
-      prog_studi: String(rawId.prog_studi ?? parsed.prog_studi ?? '').trim().toUpperCase(),
-      kode_soal: String(rawId.kode_soal ?? parsed.kode_soal ?? '').trim().toUpperCase(),
+      kelas,
+      tgl_lahir: String(parsed.tgl_lahir || '').trim(),
+      mata_pelajaran: String(parsed.mata_pelajaran || fallbackSubjectName || '').trim(),
+      prog_studi: String(parsed.prog_studi || '').trim().toUpperCase(),
+      kode_soal: String(parsed.kode_soal || '').trim().toUpperCase(),
       identitas: {
         nama: namaPeserta,
-        kelas: kelasPeserta,
+        kelas,
         nomor_peserta: nomorPeserta,
       },
       jawaban: normalizedAnswers,
@@ -5821,15 +5807,13 @@ function normalizeFullLjkVisionPayloadServer(
   };
 }
 
-// 5j-full. Full-Page LJK ASAS Template-Aware Scanner (Zero-Shift Protocol + High Media Resolution + Thinking + Structured JSON Schema)
+// 5j-full. Full-Page LJK ASAS Template-Aware Scanner (Identitas + Mapel + Prodi + Kode + Grid Jawaban + Zero-Shift Protocol)
 app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) => {
   try {
     const {
       imageBase64,
       originalImageBase64,
       templateConfig,
-      questionCount,
-      opsiJawaban,
       fallbackSubjectName = '',
     } = req.body || {};
 
@@ -5848,13 +5832,9 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       });
     }
 
-    const explicitQ = Number(questionCount ?? templateConfig?.jumlahSoal);
-    const activeCount =
-      Number.isFinite(explicitQ) && explicitQ >= 10 && explicitQ <= 60
-        ? Math.floor(explicitQ)
-        : 50;
-    const opsiMode: 'A-D' | 'A-E' =
-      (opsiJawaban ?? templateConfig?.opsiJawaban) === 'A-D' ? 'A-D' : 'A-E';
+    const rawSoalCount = Number(templateConfig?.jumlahSoal);
+    const activeCount = rawSoalCount === 30 || rawSoalCount === 40 || rawSoalCount === 50 ? rawSoalCount : 50;
+    const opsiMode: 'A-D' | 'A-E' = templateConfig?.opsiJawaban === 'A-D' ? 'A-D' : 'A-E';
     const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
 
     const daftarMapel: string[] =
@@ -5895,8 +5875,8 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
     const primaryParts: any[] = [
       {
         text: isPdfInput
-          ? '[Dokumen PDF Scan LJK ASAS Resolusi Tinggi]'
-          : '[Citra LJK ASAS Utama Resolusi Tinggi (Pre-Processed / Kontras Tabel Terjaga)]',
+          ? '[Dokumen PDF Scan LJK ASAS Resolusi Penuh]'
+          : '[Citra LJK ASAS Utama (Pre-Processed / Scan)]',
       },
       { inlineData: { mimeType: optMime, data: optBase64 } },
     ];
@@ -5906,14 +5886,15 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
       if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
         hasSecondImage = true;
-        primaryParts.push({ text: '[Citra LJK ASAS Asli Tanpa Filter (Cross-Check Arsiran Tipis / Tip-Ex / Bekas Hapusan)]' });
+        primaryParts.push({ text: '[Citra LJK ASAS Asli (Cross-Check Arsiran Tipis / Bekas Hapusan)]' });
         primaryParts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
       }
     }
 
-    const systemInstruction = buildZeroShiftLjkSystemInstruction({
+    const systemInstruction = buildZeroShiftSystemInstructionServer({
       activeCount,
       opsiMode,
+      validChoices,
       includeFullIdentity: true,
       daftarMapel,
       daftarProdi,
@@ -5921,16 +5902,61 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       fallbackSubjectName,
     });
 
-    const promptText = buildZeroShiftLjkUserPrompt({
-      startNumber: 1,
-      endNumber: activeCount,
-      totalQuestions: activeCount,
+    const promptText = buildZeroShiftDynamicPromptServer({
+      activeCount,
       opsiMode,
-      subjectName: fallbackSubjectName,
-      modeDirective: 'Lembar penuh LJK ASAS (ekstrak identitas + seluruh jawaban 1 sampai akhir tanpa shift kolom).',
+      validChoices,
+      subjectName: fallbackSubjectName || undefined,
+      extraContext: 'LJK Full-Page A4 ASAS (Identitas + Metadata + Grid Jawaban Lengkap)',
     });
 
-    const responseSchema = buildZeroShiftLjkResponseSchemaServer(opsiMode, true);
+    const choiceEnum = [...validChoices, 'KOSONG', 'GANDA', 'RAGU'];
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        kualitas_gambar: {
+          type: Type.STRING,
+          format: 'enum',
+          enum: ['BAIK', 'CUKUP', 'BURUK'],
+        },
+        peringatan_global: { type: Type.STRING },
+        identitas: {
+          type: Type.OBJECT,
+          properties: {
+            nama: { type: Type.STRING },
+            kelas: { type: Type.STRING },
+            nomor_peserta: { type: Type.STRING },
+          },
+          required: ['nama', 'kelas', 'nomor_peserta'],
+        },
+        tgl_lahir: { type: Type.STRING },
+        mata_pelajaran: { type: Type.STRING },
+        prog_studi: { type: Type.STRING },
+        kode_soal: { type: Type.STRING },
+        jawaban: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              nomor: { type: Type.INTEGER },
+              pilihan: {
+                type: Type.STRING,
+                format: 'enum',
+                enum: choiceEnum,
+              },
+              confidence: {
+                type: Type.STRING,
+                format: 'enum',
+                enum: ['HIGH', 'MEDIUM', 'LOW'],
+              },
+              catatan: { type: Type.STRING },
+            },
+            required: ['nomor', 'pilihan', 'confidence', 'catatan'],
+          },
+        },
+      },
+      required: ['kualitas_gambar', 'peringatan_global', 'identitas', 'jawaban'],
+    };
 
     primaryParts.push({ text: promptText });
 
@@ -5941,12 +5967,10 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
     try {
       const res1 = await generateContentWithFallback({
         preferredModel: 'gemini-4-hydrogen',
-        preferGenerateContent: true,
+        highMediaResolution: true,
         contents: { parts: primaryParts },
         config: {
           temperature: 0.0,
-          seed: 42,
-          mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
           thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
           systemInstruction,
           responseMimeType: 'application/json',
@@ -5976,12 +6000,10 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
 
       const res2 = await generateContentWithFallback({
         preferredModel: 'gemini-3.5-flash-lite',
-        preferGenerateContent: true,
+        highMediaResolution: true,
         contents: { parts: singleParts },
         config: {
           temperature: 0.0,
-          seed: 42,
-          mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema,

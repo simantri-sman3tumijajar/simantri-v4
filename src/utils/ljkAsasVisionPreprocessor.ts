@@ -2,7 +2,7 @@
  * Client-Side Pre-Processor LJK ASAS Full-Page:
  * 1. Mendukung gambar kamera HP, hasil aplikasi scan Android (CamScanner/Adobe Scan/TapScanner/Lens),
  *    hasil mesin scan printer (JPEG/PNG/PDF), dan normalisasi orientasi EXIF upright.
- * 2. Rescaling resolusi optimal (1440px–1800px) agar grid 21x26 & 5x10 tajam sekaligus ringan dikirim.
+ * 2. Rescaling resolusi tinggi (hingga 2048px, kualitas 0.94) agar grid 21x26 & 5x10 tetap tajam tanpa kompresi berlebih.
  * 3. Auto-Deteksi Karakteristik Scan (Crisp Scanner vs Camera Shadow/Colored Ink):
  *    - Scan printer / CamScanner B&W / Magic Color dipertahankan putih bersih (>= 248) tanpa digelapkan.
  *    - Foto kamera redup/berbayang/tinta warna diratakan pencahayaannya & ditonjolkan arsiran grafit 2B/pena hitam.
@@ -134,8 +134,8 @@ async function decodeUprightImageToCanvas(
 
 function resizeCanvasForReference(
   srcCanvas: HTMLCanvasElement,
-  maxDim = 1440,
-  jpegQuality = 0.85
+  maxDim = 2048,
+  jpegQuality = 0.94
 ): string {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
@@ -318,12 +318,12 @@ export async function preprocessLjkAsasPhoto(
     };
   }
 
-  const maxDimension = options.maxDimension ?? 1800;
-  const jpegQuality = Math.max(0.82, Math.min(0.95, options.jpegQuality ?? 0.90));
+  const maxDimension = options.maxDimension ?? 2048;
+  const jpegQuality = Math.max(0.85, Math.min(0.96, options.jpegQuality ?? 0.94));
 
   try {
     const { canvas, width, height } = await decodeUprightImageToCanvas(source, maxDimension);
-    const originalDataUrl = resizeCanvasForReference(canvas, 1440, Math.min(jpegQuality, 0.85));
+    const originalDataUrl = resizeCanvasForReference(canvas, maxDimension, jpegQuality);
     const enhancedCanvas = applyInkResilientEnhancement(canvas);
     const enhancedDataUrl = enhancedCanvas.toDataURL('image/jpeg', jpegQuality);
 
@@ -361,8 +361,8 @@ export async function preprocessLjkAsasPhoto(
 
 export async function buildCompactLjkSingleImageDataUrl(
   rawDataUrl: string,
-  maxDimension = 1536,
-  jpegQuality = 0.84
+  maxDimension = 1800,
+  jpegQuality = 0.90
 ): Promise<string> {
   if (isPdfDataUrlOrFile(rawDataUrl)) return rawDataUrl;
   try {

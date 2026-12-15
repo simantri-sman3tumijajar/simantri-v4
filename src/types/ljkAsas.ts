@@ -195,25 +195,37 @@ export function normalizeLjkAsasTemplateConfig(
   };
 }
 
-export type LjkAsasBubbleStatus = 'FILLED' | 'EMPTY' | 'ERASED_SMUDGE' | 'DOUBLE';
+export type LjkAsasBubbleStatus = 'FILLED' | 'EMPTY' | 'ERASED_SMUDGE' | 'DOUBLE' | 'RAGU';
+
+export type LjkAsasVisionConfidence = 'HIGH' | 'MEDIUM' | 'LOW';
 
 export interface LjkAsasFullVisionItem {
   nomor: number;
-  pilihan: 'A' | 'B' | 'C' | 'D' | 'E' | null | 'DOUBLE';
+  pilihan: 'A' | 'B' | 'C' | 'D' | 'E' | null | 'DOUBLE' | 'RAGU';
   status: LjkAsasBubbleStatus;
+  confidence?: LjkAsasVisionConfidence;
   confidence_score: number;
   catatan?: string;
+}
+
+export interface LjkAsasIdentitas {
+  nama: string;
+  kelas: string;
+  nomor_peserta: string;
 }
 
 export interface LjkAsasFullVisionResult {
   nama_peserta: string;
   nomor_peserta: string;
+  kelas?: string;
   tgl_lahir: string;
   mata_pelajaran: string;
   prog_studi: string;
   kode_soal: string;
+  identitas?: LjkAsasIdentitas;
   jawaban: LjkAsasFullVisionItem[];
-  kualitas_gambar: 'BAIK' | 'CUKUP' | 'KURANG';
+  kualitas_gambar: 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG';
+  peringatan_global?: string;
   catatan_umum?: string;
 }
 

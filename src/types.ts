@@ -522,21 +522,29 @@ export type AsasMarkStyle =
   | 'LAINNYA'
   | 'TIDAK_ADA';
 
-export type AsasVisionAnswerCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
+export type AsasVisionAnswerCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA' | 'RAGU';
+
+export type AsasVisionConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 
 export interface AsasVisionAnswerItem {
   nomor: number;
   jawaban: AsasVisionAnswerCode;
   jenisTanda: AsasMarkStyle;
   confidence: number; // 0 - 100
+  confidenceLevel?: AsasVisionConfidenceLevel;
   needsReview: boolean;
   catatan: string;
 }
 
 export interface AsasVisionScanResult {
   totalTerdeteksi: number;
-  kualitasGambar: 'BAIK' | 'CUKUP' | 'KURANG';
+  kualitasGambar: 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG';
   peringatanUmum: string;
+  identitas?: {
+    nama: string;
+    kelas: string;
+    nomor_peserta: string;
+  };
   hasilJawaban: AsasVisionAnswerItem[];
 }
 
@@ -596,7 +604,7 @@ export interface Submission {
     nomorMeragukan?: number[];
     catatanKualitasGambar?: string;
     totalTerdeteksi?: number;
-    kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
+    kualitasGambar?: 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG';
     peringatanUmum?: string;
     precisionMode?: VisionPrecisionMode;
     hasilJawaban?: AsasVisionAnswerItem[];

@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.wrangler/
+.vite/
+*.tsbuildinfo
+*.tmp
+*.bak

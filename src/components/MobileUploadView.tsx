@@ -975,10 +975,10 @@ export const MobileUploadView: React.FC = () => {
           rawCtx.drawImage(video!, 0, 0, vw, vh);
         }
 
-        const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.94);
+        const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.95);
         const preprocessed = await preprocessLjkAsasPhoto(rawDataUrl, {
-          maxDimension: 1920,
-          jpegQuality: 0.92,
+          maxDimension: 2048,
+          jpegQuality: 0.94,
         });
         finalImg = preprocessed.originalDataUrl || preprocessed.enhancedDataUrl;
       } else {
@@ -1077,8 +1077,8 @@ export const MobileUploadView: React.FC = () => {
           if (pdfUrl) newImages.push(pdfUrl);
         } else if (isLjkMode && ljkFrameScope === 'full') {
           const proc = await preprocessLjkAsasPhoto(file, {
-            maxDimension: 1800,
-            jpegQuality: 0.90,
+            maxDimension: 2048,
+            jpegQuality: 0.94,
           });
           if (proc.originalDataUrl) newImages.push(proc.originalDataUrl);
         } else if (isLjkMode) {

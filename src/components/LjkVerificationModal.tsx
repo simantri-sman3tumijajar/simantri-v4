@@ -28,7 +28,7 @@ import {
 import { StudentNameMatchResult } from '../utils/ljkMatcher';
 import { useDeviceDetector } from '../hooks/useDeviceDetector';
 
-export type LjkAnswerValue = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA';
+export type LjkAnswerValue = 'A' | 'B' | 'C' | 'D' | 'E' | 'KOSONG' | 'GANDA' | 'RAGU';
 
 export interface LjkScanPayload {
   id: string;
@@ -38,8 +38,13 @@ export interface LjkScanPayload {
   usedSliceBooster?: boolean;
   usedModel?: string;
   precisionMode?: VisionPrecisionMode;
-  kualitasGambar?: 'BAIK' | 'CUKUP' | 'KURANG';
+  kualitasGambar?: 'BAIK' | 'CUKUP' | 'BURUK' | 'KURANG';
   peringatanUmum?: string;
+  identitas?: {
+    nama?: string;
+    kelas?: string;
+    nomor_peserta?: string;
+  };
   totalTerdeteksi?: number;
   hasilJawaban?: AsasVisionAnswerItem[];
   nama_terbaca_mentah: string;
@@ -153,7 +158,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     return Array.from({ length: activeCount }, (_, idx) => {
       const val = scan.jawaban[String(idx + 1)] || 'KOSONG';
       if (val === 'GANDA') return 'G';
-      if (val === 'KOSONG') return '-';
+      if (val === 'KOSONG' || val === 'RAGU') return '-';
       return val;
     }).join('');
   }, [scan, activeCount]);
@@ -177,7 +182,7 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
     return cols;
   }, [activeCount]);
 
-  // Count flagged / low-confidence / GANDA / missing items
+  // Count flagged / MEDIUM-LOW confidence / GANDA / RAGU / missing items
   const flaggedNumbers = useMemo(() => {
     const set = new Set<number>(scan?.nomor_meragukan || []);
     if (scan) {
@@ -187,6 +192,9 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
         if (
           !meta ||
           val === 'GANDA' ||
+          val === 'RAGU' ||
+          meta?.confidenceLevel === 'MEDIUM' ||
+          meta?.confidenceLevel === 'LOW' ||
           meta?.needsReview ||
           (typeof meta?.confidence === 'number' && meta.confidence < 80)
         ) {
@@ -210,12 +218,13 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
   const hasIdentityOcr = Boolean(scan.nama_terbaca_mentah || scan.nomor_peserta);
 
   const kualitas = scan.kualitasGambar;
+  const isBadQuality = kualitas === 'BURUK' || kualitas === 'KURANG';
   const kualitasBadgeCls =
     kualitas === 'BAIK'
       ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
       : kualitas === 'CUKUP'
         ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-        : kualitas === 'KURANG'
+        : isBadQuality
           ? 'bg-rose-500/25 text-rose-200 border-rose-400/50'
           : 'bg-slate-800 text-slate-300 border-slate-700';
 
@@ -341,10 +350,10 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
           )}
 
           {/* General Warning Banner if AI reported issues or low image quality */}
-          {(scan.peringatanUmum || kualitas === 'KURANG') && (
+          {(scan.peringatanUmum || isBadQuality) && (
             <div
               className={`mb-4 rounded-xl border p-3 flex items-start gap-2.5 text-xs ${
-                kualitas === 'KURANG'
+                isBadQuality
                   ? 'bg-rose-50 border-rose-300 text-rose-900'
                   : 'bg-amber-50 border-amber-300 text-amber-900'
               }`}
@@ -534,9 +543,14 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                           <span>
                             No. Peserta:{' '}
                             <strong className="font-mono text-slate-900">
-                              {scan.nomor_peserta || '-'}
+                              {scan.nomor_peserta || scan.identitas?.nomor_peserta || '-'}
                             </strong>
                           </span>
+                          {scan.identitas?.kelas && (
+                            <span>
+                              Kelas: <strong>{scan.identitas.kelas}</strong>
+                            </span>
+                          )}
                           {scan.kode_soal && scan.kode_soal !== 'KOSONG' && (
                             <span>
                               Kode: <strong>{scan.kode_soal}</strong>
@@ -715,21 +729,46 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                         const currentVal: LjkAnswerValue = scan.jawaban[String(nomor)] || 'KOSONG';
                         const keyChar = cleanMasterKey[nomor - 1] || 'A';
                         const meta = visionItemMap.get(nomor);
+                        const isTopRed =
+                          meta?.confidenceLevel === 'LOW' ||
+                          currentVal === 'GANDA' ||
+                          currentVal === 'RAGU' ||
+                          (typeof meta?.confidence === 'number' && meta.confidence < 65);
                         return (
                           <div
                             key={`top-flag-${nomor}`}
-                            className="p-2 rounded-lg bg-white border border-amber-300 shadow-2xs space-y-1.5"
+                            title={meta?.catatan || undefined}
+                            className={`p-2 rounded-lg bg-white border shadow-2xs space-y-1.5 ${
+                              isTopRed ? 'border-rose-400 ring-1 ring-rose-200' : 'border-amber-300'
+                            }`}
                           >
                             <div className="flex items-center justify-between gap-1 text-[11px]">
-                              <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
-                                <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 tabular-nums">
+                              <div
+                                className={`flex items-center gap-1.5 font-extrabold ${
+                                  isTopRed ? 'text-rose-950' : 'text-amber-950'
+                                }`}
+                              >
+                                <span
+                                  className={`px-1.5 py-0.5 rounded tabular-nums ${
+                                    isTopRed
+                                      ? 'bg-rose-200 text-rose-950'
+                                      : 'bg-amber-200 text-amber-950'
+                                  }`}
+                                >
                                   #{nomor}
                                 </span>
                                 <span className="text-[10px] font-mono text-slate-600">
-                                  {typeof meta?.confidence === 'number' ? `${Math.round(meta.confidence)}%` : 'Cek'}
+                                  {currentVal === 'RAGU'
+                                    ? 'RAGU'
+                                    : currentVal === 'GANDA'
+                                      ? 'GANDA'
+                                      : meta?.confidenceLevel ||
+                                        (typeof meta?.confidence === 'number'
+                                          ? `${Math.round(meta.confidence)}%`
+                                          : 'Cek')}
                                 </span>
                                 {meta?.catatan && (
-                                  <span className="text-[10px] font-normal italic text-slate-500 truncate max-w-[140px]">
+                                  <span className="text-[10px] font-normal italic text-slate-600 truncate max-w-[150px]">
                                     {meta.catatan}
                                   </span>
                                 )}
@@ -799,22 +838,43 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                             const keyChar = cleanMasterKey[nomor - 1] || 'A';
                             const meta = visionItemMap.get(nomor);
                             const conf = meta?.confidence;
-                            const isLowConf = typeof conf === 'number' && conf < 80;
-                            const isVeryLowConf = typeof conf === 'number' && conf < 65;
-                            const isDoubtful =
-                              flaggedNumbers.has(nomor) ||
+                            const confTier =
+                              meta?.confidenceLevel ||
+                              (typeof conf === 'number'
+                                ? conf >= 82
+                                  ? 'HIGH'
+                                  : conf >= 65
+                                    ? 'MEDIUM'
+                                    : 'LOW'
+                                : 'HIGH');
+
+                            const isRedFlag =
+                              confTier === 'LOW' ||
+                              (typeof conf === 'number' && conf < 65) ||
                               currentVal === 'GANDA' ||
-                              Boolean(meta?.needsReview) ||
-                              isLowConf;
+                              currentVal === 'RAGU' ||
+                              (isBadQuality && flaggedNumbers.has(nomor));
+
+                            const isYellowFlag =
+                              !isRedFlag &&
+                              (confTier === 'MEDIUM' ||
+                                flaggedNumbers.has(nomor) ||
+                                Boolean(meta?.needsReview) ||
+                                (typeof conf === 'number' && conf < 80));
+
+                            const isDoubtful = isRedFlag || isYellowFlag;
                             const isBlank = currentVal === 'KOSONG';
                             const isCorrect =
-                              !isBlank && currentVal !== 'GANDA' && currentVal === keyChar;
+                              !isBlank &&
+                              currentVal !== 'GANDA' &&
+                              currentVal !== 'RAGU' &&
+                              currentVal === keyChar;
 
                             let rowStyle = 'bg-white border-slate-200 text-slate-800';
-                            if (isVeryLowConf || (kualitas === 'KURANG' && isDoubtful)) {
+                            if (isRedFlag) {
                               rowStyle =
                                 'bg-rose-50 border-rose-400 text-rose-950 ring-1 ring-rose-300';
-                            } else if (isDoubtful) {
+                            } else if (isYellowFlag) {
                               rowStyle =
                                 'bg-amber-100/90 border-amber-400 text-amber-950 ring-1 ring-amber-400';
                             } else if (isBlank) {
@@ -826,10 +886,18 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                             }
 
                             const markLabel = formatMarkStyle(meta?.jenisTanda);
+                            const tooltipText =
+                              meta?.catatan ||
+                              (isRedFlag
+                                ? 'Keyakinan RENDAH / Ganda / Ragu — cek foto asli.'
+                                : isYellowFlag
+                                  ? 'Keyakinan SEDANG / kemungkinan bekas ralat — mohon verifikasi.'
+                                  : '');
 
                             return (
                               <div
                                 key={nomor}
+                                title={tooltipText || undefined}
                                 className={`rounded-lg border p-1.5 space-y-1 transition-colors ${rowStyle}`}
                               >
                                 <div className="flex items-center justify-between gap-1 text-[11px] px-0.5">
@@ -838,17 +906,19 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                                     {isDoubtful && (
                                       <span
                                         className={`inline-flex items-center gap-0.5 text-[10px] font-extrabold ${
-                                          isVeryLowConf ? 'text-rose-800' : 'text-amber-900'
+                                          isRedFlag ? 'text-rose-800' : 'text-amber-900'
                                         }`}
-                                        title={meta?.catatan || 'Perlu dicek guru'}
+                                        title={tooltipText || 'Perlu dicek guru'}
                                       >
                                         <AlertTriangle className="w-3 h-3 shrink-0" />
                                         <span>
                                           {currentVal === 'GANDA'
                                             ? 'GANDA'
-                                            : isVeryLowConf
-                                              ? 'Buram'
-                                              : 'Tinjau'}
+                                            : currentVal === 'RAGU'
+                                              ? 'RAGU'
+                                              : isRedFlag
+                                                ? 'LOW'
+                                                : 'MEDIUM'}
                                         </span>
                                       </span>
                                     )}
@@ -862,9 +932,9 @@ export const LjkVerificationModal: React.FC<LjkVerificationModalProps> = ({
                                     {typeof conf === 'number' && (
                                       <span
                                         className={`text-[10px] font-mono px-1 rounded ${
-                                          conf >= 85
+                                          confTier === 'HIGH' && conf >= 80
                                             ? 'bg-emerald-100 text-emerald-800'
-                                            : conf >= 65
+                                            : !isRedFlag
                                               ? 'bg-amber-200/80 text-amber-900'
                                               : 'bg-rose-200 text-rose-900'
                                         }`}
