@@ -387,6 +387,9 @@ export function getCanonicalAttendanceView(user?: AttendancePathRoleInput | null
  */
 export function getModuleFromPathname(pathname: string): AppModuleType {
   const clean = pathname.replace(/\/$/, '') || '/';
+  if (isPublicAuthPath(clean)) {
+    return 'portal';
+  }
   if (clean.startsWith('/siswa') || clean === '/portal-siswa' || clean === '/cbt-online' || clean === '/ujian-litnum') {
     return 'portal';
   }
@@ -532,19 +535,10 @@ export function getModuleFromPathname(pathname: string): AppModuleType {
  */
 export function getViewFromPathname(pathname: string): string {
   const cleanPath = pathname.replace(/\/$/, '') || '/';
-  if (
-    cleanPath === '/' ||
-    cleanPath === '/welcome' ||
-    cleanPath === '/login' ||
-    cleanPath === '/login-admin' ||
-    cleanPath === '/login-gtk' ||
-    cleanPath === '/login-guru' ||
-    cleanPath === '/portal-login' ||
-    cleanPath === '/portal' ||
-    cleanPath === '/pilih-modul' ||
-    cleanPath === '/tugas' ||
-    cleanPath === '/tugas-harian'
-  ) {
+  if (isPublicAuthPath(cleanPath) || isPortalPath(cleanPath)) {
+    return 'dashboard';
+  }
+  if (cleanPath === '/tugas' || cleanPath === '/tugas-harian') {
     return (typeof window !== 'undefined' && localStorage.getItem('smantri_last_view')) || 'dashboard';
   }
   return PATH_TO_VIEW_MAP[cleanPath] || (typeof window !== 'undefined' && localStorage.getItem('smantri_last_view')) || 'dashboard';
@@ -656,6 +650,57 @@ export function isPortalPath(pathname: string): boolean {
     clean === '/modul' ||
     clean === '/portal-pilihan'
   );
+}
+
+export function isPublicAuthPath(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/$/, '') || '/';
+  return (
+    clean === '/' ||
+    clean === '/welcome' ||
+    clean === '/login' ||
+    clean === '/login-admin' ||
+    clean === '/login-gtk' ||
+    clean === '/login-guru' ||
+    clean === '/portal-login' ||
+    clean === '/siswa/login' ||
+    clean === '/portal-siswa/login'
+  );
+}
+
+export const FORCE_PORTAL_AFTER_LOGOUT_KEY = 'smantri_force_portal_after_logout';
+
+export function isForcePortalAfterLogoutActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      localStorage.getItem(FORCE_PORTAL_AFTER_LOGOUT_KEY) === '1' ||
+      sessionStorage.getItem(FORCE_PORTAL_AFTER_LOGOUT_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markStaffLoggedOutForPortalLanding(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(FORCE_PORTAL_AFTER_LOGOUT_KEY, '1');
+    sessionStorage.setItem(FORCE_PORTAL_AFTER_LOGOUT_KEY, '1');
+    sessionStorage.removeItem('smantri_intended_path');
+    localStorage.removeItem('smantri_intended_path');
+    localStorage.removeItem('smantri_last_view');
+    localStorage.removeItem('smantri_selected_module');
+  } catch {}
+}
+
+export function clearForcePortalAfterLogoutFlag(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(FORCE_PORTAL_AFTER_LOGOUT_KEY);
+    sessionStorage.removeItem(FORCE_PORTAL_AFTER_LOGOUT_KEY);
+    sessionStorage.removeItem('smantri_intended_path');
+    localStorage.removeItem('smantri_intended_path');
+  } catch {}
 }
 
 /**

@@ -18,7 +18,14 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { resolveRouteFromUrl, getPathnameFromModule } from '../utils/urlRouter';
+import {
+  resolveRouteFromUrl,
+  getPathnameFromModule,
+  isPublicAuthPath,
+  isPortalPath,
+  isForcePortalAfterLogoutActive,
+  clearForcePortalAfterLogoutFlag,
+} from '../utils/urlRouter';
 import { LoginFooter } from './LoginFooter';
 import { APP_VERSION_BADGE } from '../constants/version';
 
@@ -245,21 +252,25 @@ export const LoginAdminView: React.FC = () => {
           localStorage.setItem('smantri_user_profile', JSON.stringify(activeUser));
         } catch (e) {}
 
-        setCurrentUser(activeUser);
+        const forcePortal = isForcePortalAfterLogoutActive();
+        clearForcePortalAfterLogoutFlag();
 
         const fromState = (location.state as any)?.from?.pathname;
-        const intendedPath = fromState || sessionStorage.getItem('smantri_intended_path');
+        const intendedPath = forcePortal ? null : (fromState || sessionStorage.getItem('smantri_intended_path'));
         sessionStorage.removeItem('smantri_intended_path');
 
-        if (intendedPath && intendedPath !== '/welcome' && intendedPath !== '/portal-login' && intendedPath !== '/login' && intendedPath !== '/login-admin' && intendedPath !== '/login-gtk' && intendedPath !== '/portal') {
+        if (!forcePortal && intendedPath && !isPublicAuthPath(intendedPath) && !isPortalPath(intendedPath)) {
           const route = resolveRouteFromUrl(intendedPath);
           setSelectedModule(route.module);
           setCurrentView(route.view);
+          setCurrentUser(activeUser);
           const target = getPathnameFromModule(route.module, route.view);
           navigate(target, { replace: true });
         } else {
           setSelectedModule('portal');
-          navigate('/portal', { replace: true });
+          setCurrentView('dashboard');
+          setCurrentUser(activeUser);
+          navigate('/portal', { replace: true, state: null });
         }
 
         showToast(

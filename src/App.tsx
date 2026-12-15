@@ -83,6 +83,7 @@ import {
   resolveRouteFromUrl,
   canAccessKesiswaanPath,
   getCanonicalAttendanceView,
+  markStaffLoggedOutForPortalLanding,
 } from './utils/urlRouter';
 import { getUserAttendanceCapabilities } from './utils/attendanceAccessHelper';
 import { safeRemoveItem } from './utils/safeStorage';
@@ -254,13 +255,18 @@ const MainAppLayout: React.FC = () => {
         } else {
           // If another tab logged out (smantri_user_id was removed from localStorage)
           if (currentUser) {
+            markStaffLoggedOutForPortalLanding();
             sessionStorage.removeItem('smantri_user_id');
             sessionStorage.removeItem('smantri_user_profile');
+            sessionStorage.removeItem('smantri_intended_path');
             setCurrentUser(null);
             setSelectedModule('portal');
+            setCurrentView('dashboard');
+            safeRemoveItem('smantri_selected_module');
+            safeRemoveItem('smantri_last_view');
             const curPath = window.location.pathname.replace(/\/$/, '') || '/';
-            if (curPath !== '/welcome' && curPath !== '/login') {
-              navigate('/welcome', { replace: true });
+            if (curPath !== '/welcome' && curPath !== '/login' && curPath !== '/login-admin' && curPath !== '/login-gtk') {
+              navigate('/welcome', { replace: true, state: null });
             }
           }
         }
@@ -654,16 +660,22 @@ const MainAppLayout: React.FC = () => {
   }, [currentUser, state?.teachers, state?.classes, state?.subjects, currentView, setCurrentView, selectedModule, setSelectedModule, activeExamTab, setActiveExamTab]);
 
   const handleLogoutConfirm = () => {
+    markStaffLoggedOutForPortalLanding();
     setCurrentUser(null);
     safeRemoveItem('smantri_user_id');
     safeRemoveItem('smantri_user_profile');
     safeRemoveItem('smantri_session_expires');
     safeRemoveItem('smantri_selected_module');
+    safeRemoveItem('smantri_last_view');
     sessionStorage.removeItem('smantri_user_id');
     sessionStorage.removeItem('smantri_user_profile');
+    sessionStorage.removeItem('smantri_intended_path');
     setSelectedModule('portal');
+    setCurrentView('dashboard');
+    safeRemoveItem('smantri_selected_module');
+    safeRemoveItem('smantri_last_view');
     setIsLogoutModalOpen(false);
-    navigate('/welcome', { replace: true });
+    navigate('/welcome', { replace: true, state: null });
     scrollToTop({ smooth: true });
     showToast('Sampai Jumpa!', 'Anda telah keluar dari akun asesmen.', 'info');
   };

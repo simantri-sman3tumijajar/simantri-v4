@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { scrollToTop } from '../utils/scrollHelper';
+import { markStaffLoggedOutForPortalLanding } from '../utils/urlRouter';
 
 export interface StandaloneSupervisorPortalProps {
   onBackToPortal?: () => void;
@@ -520,13 +521,19 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
 
   // Handle Logout
   const handleLogout = () => {
+    markStaffLoggedOutForPortalLanding();
     sessionStorage.removeItem('smantri_user_id');
     sessionStorage.removeItem('smantri_user_profile');
+    sessionStorage.removeItem('smantri_intended_path');
     localStorage.removeItem('smantri_user_id');
     localStorage.removeItem('smantri_user_profile');
+    localStorage.removeItem('smantri_session_expires');
     setCurrentUser(null);
     setSelectedModule('portal');
-    navigate('/welcome', { replace: true });
+    setCurrentView('dashboard');
+    localStorage.removeItem('smantri_selected_module');
+    localStorage.removeItem('smantri_last_view');
+    navigate('/welcome', { replace: true, state: null });
   };
 
   if (!canAccessPortal) {

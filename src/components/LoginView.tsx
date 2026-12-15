@@ -21,7 +21,14 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { resolveRouteFromUrl, getPathnameFromModule } from '../utils/urlRouter';
+import {
+  resolveRouteFromUrl,
+  getPathnameFromModule,
+  isPublicAuthPath,
+  isPortalPath,
+  isForcePortalAfterLogoutActive,
+  clearForcePortalAfterLogoutFlag,
+} from '../utils/urlRouter';
 import { LoginFooter } from './LoginFooter';
 import { APP_VERSION_BADGE } from '../constants/version';
 
@@ -303,10 +310,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           localStorage.setItem('smantri_user_profile', JSON.stringify(activeUser));
         } catch (e) {}
 
-        setCurrentUser(activeUser);
+        const forcePortal = isForcePortalAfterLogoutActive();
+        clearForcePortalAfterLogoutFlag();
 
         const fromState = (location.state as any)?.from?.pathname;
-        const intendedPath = fromState || sessionStorage.getItem('smantri_intended_path');
+        const intendedPath = forcePortal ? null : (fromState || sessionStorage.getItem('smantri_intended_path'));
         sessionStorage.removeItem('smantri_intended_path');
 
         const isKepsekUser = Boolean(
@@ -320,16 +328,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
         if (isKepsekUser) {
           setSelectedModule('portal');
           setCurrentView('portal');
-          navigate('/portal', { replace: true });
+          setCurrentUser(activeUser);
+          navigate('/portal', { replace: true, state: null });
           showToast(
             'Selamat Datang, Kepala Sekolah!',
             `Berhasil masuk sebagai ${activeUser.nama}. Silakan akses Portal Supervisi Kepala Sekolah.`,
             'success'
           );
-        } else if (intendedPath && intendedPath !== '/welcome' && intendedPath !== '/portal-login' && intendedPath !== '/login' && intendedPath !== '/portal') {
+        } else if (!forcePortal && intendedPath && !isPublicAuthPath(intendedPath) && !isPortalPath(intendedPath)) {
           const route = resolveRouteFromUrl(intendedPath);
           setSelectedModule(route.module);
           setCurrentView(route.view);
+          setCurrentUser(activeUser);
           const target = getPathnameFromModule(route.module, route.view);
           navigate(target, { replace: true });
           showToast(
@@ -339,14 +349,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           );
         } else {
           setSelectedModule('portal');
-          navigate('/portal', { replace: true });
+          setCurrentView('dashboard');
+          setCurrentUser(activeUser);
+          navigate('/portal', { replace: true, state: null });
           showToast(
             'Selamat Datang!',
             `Berhasil masuk sebagai ${activeUser.nama}. Silakan pilih modul layanan di portal pilihan.`,
             'success'
           );
         }
-        onLoginSuccess?.(intendedPath);
+        onLoginSuccess?.(intendedPath || undefined);
       } else {
         setErrorMsg('Username atau Password salah. Periksa kembali huruf besar/kecil atau hubungi Administrator.');
       }
@@ -406,8 +418,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           localStorage.setItem('smantri_user_profile', JSON.stringify(user));
         } catch (e) {}
 
-        setCurrentUser(user);
-
         const isKepsekFallback = Boolean(
           user.role === 'kepala_sekolah' ||
           user.isKepalaSekolah ||
@@ -416,28 +426,35 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           user.username === 'kepsek'
         );
 
+        const forcePortal = isForcePortalAfterLogoutActive();
+        clearForcePortalAfterLogoutFlag();
+
         const fromState = (location.state as any)?.from?.pathname;
-        const intendedPath = fromState || sessionStorage.getItem('smantri_intended_path');
+        const intendedPath = forcePortal ? null : (fromState || sessionStorage.getItem('smantri_intended_path'));
         sessionStorage.removeItem('smantri_intended_path');
 
         if (isKepsekFallback) {
           setSelectedModule('portal');
           setCurrentView('portal');
-          navigate('/portal', { replace: true });
+          setCurrentUser(user);
+          navigate('/portal', { replace: true, state: null });
           showToast('Selamat Datang, Kepala Sekolah!', `Berhasil masuk sebagai ${user.nama}. Silakan akses Portal Supervisi Kepala Sekolah.`, 'success');
-        } else if (intendedPath && intendedPath !== '/welcome' && intendedPath !== '/portal-login' && intendedPath !== '/login' && intendedPath !== '/portal') {
+        } else if (!forcePortal && intendedPath && !isPublicAuthPath(intendedPath) && !isPortalPath(intendedPath)) {
           const route = resolveRouteFromUrl(intendedPath);
           setSelectedModule(route.module);
           setCurrentView(route.view);
+          setCurrentUser(user);
           const target = getPathnameFromModule(route.module, route.view);
           navigate(target, { replace: true });
           showToast('Selamat Datang!', `Berhasil masuk sebagai ${user.nama}.`, 'success');
         } else {
           setSelectedModule('portal');
-          navigate('/portal', { replace: true });
+          setCurrentView('dashboard');
+          setCurrentUser(user);
+          navigate('/portal', { replace: true, state: null });
           showToast('Selamat Datang!', `Berhasil masuk sebagai ${user.nama}. Silakan pilih modul layanan di portal pilihan.`, 'success');
         }
-        onLoginSuccess?.(intendedPath);
+        onLoginSuccess?.(intendedPath || undefined);
       } else {
         setErrorMsg('Gagal terhubung ke server atau kredensial salah.');
       }

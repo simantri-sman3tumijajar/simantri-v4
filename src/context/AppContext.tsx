@@ -9,6 +9,10 @@ import {
   getPathnameFromView,
   getModuleFromPathname,
   getPathnameFromModule,
+  isPortalPath,
+  isPublicAuthPath,
+  isForcePortalAfterLogoutActive,
+  markStaffLoggedOutForPortalLanding,
   PATH_TO_VIEW_MAP,
   AppModuleType,
 } from '../utils/urlRouter';
@@ -654,7 +658,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   
   // Restore view from URL pathname for professional sub-paths and refresh resilience
   const [currentView, setCurrentViewRaw] = useState<string>(() => {
-    return getViewFromPathname(window.location.pathname);
+    if (typeof window !== 'undefined') {
+      const clean = window.location.pathname.replace(/\/$/, '') || '/';
+      const hasStaffSession = Boolean(
+        sessionStorage.getItem('smantri_user_id') || safeGetItem('smantri_user_id')
+      );
+      if (
+        !hasStaffSession ||
+        isForcePortalAfterLogoutActive() ||
+        isPortalPath(clean) ||
+        isPublicAuthPath(clean)
+      ) {
+        return 'dashboard';
+      }
+      return getViewFromPathname(window.location.pathname);
+    }
+    return 'dashboard';
   });
   
   const [selectedAssessmentId, setSelectedAssessmentIdState] = useState<string | null>(() => {
@@ -664,7 +683,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedModule, setSelectedModuleState] = useState<AppModuleType>(() => {
     if (typeof window !== 'undefined') {
       const clean = window.location.pathname.replace(/\/$/, '') || '/';
-      if (clean === '/portal' || clean === '/pilih-modul' || clean === '/modul' || clean === '/portal-pilihan') {
+      const hasStaffSession = Boolean(
+        sessionStorage.getItem('smantri_user_id') || safeGetItem('smantri_user_id')
+      );
+      if (
+        !hasStaffSession ||
+        isForcePortalAfterLogoutActive() ||
+        isPortalPath(clean) ||
+        isPublicAuthPath(clean)
+      ) {
         return 'portal';
       }
       const modFromPath = getModuleFromPathname(clean);
@@ -1328,6 +1355,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       setCurrentUserState(null);
       currentUserRef.current = null;
+      setSelectedModuleState('portal');
+      selectedModuleRef.current = 'portal';
+      setCurrentViewRaw('dashboard');
+      currentViewRef.current = 'dashboard';
+      markStaffLoggedOutForPortalLanding();
       sessionStorage.removeItem('smantri_user_id');
       sessionStorage.removeItem('smantri_user_profile');
       safeRemoveItem('smantri_user_id');
@@ -1335,6 +1367,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       safeRemoveItem('smantri_active_user_profile');
       safeRemoveItem('smantri_session_expires');
       safeRemoveItem('smantri_last_user_info_id');
+      safeRemoveItem('smantri_selected_module');
+      safeRemoveItem('smantri_last_view');
 
       const teacherToLogout = targetUserId;
       if (teacherToLogout) {

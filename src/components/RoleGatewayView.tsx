@@ -60,6 +60,10 @@ export const RoleGatewayView: React.FC<RoleGatewayViewProps> = ({ onSelectRole }
   // Live timer every 30s for automatic evaluation of LitNum schedule and lock status
   const [currentEvalTime, setCurrentEvalTime] = useState(() => new Date());
   useEffect(() => {
+    try {
+      sessionStorage.removeItem('smantri_intended_path');
+      localStorage.removeItem('smantri_intended_path');
+    } catch {}
     const timer = setInterval(() => {
       setCurrentEvalTime(new Date());
     }, 30000);

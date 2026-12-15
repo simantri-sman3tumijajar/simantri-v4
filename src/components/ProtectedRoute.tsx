@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { Loader2 } from 'lucide-react';
 
 import { isExamSupervisorModeActive, canUserAccessSupervisorPortal, isUserAdminOrOperator } from '../types';
+import { isForcePortalAfterLogoutActive } from '../utils/urlRouter';
 
 export interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -125,6 +126,14 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   // 3. Staff Route Interception (/admin/*, /operator/*, /gtk/*, /dashboard, etc)
   if (!isStaffAuthenticated) {
+    if (isForcePortalAfterLogoutActive()) {
+      try {
+        sessionStorage.removeItem('smantri_intended_path');
+        localStorage.removeItem('smantri_intended_path');
+      } catch (e) {}
+      return <Navigate to="/login" replace />;
+    }
+
     // Unauthenticated user attempting to access staff protected route -> Redirect to /login
     try {
       const fullPath = location.pathname + location.search + location.hash;
