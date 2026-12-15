@@ -91,6 +91,16 @@ app.get(['/__aistudio_internal_control_plane/dev/status', '/__aistudio/status', 
   res.status(200).json({ status: 'ok', running: true, timestamp: Date.now() });
 });
 
+app.get(['/api/gemini/health', '/api/gemini'], (_req: Request, res: Response) => {
+  res.status(200).json({
+    success: true,
+    runtime: 'express-node-server',
+    configured: Boolean(geminiApiKey),
+    activeModels: FALLBACK_MODELS,
+    interactionsApi: true,
+  });
+});
+
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
@@ -3061,6 +3071,37 @@ const FALLBACK_MODELS = [
 ];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function isServerOverloadOrTimeoutError(msg: string, status?: number): boolean {
+  if (status === 503 || status === 429 || status === 504 || status === 408) return true;
+  const lower = String(msg || '').toLowerCase();
+  return (
+    lower.includes('503') ||
+    lower.includes('429') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('timeout') ||
+    lower.includes('quota')
+  );
+}
+
+async function withServerTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err: any = new Error(`${label} timeout (${timeoutMs}ms)`);
+      err.isTimeout = true;
+      err.statusCode = 504;
+      reject(err);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 function extractMimeAndBase64(rawInput: string, fallbackMime = 'image/jpeg'): { mimeType: string; data: string } {
   const trimmed = String(rawInput || '').trim();
   const uriMatch = trimmed.match(/^data:([^;]+);base64,([\s\S]*)$/i);
@@ -3315,10 +3356,14 @@ async function generateContentWithFallback(options: {
 
   let lastError: any = null;
 
-  for (const modelName of modelsToTry) {
+  for (let modelIdx = 0; modelIdx < modelsToTry.length; modelIdx++) {
+    const modelName = modelsToTry[modelIdx];
+    const hasNextModel = modelIdx < modelsToTry.length - 1;
     const isGemini4 = modelName.startsWith('gemini-4');
+    const callTimeoutMs = isGemini4 ? 24000 : 16000;
     const wantsJsonWithoutSchema =
       options.config?.responseMimeType === 'application/json' && !options.config?.responseSchema;
+    let skipProtocolFallback = false;
 
     // 1. Primary protocol: Interactions API (when input is non-empty and compatible)
     const initialInteractionsInput = toServerInteractionsInput(options.contents, Boolean(options.highMediaResolution));
@@ -3357,7 +3402,11 @@ async function generateContentWithFallback(options: {
             }
           }
 
-          const interaction = await (ai as any).interactions.create(interactionParams);
+          const interaction = await withServerTimeout(
+            (ai as any).interactions.create(interactionParams),
+            callTimeoutMs,
+            `${modelName} [interactions]`
+          );
           const extractedText = extractServerInteractionsText(interaction);
           if (extractedText) {
             console.log(`[Gemini Interactions] Success with model "${modelName}" (len=${extractedText.length})!`);
@@ -3376,19 +3425,23 @@ async function generateContentWithFallback(options: {
             includeOptionalInteractionConfig = false;
             continue;
           }
-          const isRateLimit =
-            errMsg.includes('503') ||
-            errMsg.includes('429') ||
-            errMsg.includes('UNAVAILABLE') ||
-            errMsg.includes('RESOURCE_EXHAUSTED') ||
-            errMsg.includes('quota');
-          if (isRateLimit && attempt < 2) {
-            await sleep(400 * attempt + Math.floor(Math.random() * 250));
+          const isOverload = Boolean(err?.isTimeout) || isServerOverloadOrTimeoutError(errMsg, err?.statusCode);
+          if (isOverload && hasNextModel) {
+            // Skip slow retries/protocol fallback on overloaded primary model and immediately switch to fallback model
+            skipProtocolFallback = true;
+            break;
+          }
+          if (isOverload && attempt < 2) {
+            await sleep(400 * attempt + Math.floor(Math.random() * 200));
             continue;
           }
           break;
         }
       }
+    }
+
+    if (skipProtocolFallback) {
+      continue;
     }
 
     // 2. Protocol fallback on same model: generateContent
@@ -3419,11 +3472,15 @@ async function generateContentWithFallback(options: {
 
       try {
         console.log(`[Gemini Proxy] Requesting model "${modelName}" (attempt ${attempt})...`);
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: options.contents,
-          config: currentConfig,
-        });
+        const response = await withServerTimeout(
+          ai.models.generateContent({
+            model: modelName,
+            contents: options.contents,
+            config: currentConfig,
+          }),
+          callTimeoutMs,
+          `${modelName} [generateContent]`
+        );
 
         const extractedText = extractGeminiResponseText(response);
         if (extractedText) {
@@ -3449,21 +3506,14 @@ async function generateContentWithFallback(options: {
           continue;
         }
 
-        const isRateLimitOrUnavailable =
-          errMsg.includes('503') ||
-          errMsg.includes('429') ||
-          errMsg.includes('UNAVAILABLE') ||
-          errMsg.includes('RESOURCE_EXHAUSTED') ||
-          errMsg.includes('high demand') ||
-          errMsg.includes('quota') ||
-          errMsg.includes('Quota exceeded');
+        const isRateLimitOrUnavailable = Boolean(err?.isTimeout) || isServerOverloadOrTimeoutError(errMsg, err?.statusCode);
 
         if (isRateLimitOrUnavailable) {
-          if (attempt < 2) {
-            const delay = 400 * attempt + Math.floor(Math.random() * 300);
+          if (!hasNextModel && attempt < 2) {
+            const delay = 400 * attempt + Math.floor(Math.random() * 250);
             await sleep(delay);
           } else {
-            console.log(`[Gemini Proxy] Switching to next fallback model due to high demand/rate limit on ${modelName}...`);
+            console.log(`[Gemini Proxy] Switching to next fallback model due to high demand/timeout on ${modelName}...`);
             break;
           }
         } else {
@@ -4814,6 +4864,8 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       imagesBase64,
       originalImagesBase64,
       precisionMode = 'fast',
+      fastMode = false,
+      preferredModel: requestedModel,
       studentName,
       kelas,
       mataPelajaran,
@@ -4826,8 +4878,11 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
       aiPenaltyPercent = 25,
     } = req.body;
     const currentSubject = (mataPelajaran || mapel || '').trim();
-    const isSuperTeliti = precisionMode === 'super_teliti';
-    const preferredModel = 'gemini-4-hydrogen';
+    const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
+    const isSuperTeliti = !useFastMode && precisionMode === 'super_teliti';
+    const preferredModel = useFastMode
+      ? 'gemini-3.5-flash-lite'
+      : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen');
 
     const parts: any[] = [];
 
@@ -4851,7 +4906,7 @@ app.post('/api/gemini/grade-sheet', async (req: Request, res: Response) => {
     });
 
     // Optional paired original images (when "Kirim Gambar Asli + Teroptimasi" is active)
-    if (Array.isArray(originalImagesBase64) && originalImagesBase64.length > 0) {
+    if (!useFastMode && Array.isArray(originalImagesBase64) && originalImagesBase64.length > 0) {
       originalImagesBase64.forEach((origData, idx) => {
         if (!origData) return;
         const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(origData, 'image/jpeg');
@@ -4940,7 +4995,7 @@ Kembalikan seluruh hasil dalam JSON valid sesuai schema.`;
         contents: { parts },
         config: {
           temperature: 0.1,
-          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
+          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
           systemInstruction:
             'Anda adalah korektor AI Vision presisi tinggi untuk lembar jawaban esai multi-halaman. Baca setiap halaman berurutan, transkripsikan tulisan tangan siswa apa adanya secara verbatim, dan pastikan setiap nomor di detailNomor sesuai persis dengan rubrik.',
           responseMimeType: 'application/json',
@@ -5121,7 +5176,7 @@ Kembalikan dalam JSON.`;
         contents: { parts },
         config: {
           temperature: 0.0,
-          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.LOW },
+          thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
           systemInstruction: 'Baca pilihan jawaban siswa secara verbatim tanpa mengubah atau mencocokkan ke kunci secara paksa.',
           responseMimeType: 'application/json',
           responseSchema: {
@@ -5185,11 +5240,12 @@ Kembalikan dalam JSON.`;
     }
   } catch (err: any) {
     console.error('Gemini grade sheet error:', err);
-    const friendlyMessage =
-      err?.message?.includes('503') || err?.message?.includes('429') || err?.message?.includes('quota')
-        ? 'Layanan AI Vision sedang dalam antrian beban tinggi. Silakan ulangi koreksi lembar ini sesaat lagi atau periksa koneksi internet Anda.'
-        : 'Gagal mengoreksi lembar jawaban dengan AI Vision: ' + (err.message || 'Kesalahan koneksi');
-    res.status(500).json({ success: false, message: friendlyMessage });
+    const errMsg = err?.message || String(err);
+    const isTransient = isServerOverloadOrTimeoutError(errMsg, err?.statusCode);
+    const friendlyMessage = isTransient
+      ? 'Layanan AI Vision sedang padat/antrean tinggi. Silakan ulangi koreksi lembar ini sesaat lagi.'
+      : 'Gagal mengoreksi lembar jawaban dengan AI Vision: ' + (errMsg || 'Kesalahan koneksi');
+    return res.status(isTransient ? 503 : 500).json({ success: false, message: friendlyMessage });
   }
 });
 
@@ -5349,7 +5405,7 @@ Isi juga: nama_terbaca_mentah, nomor_peserta, tanggal_lahir, program_studi ("IPA
       },
       config: {
         temperature: 0.0,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema: {
@@ -5448,6 +5504,8 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       questionCount = 50,
       opsiJawaban = 'A-E',
       precisionMode = 'fast',
+      fastMode = false,
+      preferredModel: requestedModel,
       studentName = '',
       subjectName = '',
     } = req.body || {};
@@ -5465,8 +5523,11 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 50)));
     const opsiMode: 'A-D' | 'A-E' = opsiJawaban === 'A-D' ? 'A-D' : 'A-E';
     const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
-    const isSuperTeliti = precisionMode === 'super_teliti' || activeStage >= 2;
-    const preferredModel = 'gemini-4-hydrogen';
+    const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
+    const isSuperTeliti = !useFastMode && (precisionMode === 'super_teliti' || activeStage >= 2);
+    const preferredModel = useFastMode
+      ? 'gemini-3.5-flash-lite'
+      : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen');
 
     const { mimeType: optMime, data: optBase64 } = extractMimeAndBase64(imageBase64, 'image/jpeg');
     if (!optBase64 || optBase64.length <= 1000) {
@@ -5477,7 +5538,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     }
 
     const parts: any[] = [];
-    if (activeStage === 3 && originalImageBase64 && typeof originalImageBase64 === 'string') {
+    if (!useFastMode && activeStage === 3 && originalImageBase64 && typeof originalImageBase64 === 'string') {
       const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
       if (origBase64 && origBase64.length > 1000) {
         parts.push({ text: '[Eksposur 1: Citra LJK Asli Tanpa Filter (Detail Alami Arsiran Pensil 2B)]' });
@@ -5497,7 +5558,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
     } else {
       parts.push({ text: '[Citra Kotak Jawaban LJK 5x10 (Kolom 1–5, Nomor 1–50)]' });
       parts.push({ inlineData: { mimeType: optMime, data: optBase64 } });
-      if (includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
+      if (!useFastMode && includeOriginal && originalImageBase64 && typeof originalImageBase64 === 'string') {
         const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
         if (origBase64 && origBase64.length > 1000) {
           parts.push({ text: '[Citra Asli Cropped LJK (Verifikasi Silang Arsiran Pensil/Coretan)]' });
@@ -5548,7 +5609,7 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
       contents: { parts },
       config: {
         temperature: 0.0,
-        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM },
+        thinkingConfig: { thinkingLevel: isSuperTeliti ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema: {
@@ -5610,13 +5671,14 @@ app.post('/api/gemini/scan-asas-ljk', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[Gemini Scan ASAS LJK Error]:', err);
     const errMsg = err?.message || String(err);
+    const isTransient = isServerOverloadOrTimeoutError(errMsg, err?.statusCode);
     const friendlyMessage =
       errMsg.includes('GEMINI_API_KEY') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
         ? 'API Key Gemini belum aktif atau tidak valid. Silakan periksa konfigurasi di menu Settings > Secrets.'
-        : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
+        : isTransient
         ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
         : 'Gagal memindai area jawaban LJK ASAS: ' + (errMsg || 'Kesalahan jaringan');
-    return res.status(500).json({ success: false, message: friendlyMessage });
+    return res.status(isTransient ? 503 : 500).json({ success: false, message: friendlyMessage });
   }
 });
 
@@ -5815,6 +5877,8 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       originalImageBase64,
       templateConfig,
       fallbackSubjectName = '',
+      fastMode = false,
+      preferredModel: requestedModel,
     } = req.body || {};
 
     if (!imageBase64 || typeof imageBase64 !== 'string') {
@@ -5881,8 +5945,9 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       { inlineData: { mimeType: optMime, data: optBase64 } },
     ];
 
+    const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
     let hasSecondImage = false;
-    if (!isPdfInput && originalImageBase64 && typeof originalImageBase64 === 'string') {
+    if (!useFastMode && !isPdfInput && originalImageBase64 && typeof originalImageBase64 === 'string') {
       const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
       if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
         hasSecondImage = true;
@@ -5960,18 +6025,20 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
 
     primaryParts.push({ text: promptText });
 
-    let usedModel = 'gemini-4-hydrogen';
+    let usedModel = useFastMode ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
     let normalized: ReturnType<typeof normalizeFullLjkVisionPayloadServer> | null = null;
     let lastErr: Error | null = null;
 
     try {
       const res1 = await generateContentWithFallback({
-        preferredModel: 'gemini-4-hydrogen',
+        preferredModel: useFastMode
+          ? 'gemini-3.5-flash-lite'
+          : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen'),
         highMediaResolution: true,
         contents: { parts: primaryParts },
         config: {
           temperature: 0.0,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+          thinkingConfig: { thinkingLevel: useFastMode ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM },
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema,
@@ -5993,7 +6060,7 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       }
     }
 
-    if (!normalized) {
+    if (!normalized && (hasSecondImage || !useFastMode)) {
       const singleParts: any[] = hasSecondImage
         ? [primaryParts[0], primaryParts[1], { text: promptText }]
         : primaryParts;
@@ -6019,6 +6086,10 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
       }
     }
 
+    if (!normalized) {
+      throw lastErr || new Error('AI Vision belum berhasil mengekstrak grid jawaban LJK. Pastikan seluruh kotak LJK dan 4 bulatan sudut terlihat utuh.');
+    }
+
     return res.json({
       success: true,
       usedModel,
@@ -6027,13 +6098,20 @@ app.post('/api/gemini/scan-ljk-asas-full', async (req: Request, res: Response) =
   } catch (err: any) {
     console.error('[Gemini Scan LJK ASAS Full Error]:', err);
     const errMsg = err?.message || String(err);
+    const isTransient = isServerOverloadOrTimeoutError(errMsg, err?.statusCode);
     const friendlyMessage =
       errMsg.includes('GEMINI_API_KEY') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
         ? 'API Key Gemini belum aktif atau tidak valid. Silakan periksa konfigurasi di menu Settings > Secrets.'
-        : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
-        ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
+        : isTransient
+        ? 'Layanan AI Vision sedang sibuk/batas waktu tercapai (antrian kuota tinggi). Silakan ulangi scan lembar LJK ini sesaat lagi.'
         : 'Gagal memindai LJK ASAS penuh dengan Gemini AI Vision: ' + (errMsg || 'Kesalahan jaringan');
-    return res.status(500).json({ success: false, message: friendlyMessage });
+    const status =
+      errMsg.includes('GEMINI_API_KEY') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
+        ? 401
+        : isTransient
+        ? 503
+        : 500;
+    return res.status(status).json({ success: false, message: friendlyMessage });
   }
 });
 
@@ -6287,7 +6365,13 @@ async function startServer() {
   app.use((err: any, _req: Request, res: Response, _next: any) => {
     console.error('[Server Internal Error Handler]:', err?.message || err);
     if (!res.headersSent) {
-      res.status(500).json({ error: 'Terjadi gangguan internal pada server', details: err?.message || 'Internal Error' });
+      const status = Number(err?.status || err?.statusCode) || 500;
+      res.status(status).json({
+        success: false,
+        message: err?.message || 'Terjadi gangguan internal pada server',
+        error: 'Terjadi gangguan internal pada server',
+        details: err?.message || 'Internal Error',
+      });
     }
   });
 

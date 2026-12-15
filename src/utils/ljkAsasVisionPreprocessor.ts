@@ -373,3 +373,17 @@ export async function buildCompactLjkSingleImageDataUrl(
     return rawDataUrl;
   }
 }
+
+export async function resizeLjkReferenceDataUrl(
+  rawDataUrl: string,
+  maxDimension = 1280,
+  jpegQuality = 0.80
+): Promise<string> {
+  if (isPdfDataUrlOrFile(rawDataUrl)) return rawDataUrl;
+  try {
+    const { canvas } = await decodeUprightImageToCanvas(rawDataUrl, maxDimension);
+    return resizeCanvasForReference(canvas, maxDimension, Math.max(0.7, Math.min(0.92, jpegQuality)));
+  } catch {
+    return rawDataUrl;
+  }
+}

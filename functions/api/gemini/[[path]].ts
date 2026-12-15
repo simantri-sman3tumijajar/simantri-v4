@@ -366,6 +366,46 @@ function isFatalAuthError(msg: string): boolean {
   );
 }
 
+function isOverloadOrTimeoutError(msg: string, status?: number): boolean {
+  if (status === 503 || status === 429 || status === 504 || status === 408) return true;
+  const lower = String(msg || '').toLowerCase();
+  return (
+    lower.includes('503') ||
+    lower.includes('429') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted')
+  );
+}
+
+async function fetchWithEdgeTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  label: string
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller ? controller.signal : undefined,
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr: any = new Error(`${label} timeout (${timeoutMs}ms)`);
+      timeoutErr.isTimeout = true;
+      timeoutErr.statusCode = 504;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 async function callGeminiInteractionsEdge(options: {
   apiKey: string;
   modelName: string;
@@ -375,9 +415,12 @@ async function callGeminiInteractionsEdge(options: {
   thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   temperature?: number;
   highMediaResolution?: boolean;
+  timeoutMs?: number;
+  allowTransientRetry?: boolean;
 }): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(options.apiKey)}`;
   const isGemini4 = options.modelName.startsWith('gemini-4');
+  const timeoutMs = options.timeoutMs ?? (isGemini4 ? 20000 : 15000);
 
   const buildBody = (includeGenConfig: boolean, includeHighRes: boolean): Record<string, any> => {
     const body: Record<string, any> = {
@@ -407,30 +450,37 @@ async function callGeminiInteractionsEdge(options: {
 
   let includeGenConfig = true;
   let includeHighRes = Boolean(options.highMediaResolution);
-  let lastError: Error | null = null;
+  let lastError: any = null;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildBody(includeGenConfig, includeHighRes)),
-    });
+    const res = await fetchWithEdgeTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildBody(includeGenConfig, includeHighRes)),
+      },
+      timeoutMs,
+      `${options.modelName} [interactions]`
+    );
     const payload = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       const msg = payload?.error?.message || `HTTP ${res.status}`;
-      lastError = new Error(`${options.modelName} [interactions]: ${msg}`);
-      if (isFatalAuthError(msg)) throw lastError;
+      const err: any = new Error(`${options.modelName} [interactions]: ${msg}`);
+      err.statusCode = res.status;
+      lastError = err;
+      if (isFatalAuthError(msg)) throw err;
       if (res.status === 400 && (includeGenConfig || includeHighRes)) {
         includeGenConfig = false;
         includeHighRes = false;
         continue;
       }
-      if ((res.status === 429 || res.status === 503) && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 450 * attempt));
+      if (options.allowTransientRetry && (res.status === 429 || res.status === 503) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 350));
         continue;
       }
-      throw lastError;
+      throw err;
     }
 
     const text = extractInteractionsText(payload);
@@ -451,9 +501,12 @@ async function callGeminiGenerateContentEdge(options: {
   thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   temperature?: number;
   highMediaResolution?: boolean;
+  timeoutMs?: number;
+  allowTransientRetry?: boolean;
 }): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.modelName)}:generateContent?key=${encodeURIComponent(options.apiKey)}`;
   const isGemini4 = options.modelName.startsWith('gemini-4');
+  const timeoutMs = options.timeoutMs ?? (isGemini4 ? 18000 : 15000);
 
   const buildBody = (includeOptionalConfig: boolean): Record<string, any> => {
     const generationConfig: Record<string, any> = {};
@@ -488,29 +541,36 @@ async function callGeminiGenerateContentEdge(options: {
   };
 
   let includeOptionalConfig = true;
-  let lastError: Error | null = null;
+  let lastError: any = null;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildBody(includeOptionalConfig)),
-    });
+    const res = await fetchWithEdgeTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildBody(includeOptionalConfig)),
+      },
+      timeoutMs,
+      `${options.modelName} [generateContent]`
+    );
 
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = payload?.error?.message || `HTTP ${res.status}`;
-      lastError = new Error(`${options.modelName} [generateContent]: ${msg}`);
-      if (isFatalAuthError(msg)) throw lastError;
+      const err: any = new Error(`${options.modelName} [generateContent]: ${msg}`);
+      err.statusCode = res.status;
+      lastError = err;
+      if (isFatalAuthError(msg)) throw err;
       if (res.status === 400 && includeOptionalConfig) {
         includeOptionalConfig = false;
         continue;
       }
-      if ((res.status === 429 || res.status === 503) && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 450 * attempt));
+      if (options.allowTransientRetry && (res.status === 429 || res.status === 503) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 350));
         continue;
       }
-      throw lastError;
+      throw err;
     }
 
     const text = extractResponseText(payload);
@@ -545,7 +605,11 @@ async function callGeminiEdge(options: {
 
   let lastError: Error | null = null;
 
-  for (const modelName of models) {
+  for (let i = 0; i < models.length; i++) {
+    const modelName = models[i];
+    const hasNextModel = i < models.length - 1;
+    let skipProtocolFallback = false;
+
     // 1. Primary protocol: Interactions API (recommended for current Gemini models)
     if (!wantsJsonWithoutSchema) {
       try {
@@ -558,13 +622,22 @@ async function callGeminiEdge(options: {
           thinkingLevel: options.thinkingLevel,
           temperature: options.temperature,
           highMediaResolution: options.highMediaResolution,
+          allowTransientRetry: !hasNextModel,
         });
         return { text, usedModel: modelName, apiProtocol: 'interactions' };
       } catch (err: any) {
         const msg = err?.message || String(err);
         lastError = err instanceof Error ? err : new Error(msg);
         if (isFatalAuthError(msg)) throw lastError;
+        // On 503/timeout when a faster fallback model exists, fail over immediately instead of stalling on same model
+        if (hasNextModel && (err?.isTimeout || isOverloadOrTimeoutError(msg, err?.statusCode))) {
+          skipProtocolFallback = true;
+        }
       }
+    }
+
+    if (skipProtocolFallback) {
+      continue;
     }
 
     // 2. Fallback protocol on same model: generateContent
@@ -579,6 +652,7 @@ async function callGeminiEdge(options: {
         thinkingLevel: options.thinkingLevel,
         temperature: options.temperature,
         highMediaResolution: options.highMediaResolution,
+        allowTransientRetry: !hasNextModel,
       });
       return { text, usedModel: modelName, apiProtocol: 'generateContent' };
     } catch (err: any) {
@@ -733,6 +807,8 @@ async function handleGradeSheet(body: any, apiKey: string): Promise<Response> {
     imagesBase64,
     originalImagesBase64,
     precisionMode = 'fast',
+    fastMode = false,
+    preferredModel: requestedModel,
     studentName = 'Peserta Didik',
     kelas = '',
     mataPelajaran,
@@ -746,7 +822,11 @@ async function handleGradeSheet(body: any, apiKey: string): Promise<Response> {
   } = body || {};
 
   const currentSubject = String(mataPelajaran || mapel || '').trim();
-  const isSuperTeliti = precisionMode === 'super_teliti';
+  const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
+  const isSuperTeliti = !useFastMode && precisionMode === 'super_teliti';
+  const targetModel = useFastMode
+    ? 'gemini-3.5-flash-lite'
+    : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen');
   const parts: any[] = [];
 
   const imageList: string[] = Array.isArray(imagesBase64) && imagesBase64.length > 0
@@ -762,7 +842,7 @@ async function handleGradeSheet(body: any, apiKey: string): Promise<Response> {
     }
   });
 
-  if (Array.isArray(originalImagesBase64) && originalImagesBase64.length > 0) {
+  if (!useFastMode && Array.isArray(originalImagesBase64) && originalImagesBase64.length > 0) {
     originalImagesBase64.forEach((origData, idx) => {
       if (!origData) return;
       const { mimeType: resolvedMime, data: cleanBase64 } = extractMimeAndBase64(origData, 'image/jpeg');
@@ -836,11 +916,11 @@ Kembalikan seluruh hasil dalam JSON valid sesuai schema.`;
 
     const { text, usedModel, apiProtocol } = await callGeminiEdge({
       apiKey,
-      preferredModel: 'gemini-4-hydrogen',
+      preferredModel: targetModel,
       systemInstruction:
         'Anda adalah korektor AI Vision presisi tinggi untuk lembar jawaban esai multi-halaman. Baca setiap halaman berurutan, transkripsikan tulisan tangan siswa apa adanya secara verbatim, dan pastikan setiap nomor di detailNomor sesuai persis dengan rubrik.',
       parts,
-      thinkingLevel: isSuperTeliti ? 'HIGH' : 'LOW',
+      thinkingLevel: isSuperTeliti ? 'MEDIUM' : 'LOW',
       responseSchema: {
         type: 'OBJECT',
         properties: {
@@ -1013,10 +1093,10 @@ Kembalikan dalam JSON.`;
 
   const { text, usedModel, apiProtocol } = await callGeminiEdge({
     apiKey,
-    preferredModel: 'gemini-4-hydrogen',
+    preferredModel: targetModel,
     systemInstruction: 'Baca pilihan jawaban siswa secara verbatim tanpa mengubah atau mencocokkan ke kunci secara paksa.',
     parts,
-    thinkingLevel: isSuperTeliti ? 'HIGH' : 'LOW',
+    thinkingLevel: isSuperTeliti ? 'MEDIUM' : 'LOW',
     responseSchema: {
       type: 'OBJECT',
       properties: {
@@ -1364,7 +1444,14 @@ function normalizeFullLjkVisionPayload(
 }
 
 async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Response> {
-  const { imageBase64, originalImageBase64, templateConfig, fallbackSubjectName = '' } = body || {};
+  const {
+    imageBase64,
+    originalImageBase64,
+    templateConfig,
+    fallbackSubjectName = '',
+    fastMode = false,
+    preferredModel: requestedModel,
+  } = body || {};
 
   if (!imageBase64 || typeof imageBase64 !== 'string') {
     return jsonResponse({ success: false, message: 'Foto LJK ASAS belum tersedia atau format gambar tidak valid.' }, 400);
@@ -1424,8 +1511,9 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
     { inlineData: { mimeType: optMime, data: optBase64 } },
   ];
 
+  const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
   let hasSecondImage = false;
-  if (!isPdfInput && originalImageBase64 && typeof originalImageBase64 === 'string') {
+  if (!useFastMode && !isPdfInput && originalImageBase64 && typeof originalImageBase64 === 'string') {
     const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
     if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
       hasSecondImage = true;
@@ -1503,7 +1591,7 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
 
   primaryParts.push({ text: promptText });
 
-  let usedModel = 'gemini-4-hydrogen';
+  let usedModel = useFastMode ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
   let apiProtocol: 'interactions' | 'generateContent' = 'interactions';
   let normalized = null as ReturnType<typeof normalizeFullLjkVisionPayload> | null;
   let lastErr: Error | null = null;
@@ -1511,11 +1599,11 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
   try {
     const res1 = await callGeminiEdge({
       apiKey,
-      preferredModel: 'gemini-4-hydrogen',
+      preferredModel: useFastMode ? 'gemini-3.5-flash-lite' : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen'),
       systemInstruction,
       parts: primaryParts,
       responseSchema,
-      thinkingLevel: 'HIGH',
+      thinkingLevel: useFastMode ? 'LOW' : 'MEDIUM',
       temperature: 0.0,
       highMediaResolution: true,
     });
@@ -1534,7 +1622,7 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
   }
 
   // Automatic Edge recovery: bila dual-image/model utama gagal atau JSON kosong, coba ulang 1 citra ke gemini-3.5-flash-lite dengan temperature 0.0
-  if (!normalized) {
+  if (!normalized && (hasSecondImage || !useFastMode)) {
     const singleParts: any[] = hasSecondImage
       ? [primaryParts[0], primaryParts[1], { text: promptText }]
       : primaryParts;
@@ -1545,7 +1633,7 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
       systemInstruction,
       parts: singleParts,
       responseSchema,
-      thinkingLevel: 'HIGH',
+      thinkingLevel: 'LOW',
       temperature: 0.0,
       highMediaResolution: true,
     });
@@ -1558,6 +1646,10 @@ async function handleScanLjkAsasFull(body: any, apiKey: string): Promise<Respons
     } else {
       throw lastErr || new Error('AI Vision belum berhasil mengekstrak grid jawaban LJK. Pastikan seluruh kotak LJK dan 4 bulatan sudut terlihat utuh.');
     }
+  }
+
+  if (!normalized) {
+    throw lastErr || new Error('AI Vision belum berhasil mengekstrak grid jawaban LJK. Pastikan seluruh kotak LJK dan 4 bulatan sudut terlihat utuh.');
   }
 
   return jsonResponse({
@@ -1710,6 +1802,8 @@ async function handleScanAsas5x10(body: any, apiKey: string): Promise<Response> 
     questionCount = 50,
     opsiJawaban = 'A-E',
     precisionMode = 'fast',
+    fastMode = false,
+    preferredModel: requestedModel,
     studentName = '',
     subjectName = '',
   } = body || {};
@@ -1728,11 +1822,14 @@ async function handleScanAsas5x10(body: any, apiKey: string): Promise<Response> 
   const activeCount = Math.max(1, Math.min(50, Math.floor(Number(questionCount) || 50)));
   const opsiMode: 'A-D' | 'A-E' = opsiJawaban === 'A-D' ? 'A-D' : 'A-E';
   const validChoices = opsiMode === 'A-D' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
-  const isSuperTeliti = precisionMode === 'super_teliti' || activeStage >= 2;
-  const preferredModel = 'gemini-4-hydrogen';
+  const useFastMode = Boolean(fastMode) || requestedModel === 'gemini-3.5-flash-lite';
+  const isSuperTeliti = !useFastMode && (precisionMode === 'super_teliti' || activeStage >= 2);
+  const preferredModel = useFastMode
+    ? 'gemini-3.5-flash-lite'
+    : (typeof requestedModel === 'string' && requestedModel ? requestedModel : 'gemini-4-hydrogen');
 
   const parts: any[] = [{ inlineData: { mimeType: optMime, data: optBase64 } }];
-  if ((activeStage === 3 || includeOriginal) && originalImageBase64 && typeof originalImageBase64 === 'string') {
+  if (!useFastMode && (activeStage === 3 || includeOriginal) && originalImageBase64 && typeof originalImageBase64 === 'string') {
     const { mimeType: origMime, data: origBase64 } = extractMimeAndBase64(originalImageBase64, 'image/jpeg');
     if (origBase64 && origBase64.length > 1000 && origBase64 !== optBase64) {
       parts.push({ inlineData: { mimeType: origMime, data: origBase64 } });
@@ -1780,7 +1877,7 @@ async function handleScanAsas5x10(body: any, apiKey: string): Promise<Response> 
     preferredModel,
     systemInstruction,
     parts,
-    thinkingLevel: isSuperTeliti ? 'HIGH' : 'MEDIUM',
+    thinkingLevel: isSuperTeliti ? 'MEDIUM' : 'LOW',
     temperature: 0.0,
     highMediaResolution: true,
     responseSchema: {
@@ -1879,7 +1976,7 @@ Isi juga: nama_terbaca_mentah, nomor_peserta, tanggal_lahir, program_studi ("IPA
       { inlineData: { mimeType: resolvedMime, data: cleanBase64 } },
       { text: prompt },
     ],
-    thinkingLevel: 'HIGH',
+    thinkingLevel: 'MEDIUM',
     temperature: 0.0,
     highMediaResolution: true,
     responseSchema: {
@@ -2799,12 +2896,19 @@ export async function onRequest(context: {
     }
   } catch (err: any) {
     const errMsg = err?.message || String(err);
+    const isTransientOverload = isOverloadOrTimeoutError(errMsg, err?.statusCode);
     const friendly =
       errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
         ? 'API Key Gemini tidak valid atau belum aktif pada Cloudflare Pages Environment Variables.'
-        : errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota')
-        ? 'Layanan AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi proses beberapa saat lagi.'
+        : isTransientOverload
+        ? 'Layanan AI Vision sedang padat/batas waktu tercapai (antrean server tinggi). Silakan ulangi pemindaian beberapa detik lagi.'
         : 'Gagal memproses permintaan Gemini AI: ' + errMsg;
-    return jsonResponse({ success: false, message: friendly }, 500);
+    const status =
+      errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')
+        ? 401
+        : isTransientOverload
+        ? 503
+        : 500;
+    return jsonResponse({ success: false, message: friendly }, status);
   }
 }

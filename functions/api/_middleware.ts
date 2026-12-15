@@ -49,6 +49,7 @@ export async function onRequest(context: { request: Request; next: () => Promise
     return new Response(
       JSON.stringify({
         success: false,
+        message: err?.message || 'Internal Cloudflare Pages Function error',
         error: err?.message || 'Internal Cloudflare Pages Function error',
       }),
       {

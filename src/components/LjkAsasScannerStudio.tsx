@@ -44,6 +44,7 @@ import {
   buildCompactLjkSingleImageDataUrl,
   isPdfDataUrlOrFile,
   preprocessLjkAsasPhoto,
+  resizeLjkReferenceDataUrl,
 } from '../utils/ljkAsasVisionPreprocessor';
 import { webrtcSession, WebRtcStatus, ScannerChannelStates } from '../utils/webrtcManager';
 import {
@@ -273,9 +274,9 @@ export const LjkAsasScannerStudio: React.FC = () => {
         prev.map((q) => (q.id === item.id ? { ...q, status: 'processing', errorMsg: undefined } : q))
       );
 
-      const postLjkScanRequest = async (payloadBody: Record<string, any>) => {
+      const postLjkScanRequest = async (payloadBody: Record<string, any>, timeoutMs = 60000) => {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? window.setTimeout(() => controller.abort(), 85000) : null;
+        const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
         try {
           const response = await fetch('/api/gemini/scan-ljk-asas-full', {
             method: 'POST',
@@ -300,6 +301,8 @@ export const LjkAsasScannerStudio: React.FC = () => {
               : rawMsg ||
                 (response.status === 413
                   ? 'Ukuran gambar LJK terlalu besar untuk sekali kirim (HTTP 413).'
+                  : response.status === 503
+                  ? 'Server AI Vision sedang padat atau batas waktu gateway tercapai (HTTP 503). Silakan coba ulang sesaat lagi.'
                   : response.status >= 500
                   ? `Server AI Vision merespons status HTTP ${response.status}.`
                   : `Gagal menganalisis foto LJK dengan Gemini AI Vision (HTTP ${response.status || '0'}).`);
@@ -311,7 +314,7 @@ export const LjkAsasScannerStudio: React.FC = () => {
         } catch (fetchErr: any) {
           if (fetchErr?.name === 'AbortError') {
             const timeoutErr: any = new Error(
-              'Waktu pemindaian Gemini AI Vision habis (timeout 85 detik). Mencoba ulang dengan mode ringkas...'
+              'Waktu pemindaian Gemini AI Vision habis (timeout). Mencoba ulang dengan mode cepat...'
             );
             timeoutErr.httpStatus = 408;
             throw timeoutErr;
@@ -322,11 +325,32 @@ export const LjkAsasScannerStudio: React.FC = () => {
         }
       };
 
+      const isAuthOrConfigFailure = (err: any) => {
+        const st = Number(err?.httpStatus || 0);
+        const msgLower = String(err?.message || '').toLowerCase();
+        return (
+          st === 401 ||
+          st === 403 ||
+          msgLower.includes('gemini_api_key') ||
+          msgLower.includes('api_key_invalid') ||
+          msgLower.includes('permission_denied') ||
+          msgLower.includes('acknowledged by cloudflare edge')
+        );
+      };
+
       try {
         const pre = await preprocessLjkAsasPhoto(item.rawDataUrl, {
-          maxDimension: 2048,
-          jpegQuality: 0.94,
+          maxDimension: 1800,
+          jpegQuality: 0.90,
         });
+
+        let compactCrossCheckOriginal: string | undefined;
+        if (!pre.isPdf) {
+          const refImg = await resizeLjkReferenceDataUrl(item.rawDataUrl, 1280, 0.80);
+          if (refImg && refImg !== pre.enhancedDataUrl && pre.enhancedDataUrl.length + refImg.length <= 1_750_000) {
+            compactCrossCheckOriginal = refImg;
+          }
+        }
 
         const payloadTemplate = {
           ...templateConfig,
@@ -338,38 +362,64 @@ export const LjkAsasScannerStudio: React.FC = () => {
 
         let json: any = null;
         try {
-          json = await postLjkScanRequest({
-            imageBase64: pre.enhancedDataUrl,
-            originalImageBase64: pre.isPdf ? undefined : pre.originalDataUrl,
-            templateConfig: payloadTemplate,
-            fallbackSubjectName: activeAssessment?.mataPelajaran || '',
-          });
+          json = await postLjkScanRequest(
+            {
+              imageBase64: pre.enhancedDataUrl,
+              originalImageBase64: compactCrossCheckOriginal,
+              templateConfig: payloadTemplate,
+              fallbackSubjectName: activeAssessment?.mataPelajaran || '',
+            },
+            60000
+          );
         } catch (firstErr: any) {
-          const st = Number(firstErr?.httpStatus || 0);
-          const msgLower = String(firstErr?.message || '').toLowerCase();
-          const isAuthOrConfigBlock =
-            st === 401 ||
-            st === 403 ||
-            msgLower.includes('gemini_api_key') ||
-            msgLower.includes('api_key_invalid') ||
-            msgLower.includes('permission_denied') ||
-            msgLower.includes('acknowledged by cloudflare edge');
-
-          if (isAuthOrConfigBlock) {
+          if (isAuthOrConfigFailure(firstErr)) {
             throw firstErr;
           }
 
-          // Auto-recovery Percobaan #2: kirim 1 citra ringkas (1800px q=0.90) agar bebas 413/timeout/noise dual-image
-          await new Promise((r) => setTimeout(r, 600));
+          // Auto-recovery Percobaan #2: mode cepat 1 citra ringkas (1536px q=0.86) langsung ke gemini-3.5-flash-lite
+          await new Promise((r) => setTimeout(r, 700));
           const compactSingle = pre.isPdf
             ? pre.enhancedDataUrl
-            : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1800, 0.90);
+            : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1536, 0.86);
 
-          json = await postLjkScanRequest({
-            imageBase64: compactSingle,
-            templateConfig: payloadTemplate,
-            fallbackSubjectName: activeAssessment?.mataPelajaran || '',
-          });
+          try {
+            json = await postLjkScanRequest(
+              {
+                imageBase64: compactSingle,
+                templateConfig: payloadTemplate,
+                fallbackSubjectName: activeAssessment?.mataPelajaran || '',
+                preferredModel: 'gemini-3.5-flash-lite',
+                fastMode: true,
+              },
+              45000
+            );
+          } catch (secondErr: any) {
+            if (isAuthOrConfigFailure(secondErr)) {
+              throw secondErr;
+            }
+            const st2 = Number(secondErr?.httpStatus || 0);
+            const isTransient2 = st2 === 0 || st2 >= 500 || st2 === 429 || st2 === 408;
+            if (!isTransient2) {
+              throw secondErr;
+            }
+
+            // Auto-recovery Percobaan #3: payload ultra-ringan (1280px q=0.82) setelah jeda backoff singkat
+            await new Promise((r) => setTimeout(r, 1400));
+            const ultraLightSingle = pre.isPdf
+              ? pre.enhancedDataUrl
+              : await buildCompactLjkSingleImageDataUrl(item.rawDataUrl, 1280, 0.82);
+
+            json = await postLjkScanRequest(
+              {
+                imageBase64: ultraLightSingle,
+                templateConfig: payloadTemplate,
+                fallbackSubjectName: activeAssessment?.mataPelajaran || '',
+                preferredModel: 'gemini-3.5-flash-lite',
+                fastMode: true,
+              },
+              45000
+            );
+          }
         }
 
         const extracted: LjkAsasFullVisionResult = json.data;

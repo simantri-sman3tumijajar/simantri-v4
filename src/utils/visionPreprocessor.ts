@@ -953,9 +953,27 @@ export async function fetchWithVisionRetry<T = any>(
     onAttemptChange?: (attempt: number, maxAttempts: number) => void;
   }
 ): Promise<T> {
-  const maxAttempts = Math.max(1, Math.min(3, options?.maxAttempts ?? 2));
-  const timeoutMs = options?.timeoutMs ?? 65000;
+  const maxAttempts = Math.max(1, Math.min(4, options?.maxAttempts ?? 3));
+  const timeoutMs = options?.timeoutMs ?? 60000;
   let lastError: Error | null = null;
+
+  const buildAttemptInit = (attempt: number): RequestInit => {
+    if (attempt <= 1 || typeof init.body !== 'string') return init;
+    try {
+      const parsedBody = JSON.parse(init.body);
+      if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+        parsedBody.fastMode = true;
+        parsedBody.preferredModel = 'gemini-3.5-flash-lite';
+        if (attempt >= 3 && Array.isArray(parsedBody.originalImagesBase64)) {
+          delete parsedBody.originalImagesBase64;
+        }
+        return { ...init, body: JSON.stringify(parsedBody) };
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    return init;
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     options?.onAttemptChange?.(attempt, maxAttempts);
@@ -963,9 +981,10 @@ export async function fetchWithVisionRetry<T = any>(
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
     try {
+      const attemptInit = buildAttemptInit(attempt);
       console.debug(`[Vision Fetch] Attempt ${attempt}/${maxAttempts} -> ${url}`);
       const response = await fetch(url, {
-        ...init,
+        ...attemptInit,
         signal: controller ? controller.signal : undefined,
       });
 
@@ -996,11 +1015,11 @@ export async function fetchWithVisionRetry<T = any>(
           (response.status === 401 || response.status === 403
             ? 'Konfigurasi API Key Gemini tidak valid atau akses ditolak.'
             : response.status === 503 || response.status === 429
-            ? 'Server AI Vision sedang sibuk (antrian kuota tinggi). Silakan ulangi sesaat lagi.'
+            ? 'Server AI Vision sedang padat/antrean tinggi (HTTP ' + response.status + '). Silakan ulangi sesaat lagi.'
             : `Server merespons status ${response.status}.`);
         const isTransient = response.status >= 500 || response.status === 429 || response.status === 408;
         if (isTransient && attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 900 * attempt));
+          await new Promise((r) => setTimeout(r, 850 * attempt));
           lastError = new Error(msg);
           continue;
         }
@@ -1012,13 +1031,13 @@ export async function fetchWithVisionRetry<T = any>(
       const isAbort = err?.name === 'AbortError';
       const friendlyErr = new Error(
         isAbort
-          ? 'Waktu pemindaian AI Vision habis (timeout). Periksa koneksi internet Anda lalu coba ulang.'
+          ? 'Waktu pemindaian AI Vision habis (timeout). Mencoba ulang dengan mode cepat...'
           : err?.message || 'Gagal menghubungi server AI Vision.'
       );
       console.debug(`[Vision Fetch] Gagal pada attempt ${attempt}:`, friendlyErr.message);
       lastError = friendlyErr;
       if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 900 * attempt));
+        await new Promise((r) => setTimeout(r, 850 * attempt));
         continue;
       }
       throw friendlyErr;
