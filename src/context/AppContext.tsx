@@ -42,6 +42,14 @@ import {
   getStateFromIndexedDB,
 } from '../utils/safeStorage';
 import {
+  normalizeTeacherRecord,
+  isTeacherAccountActive,
+  persistAuthenticatedSession,
+  clearAuthenticatedSessionStorage,
+  getCredentialFingerprint,
+} from '../utils/teacherAuthNormalizer';
+import { forceCleanCacheAndResync } from '../utils/cacheHygiene';
+import {
   HydrationLifecycle,
   SyncUiStatus,
   RollingSnapshotMeta,
@@ -1170,12 +1178,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const currentUserRef = useRef<Teacher | null>(currentUser);
   currentUserRef.current = currentUser;
+  const sessionFingerprintRef = useRef<string | null>(
+    currentUser ? getCredentialFingerprint(currentUser) : null
+  );
   const selectedModuleRef = useRef<AppModuleType>(selectedModule);
   selectedModuleRef.current = selectedModule;
   const currentViewRef = useRef<string>(currentView);
   currentViewRef.current = currentView;
   const selectedAssessmentIdRef = useRef<string | null>(selectedAssessmentId);
   selectedAssessmentIdRef.current = selectedAssessmentId;
+  const showToastRef = useRef<(title: string, message: string, type?: 'success' | 'error' | 'info' | 'warning') => void>(() => {});
+
+  const reconcileActiveSessionWithCloudTeachers = useCallback((teachersList: Teacher[] | undefined, options?: { fromCloud?: boolean }) => {
+    if (!Array.isArray(teachersList) || teachersList.length === 0) return;
+    const savedUserId = currentUserRef.current?.id || safeGetItem('smantri_user_id') || sessionStorage.getItem('smantri_user_id');
+    if (!savedUserId) return;
+
+    const matchedRaw = teachersList.find((t) => t && t.id === savedUserId);
+    const isBuiltInFallback = savedUserId === 'tch-admin' || savedUserId === 'tch-operator' || savedUserId === 'tch-kepsek';
+
+    if (!matchedRaw) {
+      if (options?.fromCloud && !isBuiltInFallback && currentUserRef.current) {
+        clearAuthenticatedSessionStorage();
+        markStaffLoggedOutForPortalLanding();
+        setCurrentUserState(null);
+        currentUserRef.current = null;
+        sessionFingerprintRef.current = null;
+        setSelectedModuleState('portal');
+        selectedModuleRef.current = 'portal';
+        showToastRef.current(
+          'Sesi Berakhir',
+          'Akun Anda telah dihapus oleh Administrator/Operator. Silakan hubungi Operator Sekolah.',
+          'error'
+        );
+      }
+      return;
+    }
+
+    const matched = normalizeTeacherRecord(matchedRaw);
+    if (!isTeacherAccountActive(matched)) {
+      clearAuthenticatedSessionStorage();
+      markStaffLoggedOutForPortalLanding();
+      setCurrentUserState(null);
+      currentUserRef.current = null;
+      sessionFingerprintRef.current = null;
+      setSelectedModuleState('portal');
+      selectedModuleRef.current = 'portal';
+      showToastRef.current(
+        'Akun Dinonaktifkan',
+        'Akun Anda telah dinonaktifkan oleh Administrator/Operator. Silakan hubungi Operator Sekolah.',
+        'error'
+      );
+      return;
+    }
+
+    const nextFingerprint = getCredentialFingerprint(matched);
+    const prevFingerprint = sessionFingerprintRef.current;
+
+    if (prevFingerprint && options?.fromCloud && prevFingerprint !== nextFingerprint) {
+      clearAuthenticatedSessionStorage();
+      markStaffLoggedOutForPortalLanding();
+      setCurrentUserState(null);
+      currentUserRef.current = null;
+      sessionFingerprintRef.current = null;
+      setSelectedModuleState('portal');
+      selectedModuleRef.current = 'portal';
+      showToastRef.current(
+        'Kredensial Akun Diperbarui',
+        'Username atau password akun Anda baru saja diubah oleh Admin/Operator. Silakan login kembali dengan data terbaru.',
+        'info'
+      );
+      return;
+    }
+
+    // Seamless profile/role/mapel/wali kelas update without losing work
+    setCurrentUserState(matched);
+    currentUserRef.current = matched;
+    sessionFingerprintRef.current = nextFingerprint;
+    persistAuthenticatedSession(matched);
+  }, []);
 
   // Real-Time Module Switch Handler:
   // When teacher switches module (e.g. from sumatif to portal/bk/kesiswaan/cbt),
@@ -1294,21 +1375,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentActivity: onlineStatus === 'online' ? curAct : undefined,
       };
 
-      setCurrentUserState(liveUser);
-      currentUserRef.current = liveUser;
+      const normalizedLiveUser = normalizeTeacherRecord(liveUser);
+      setCurrentUserState(normalizedLiveUser);
+      currentUserRef.current = normalizedLiveUser;
+      sessionFingerprintRef.current = getCredentialFingerprint(normalizedLiveUser);
 
-      sessionStorage.setItem('smantri_user_id', liveUser.id);
-      sessionStorage.setItem('smantri_user_profile', JSON.stringify(liveUser));
-      safeSetItem('smantri_last_user_info_id', liveUser.id);
+      persistAuthenticatedSession(normalizedLiveUser);
+      safeSetItem('smantri_last_user_info_id', normalizedLiveUser.id);
       safeSetItem('smantri_last_user_info', JSON.stringify({
-        id: liveUser.id,
-        username: liveUser.username,
-        nama: liveUser.nama,
-        role: liveUser.role,
+        id: normalizedLiveUser.id,
+        username: normalizedLiveUser.username,
+        nama: normalizedLiveUser.nama,
+        role: normalizedLiveUser.role,
       }));
-      safeSetItem('smantri_user_id', liveUser.id);
-      safeSetItem('smantri_user_profile', JSON.stringify(liveUser));
-      safeSetItem('smantri_active_user_profile', JSON.stringify(liveUser));
 
       if (cur && Array.isArray(cur.teachers)) {
         const updatedTeachers = cur.teachers.map((t) => (t.id === liveUser.id ? { ...t, ...liveUser } : t));
@@ -1355,20 +1434,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       setCurrentUserState(null);
       currentUserRef.current = null;
+      sessionFingerprintRef.current = null;
       setSelectedModuleState('portal');
       selectedModuleRef.current = 'portal';
       setCurrentViewRaw('dashboard');
       currentViewRef.current = 'dashboard';
       markStaffLoggedOutForPortalLanding();
-      sessionStorage.removeItem('smantri_user_id');
-      sessionStorage.removeItem('smantri_user_profile');
-      safeRemoveItem('smantri_user_id');
-      safeRemoveItem('smantri_user_profile');
-      safeRemoveItem('smantri_active_user_profile');
-      safeRemoveItem('smantri_session_expires');
-      safeRemoveItem('smantri_last_user_info_id');
-      safeRemoveItem('smantri_selected_module');
-      safeRemoveItem('smantri_last_view');
+      clearAuthenticatedSessionStorage();
 
       const teacherToLogout = targetUserId;
       if (teacherToLogout) {
@@ -1591,6 +1663,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
+  showToastRef.current = showToast;
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -1943,13 +2016,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         safeSetItem('smantri_last_synced_time', timeNow);
         persistLocalState(activeData);
 
-        const savedUserId = safeGetItem('smantri_user_id') || sessionStorage.getItem('smantri_user_id');
-        if (savedUserId && activeData.teachers) {
-          const found = activeData.teachers.find((t: Teacher) => t.id === savedUserId);
-          if (found) {
-            setCurrentUserState(found);
-            currentUserRef.current = found;
-          }
+        if (Array.isArray(activeData.teachers)) {
+          reconcileActiveSessionWithCloudTeachers(activeData.teachers, { fromCloud: true });
         }
       } else if (!reconciledRemote) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -2704,14 +2772,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setState(nextState);
         persistLocalState(nextState);
 
-        // Keep active logged-in profile synced immediately (e.g. profile photo / role change)
-        const activeId = currentUserRef.current?.id;
-        if (slice === 'teachers' && activeId && Array.isArray(nextSliceData)) {
-          const updatedSelf = nextSliceData.find((t: Teacher) => t.id === activeId);
-          if (updatedSelf) {
-            setCurrentUserState(updatedSelf);
-            currentUserRef.current = updatedSelf;
-          }
+        // Keep active logged-in profile synced immediately & invalidate if credentials/status changed
+        if (slice === 'teachers' && Array.isArray(nextSliceData)) {
+          reconcileActiveSessionWithCloudTeachers(nextSliceData, { fromCloud: event.source !== 'local' });
         }
       }
     };
@@ -2878,47 +2941,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cur = stateRef.current;
     if (!cur) return false;
 
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
     // Clean, deduplicate and normalize teacher's subjects against official master subjects
     const cleanSubjects = normalizeTeacherSubjectList(
       teacher.mataPelajaran,
       cur.subjects || []
     );
 
+    const previousState = cur;
     let updatedTeachers = [...(cur.teachers || [])];
     let updatedTargetTeacher: Teacher;
 
-    const cleanNip = (teacher.nip || '').trim();
-    const cleanNama = (teacher.nama || '').trim().toLowerCase();
-    const cleanUser = (teacher.username || '').trim().toLowerCase();
+    const cleanNip = String(teacher.nip ?? '').trim();
+    const cleanNama = String(teacher.nama ?? '').trim().toLowerCase();
+    const cleanUser = String(teacher.username ?? '').trim().toLowerCase();
 
     const existingIdx = updatedTeachers.findIndex((t) => {
       if (teacher.id && t.id === teacher.id) return true;
-      if (cleanNip && cleanNip !== '-' && t.nip && t.nip.trim() === cleanNip) return true;
-      if (cleanUser && t.username && t.username.trim().toLowerCase() === cleanUser) return true;
-      if (cleanNama && t.nama && t.nama.trim().toLowerCase() === cleanNama) return true;
+      if (!teacher.id && cleanUser && String(t.username ?? '').trim().toLowerCase() === cleanUser) return true;
+      if (!teacher.id && cleanNip && cleanNip !== '-' && String(t.nip ?? '').trim() === cleanNip) return true;
+      if (!teacher.id && cleanNama && String(t.nama ?? '').trim().toLowerCase() === cleanNama) return true;
       return false;
     });
 
     if (existingIdx >= 0) {
-      const existingPhoto = updatedTeachers[existingIdx].fotoUrl;
+      const existingRec = updatedTeachers[existingIdx];
+      const existingPhoto = existingRec.fotoUrl;
       const photoUpdated = Boolean(teacher.fotoUrl && teacher.fotoUrl !== existingPhoto);
-      updatedTargetTeacher = {
-        ...updatedTeachers[existingIdx],
+      const mergedRaw = {
+        ...existingRec,
         ...teacher,
-        id: updatedTeachers[existingIdx].id,
+        id: existingRec.id,
         mataPelajaran: cleanSubjects,
         fotoUpdatedAt: photoUpdated
-          ? (teacher.fotoUpdatedAt || Date.now())
-          : (teacher.fotoUpdatedAt ?? updatedTeachers[existingIdx].fotoUpdatedAt),
-      } as Teacher;
+          ? (teacher.fotoUpdatedAt || nowMs)
+          : (teacher.fotoUpdatedAt ?? existingRec.fotoUpdatedAt),
+      };
+      updatedTargetTeacher = normalizeTeacherRecord(mergedRaw, { bumpTimestamp: true, nowMs });
       updatedTeachers[existingIdx] = updatedTargetTeacher;
     } else {
-      updatedTargetTeacher = {
-        id: teacher.id || `tch-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        username: teacher.username || (teacher.nama ? teacher.nama.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guru_baru'),
-        password: teacher.password || '123456',
-        nama: teacher.nama || 'Guru Baru',
-        nip: teacher.nip || '',
+      const fallbackUser = cleanUser || (teacher.nama ? String(teacher.nama).trim().toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guru_baru');
+      const rawNew = {
+        ...teacher,
+        id: teacher.id || `tch-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+        username: fallbackUser,
+        password: String(teacher.password ?? '123456').trim() || '123456',
+        nama: String(teacher.nama ?? 'Guru Baru').trim() || 'Guru Baru',
+        nip: cleanNip,
         mataPelajaran:
           cleanSubjects.length > 0
             ? cleanSubjects
@@ -2927,10 +2998,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : ['Bahasa Indonesia'],
         role: teacher.role || 'guru',
         status: teacher.status || 'offline',
+        statusAktif: teacher.statusAktif ?? (teacher as any).isActive ?? true,
         fotoUrl: teacher.fotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-        fotoUpdatedAt: teacher.fotoUpdatedAt || Date.now(),
+        fotoUpdatedAt: teacher.fotoUpdatedAt || nowMs,
       };
+      updatedTargetTeacher = normalizeTeacherRecord(rawNew, { bumpTimestamp: true, nowMs });
       updatedTeachers.push(updatedTargetTeacher);
+    }
+
+    // Confirm real cloud write BEFORE declaring success (Single Source of Truth)
+    const isDeviceOnline = typeof navigator === 'undefined' || navigator.onLine;
+    if (isDeviceOnline) {
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 15000);
+        const res = await fetch('/api/teachers/save', {
+          method: 'POST',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            Pragma: 'no-cache',
+          },
+          body: JSON.stringify(updatedTargetTeacher),
+        });
+        clearTimeout(tid);
+        const json = await res.json().catch(() => null);
+
+        if (!res.ok || !json || !json.success) {
+          const errMsg = json?.message || `Server cloud merespons HTTP ${res.status}. Perubahan belum tersimpan.`;
+          showToast('Gagal Menyimpan ke Cloud', errMsg, 'error');
+          return false;
+        }
+
+        if (json.teacher && typeof json.teacher === 'object') {
+          updatedTargetTeacher = normalizeTeacherRecord(json.teacher, { bumpTimestamp: false });
+        }
+        if (Array.isArray(json.teachers)) {
+          updatedTeachers = json.teachers.map((t: any) => normalizeTeacherRecord(t, { bumpTimestamp: false }));
+        }
+      } catch (err: any) {
+        console.warn('[saveTeacher] Cloud save failed:', err?.message || err);
+        showToast(
+          'Gagal Terhubung ke Cloud',
+          'Perubahan akun guru tidak dapat disimpan ke database cloud. Periksa koneksi internet lalu coba lagi.',
+          'error'
+        );
+        return false;
+      }
     }
 
     // Two-way synchronization with official subjects & state normalization
@@ -2940,8 +3057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deletedIds: (cur.deletedIds || []).filter((d) => d !== updatedTargetTeacher.id),
     };
     const cleanState = normalizeStateSubjects(interimState);
-
-    const newState = { ...cleanState, version: (cur.version || 1) + 1, lastUpdated: new Date().toISOString() };
+    const newState = { ...cleanState, version: (previousState.version || 1) + 1, lastUpdated: nowIso };
 
     stateRef.current = newState;
     setState(newState);
@@ -2953,42 +3069,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (currentUserRef.current && currentUserRef.current.id === updatedTargetTeacher.id) {
       const latestUser = newState.teachers.find((t) => t.id === updatedTargetTeacher.id) || updatedTargetTeacher;
-      setCurrentUserState(latestUser);
-      currentUserRef.current = latestUser;
-      sessionStorage.setItem('smantri_user_id', latestUser.id);
-      sessionStorage.setItem('smantri_user_profile', JSON.stringify(latestUser));
-      safeSetItem('smantri_user_id', latestUser.id);
-      safeSetItem('smantri_user_profile', JSON.stringify(latestUser));
-      safeSetItem('smantri_active_user_profile', JSON.stringify(latestUser));
+      const normalizedSelf = normalizeTeacherRecord(latestUser);
+      setCurrentUserState(normalizedSelf);
+      currentUserRef.current = normalizedSelf;
+      sessionFingerprintRef.current = getCredentialFingerprint(normalizedSelf);
+      persistAuthenticatedSession(normalizedSelf);
     }
 
     const profileBroadcastPayload = {
       type: 'TEACHER_PROFILE_UPDATED',
       teacherId: updatedTargetTeacher.id,
       fotoUrl: updatedTargetTeacher.fotoUrl,
-      fotoUpdatedAt: updatedTargetTeacher.fotoUpdatedAt || Date.now(),
+      fotoUpdatedAt: updatedTargetTeacher.fotoUpdatedAt || nowMs,
       teacher: updatedTargetTeacher,
       version: newState.version,
       lastUpdated: newState.lastUpdated,
-      timestamp: Date.now(),
+      timestamp: nowMs,
     };
 
     try {
       const bc = new BroadcastChannel('simantri_sync');
       bc.postMessage(profileBroadcastPayload);
       bc.close();
-    } catch (e) {}
+    } catch {}
 
     try {
       const rtBc = new BroadcastChannel('simantri_realtime_sync');
       rtBc.postMessage(profileBroadcastPayload);
       rtBc.close();
-    } catch (e) {}
+    } catch {}
 
     syncChannelRef.current?.postMessage(profileBroadcastPayload);
 
-    showToast('Berhasil Disimpan', `Data akun guru ${updatedTargetTeacher.nama} berhasil disimpan dan tampil di sistem.`, 'success');
-    syncStateToServer(newState, true, 'teachers');
+    if (!isDeviceOnline) {
+      // Queue in persistent outbox when truly offline
+      await syncStateToServer(newState, true, 'teachers');
+      showToast(
+        'Disimpan Lokal (Offline)',
+        `Data ${updatedTargetTeacher.nama} tersimpan di antrean offline dan akan otomatis tersinkron ke cloud saat online.`,
+        'info'
+      );
+      return true;
+    }
+
+    cloudRealtimeSyncEngine.updateSyncCursor(nowMs, newState.version);
+    const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    setLastSyncTime(timeNow);
+    safeSetItem('smantri_last_synced_time', timeNow);
+    showToast(
+      'Berhasil Disimpan',
+      `Data akun guru ${updatedTargetTeacher.nama} telah tersimpan & tersinkron ke database cloud.`,
+      'success'
+    );
     return true;
   };
 
@@ -2996,6 +3128,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cur = stateRef.current;
     if (!cur || !teachersBatch || teachersBatch.length === 0) return false;
 
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     let updatedTeachers = [...(cur.teachers || [])];
 
     teachersBatch.forEach((tInput) => {
@@ -3003,58 +3137,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         tInput.mataPelajaran,
         cur.subjects || []
       );
-      const cleanNip = (tInput.nip || '').trim();
-      const cleanNama = (tInput.nama || '').trim().toLowerCase();
-      const cleanUser = (tInput.username || '').trim().toLowerCase();
+      const cleanNip = String(tInput.nip ?? '').trim();
+      const cleanNama = String(tInput.nama ?? '').trim().toLowerCase();
+      const cleanUser = String(tInput.username ?? '').trim().toLowerCase();
 
       const idx = updatedTeachers.findIndex((t) => {
         if (tInput.id && t.id === tInput.id) return true;
-        if (cleanNip && cleanNip !== '-' && t.nip && t.nip.trim() === cleanNip) return true;
-        if (cleanUser && t.username && t.username.trim().toLowerCase() === cleanUser) return true;
-        if (cleanNama && t.nama && t.nama.trim().toLowerCase() === cleanNama) return true;
+        if (!tInput.id && cleanUser && String(t.username ?? '').trim().toLowerCase() === cleanUser) return true;
+        if (!tInput.id && cleanNip && cleanNip !== '-' && String(t.nip ?? '').trim() === cleanNip) return true;
+        if (!tInput.id && cleanNama && String(t.nama ?? '').trim().toLowerCase() === cleanNama) return true;
         return false;
       });
 
       if (idx >= 0) {
-        const existingPhoto = updatedTeachers[idx].fotoUrl;
+        const existingRec = updatedTeachers[idx];
+        const existingPhoto = existingRec.fotoUrl;
         const photoUpdated = Boolean(tInput.fotoUrl && tInput.fotoUrl !== existingPhoto);
-        updatedTeachers[idx] = {
-          ...updatedTeachers[idx],
+        const mergedRaw = {
+          ...existingRec,
           ...tInput,
-          id: updatedTeachers[idx].id,
+          id: existingRec.id,
           mataPelajaran: cleanSubjects,
           fotoUpdatedAt: photoUpdated
-            ? (tInput.fotoUpdatedAt || Date.now())
-            : (tInput.fotoUpdatedAt ?? updatedTeachers[idx].fotoUpdatedAt),
-        } as Teacher;
-      } else {
-        const newTeacher: Teacher = {
-          id: tInput.id || `tch-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-          username: tInput.username || (tInput.nama ? tInput.nama.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guru_baru'),
-          password: tInput.password || '123456',
-          nama: tInput.nama || 'Guru Baru',
-          nip: tInput.nip || '',
-          mataPelajaran:
-            cleanSubjects.length > 0
-              ? cleanSubjects
-              : (cur.subjects && cur.subjects.length > 0)
-              ? [cur.subjects[0].nama]
-              : ['Bahasa Indonesia'],
-          role: tInput.role || 'guru',
-          status: tInput.status || 'offline',
-          fotoUrl: tInput.fotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-          fotoUpdatedAt: tInput.fotoUpdatedAt || Date.now(),
+            ? (tInput.fotoUpdatedAt || nowMs)
+            : (tInput.fotoUpdatedAt ?? existingRec.fotoUpdatedAt),
         };
+        updatedTeachers[idx] = normalizeTeacherRecord(mergedRaw, { bumpTimestamp: true, nowMs });
+      } else {
+        const fallbackUser = cleanUser || (tInput.nama ? String(tInput.nama).trim().toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guru_baru');
+        const newTeacher = normalizeTeacherRecord(
+          {
+            ...tInput,
+            id: tInput.id || `tch-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+            username: fallbackUser,
+            password: String(tInput.password ?? '123456').trim() || '123456',
+            nama: String(tInput.nama ?? 'Guru Baru').trim() || 'Guru Baru',
+            nip: cleanNip,
+            mataPelajaran:
+              cleanSubjects.length > 0
+                ? cleanSubjects
+                : (cur.subjects && cur.subjects.length > 0)
+                ? [cur.subjects[0].nama]
+                : ['Bahasa Indonesia'],
+            role: tInput.role || 'guru',
+            status: tInput.status || 'offline',
+            statusAktif: tInput.statusAktif ?? (tInput as any).isActive ?? true,
+            fotoUrl: tInput.fotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+            fotoUpdatedAt: tInput.fotoUpdatedAt || nowMs,
+          },
+          { bumpTimestamp: true, nowMs }
+        );
         updatedTeachers.push(newTeacher);
       }
     });
+
+    const isDeviceOnline = typeof navigator === 'undefined' || navigator.onLine;
+    if (isDeviceOnline) {
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 20000);
+        const res = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            Pragma: 'no-cache',
+          },
+          body: JSON.stringify({
+            slice: 'teachers',
+            action: 'PATCH',
+            data: updatedTeachers,
+            metadata: {
+              updatedAtMs: nowMs,
+              timestamp: nowMs,
+              txId: generateTxId(crossTabSyncEngine.getDeviceId()),
+              deviceId: crossTabSyncEngine.getDeviceId(),
+              tabId: crossTabSyncEngine.getTabId(),
+            },
+          }),
+        });
+        clearTimeout(tid);
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json || !json.success) {
+          showToast(
+            'Gagal Menyimpan Massal ke Cloud',
+            json?.message || `Server cloud merespons HTTP ${res.status}.`,
+            'error'
+          );
+          return false;
+        }
+      } catch (err: any) {
+        console.warn('[saveTeachersBatch] Cloud save failed:', err?.message || err);
+        showToast(
+          'Gagal Terhubung ke Cloud',
+          'Perubahan massal guru belum tersimpan ke cloud. Periksa koneksi internet Anda.',
+          'error'
+        );
+        return false;
+      }
+    }
 
     const interimState: AppState = {
       ...cur,
       teachers: updatedTeachers,
     };
     const cleanState = normalizeStateSubjects(interimState);
-    const newState = { ...cleanState, version: (cur.version || 1) + 1, lastUpdated: new Date().toISOString() };
+    const newState = { ...cleanState, version: (cur.version || 1) + 1, lastUpdated: nowIso };
 
     stateRef.current = newState;
     setState(newState);
@@ -3067,19 +3258,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUserRef.current) {
       const latestUser = newState.teachers.find((t) => t.id === currentUserRef.current!.id);
       if (latestUser) {
-        setCurrentUserState(latestUser);
-        currentUserRef.current = latestUser;
-        safeSetItem('smantri_user_profile', JSON.stringify(latestUser));
-        safeSetItem('smantri_active_user_profile', JSON.stringify(latestUser));
+        const normalizedSelf = normalizeTeacherRecord(latestUser);
+        setCurrentUserState(normalizedSelf);
+        currentUserRef.current = normalizedSelf;
+        sessionFingerprintRef.current = getCredentialFingerprint(normalizedSelf);
+        persistAuthenticatedSession(normalizedSelf);
       }
     }
 
+    if (!isDeviceOnline) {
+      await syncStateToServer(newState, true, 'teachers');
+      showToast(
+        'Disimpan Lokal (Offline)',
+        `${teachersBatch.length} akun guru masuk antrean sinkronisasi offline.`,
+        'info'
+      );
+      return true;
+    }
+
+    cloudRealtimeSyncEngine.updateSyncCursor(nowMs, newState.version);
+    const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    setLastSyncTime(timeNow);
+    safeSetItem('smantri_last_synced_time', timeNow);
+    syncChannelRef.current?.postMessage({
+      type: 'STATE_UPDATED',
+      slice: 'teachers',
+      version: newState.version,
+      lastUpdated: nowIso,
+      timestamp: nowMs,
+    });
     showToast(
       'Perubahan Massal Berhasil Disimpan',
-      `Berhasil memperbarui data ${teachersBatch.length} akun guru secara bersamaan.`,
+      `Berhasil memperbarui & menyinkronkan ${teachersBatch.length} akun guru ke database cloud.`,
       'success'
     );
-    syncStateToServer(newState, true);
     return true;
   };
 
@@ -5125,24 +5337,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cleanSystemGarbage = async (): Promise<boolean> => {
     try {
       setLoading(true);
-      const res = await fetch('/api/system/cleanup', { method: 'POST' });
-      const json = await res.json();
-      if (json && json.success && json.data) {
-        stateRef.current = json.data;
-        setState(json.data);
-        persistLocalState(json.data);
-        safeRemoveItem('smantri_pending_sync');
-        safeRemoveItem('smantri_last_sync_error');
-        webrtcSession.clearHistory();
-        syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
-        showToast(
-          'Pembersihan Selesai',
-          'Seluruh sampah sistem bekas, residu error, dan cache berhasil dihapus permanen. Sistem kini bersih dan normal.',
-          'success'
-        );
-        return true;
-      }
-      return false;
+      await forceCleanCacheAndResync({ preserveSession: true, reloadPage: false });
+      try {
+        const res = await fetch('/api/system/cleanup', { method: 'POST', cache: 'no-store' });
+        const json = await res.json().catch(() => null);
+        if (json && json.success && json.data) {
+          stateRef.current = json.data;
+          setState(json.data);
+          persistLocalState(json.data);
+        }
+      } catch {}
+      safeRemoveItem('smantri_pending_sync');
+      safeRemoveItem('smantri_last_sync_error');
+      webrtcSession.clearHistory();
+      syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
+      await refreshState(true, false, true);
+      showToast(
+        'Pembersihan Selesai',
+        'Seluruh sampah cache browser, residu error, dan cache Service Worker berhasil dibersihkan secara aman.',
+        'success'
+      );
+      return true;
     } catch (err) {
       console.error('System cleanup failed:', err);
       showToast('Gagal Membersihkan', 'Terjadi kesalahan saat membersihkan sampah sistem.', 'error');

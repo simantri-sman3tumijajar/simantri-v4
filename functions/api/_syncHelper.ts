@@ -154,6 +154,59 @@ export function mergeObjectFieldLevelLWW(
   return local;
 }
 
+export function normalizeTeacherServerRecord(raw: any, fallbackMs = Date.now()): Record<string, any> {
+  if (!raw || typeof raw !== 'object') return raw;
+  const s = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+  const username = s(raw.username ?? raw.user ?? raw.userName ?? raw.email).toLowerCase();
+  const password = s(raw.password ?? raw.pass ?? raw.sandi ?? raw.pin);
+  const nama = s(raw.nama ?? raw.name ?? raw.namaLengkap) || 'Guru Baru';
+  const nip = s(raw.nip ?? raw.nuptk);
+
+  let statusAktif = true;
+  if (typeof raw.statusAktif === 'boolean') statusAktif = raw.statusAktif;
+  else if (typeof raw.statusAktif === 'string') {
+    const low = raw.statusAktif.trim().toLowerCase();
+    if (low === 'false' || low === '0' || low === 'nonaktif' || low === 'inactive' || low === 'disabled' || low === 'blocked') statusAktif = false;
+  } else if (typeof raw.isActive === 'boolean') statusAktif = raw.isActive;
+  else if (typeof raw.aktif === 'boolean') statusAktif = raw.aktif;
+  else if (raw.disabled === true) statusAktif = false;
+  else if (typeof raw.statusAkun === 'string') {
+    const low = raw.statusAkun.trim().toLowerCase();
+    if (low === 'nonaktif' || low === 'inactive' || low === 'disabled' || low === 'suspended' || low === 'blocked' || low === 'arsip') statusAktif = false;
+  }
+
+  const rawRoles = Array.isArray(raw.roles)
+    ? raw.roles
+    : Array.isArray(raw.akses)
+    ? raw.akses
+    : typeof raw.akses === 'string' && raw.akses.trim()
+    ? raw.akses.split(',').map((x: string) => x.trim())
+    : [];
+  const role = s(raw.role || (raw.isAdmin ? 'admin' : raw.isOperator ? 'operator' : raw.isKepalaSekolah ? 'kepala_sekolah' : 'guru')).toLowerCase() || 'guru';
+  const normalizedRoles = Array.from(new Set([role, ...rawRoles.map((r: unknown) => s(r).toLowerCase()).filter(Boolean)]));
+
+  const updatedAtMs = Math.max(toEpochMs(raw.updatedAtMs, 0), toEpochMs(raw.updatedAt, 0), fallbackMs);
+  const out: Record<string, any> = {
+    ...raw,
+    id: s(raw.id) || `tch-${updatedAtMs}-${Math.random().toString(36).slice(2, 6)}`,
+    username,
+    password,
+    nama,
+    nip,
+    role,
+    roles: normalizedRoles,
+    akses: normalizedRoles,
+    statusAktif,
+    isActive: statusAktif,
+    updatedAt: new Date(updatedAtMs).toISOString(),
+    updatedAtMs,
+  };
+  delete out.user;
+  delete out.pass;
+  delete out.sandi;
+  return out;
+}
+
 export function applyServerSliceMutationWithLWW(
   masterState: Record<string, any>,
   slice: string,
@@ -184,7 +237,7 @@ export function applyServerSliceMutationWithLWW(
     for (const row of baseArr) {
       if (row && row.id !== undefined) {
         const id = String(row.id);
-        map.set(id, row);
+        map.set(id, slice === 'teachers' ? normalizeTeacherServerRecord(row, toEpochMs(row.updatedAtMs, 0)) : row);
         order.push(id);
       }
     }
@@ -196,8 +249,9 @@ export function applyServerSliceMutationWithLWW(
     }
 
     if (Array.isArray(delta.upserts)) {
-      for (const up of delta.upserts) {
-        if (!up || up.id === undefined) continue;
+      for (const rawUp of delta.upserts) {
+        if (!rawUp || rawUp.id === undefined) continue;
+        const up = slice === 'teachers' ? normalizeTeacherServerRecord(rawUp, updatedAtMs) : rawUp;
         const id = String(up.id);
         const existing = map.get(id);
         const merged = mergeObjectFieldLevelLWW(
@@ -208,7 +262,7 @@ export function applyServerSliceMutationWithLWW(
           up._fieldTimestamps
         );
         if (!existing) order.push(id);
-        map.set(id, merged);
+        map.set(id, slice === 'teachers' ? normalizeTeacherServerRecord(merged, updatedAtMs) : merged);
       }
     }
 
@@ -217,15 +271,22 @@ export function applyServerSliceMutationWithLWW(
         if (!p || !p.id) continue;
         const id = String(p.id);
         const existing = map.get(id);
+        const patchObj = { id, ...p.changedFields };
+        if (slice === 'teachers') {
+          if (patchObj.username !== undefined) patchObj.username = String(patchObj.username).trim().toLowerCase();
+          if (patchObj.password !== undefined) patchObj.password = String(patchObj.password).trim();
+          if (patchObj.nip !== undefined) patchObj.nip = String(patchObj.nip).trim();
+          if (patchObj.nama !== undefined) patchObj.nama = String(patchObj.nama).trim();
+        }
         const merged = mergeObjectFieldLevelLWW(
           existing,
-          { id, ...p.changedFields },
+          patchObj,
           p.updatedAtMs || updatedAtMs,
           txId,
           p.fieldTimestamps
         );
         if (!existing) order.push(id);
-        map.set(id, merged);
+        map.set(id, slice === 'teachers' ? normalizeTeacherServerRecord(merged, p.updatedAtMs || updatedAtMs) : merged);
       }
     }
 
@@ -275,19 +336,23 @@ export function applyServerSliceMutationWithLWW(
     const existingArr = Array.isArray(masterState[slice]) ? masterState[slice] : [];
     const existingMap = new Map<string, any>();
     for (const row of existingArr) {
-      if (row && row.id !== undefined) existingMap.set(String(row.id), row);
+      if (row && row.id !== undefined) {
+        existingMap.set(String(row.id), slice === 'teachers' ? normalizeTeacherServerRecord(row, toEpochMs(row.updatedAtMs, 0)) : row);
+      }
     }
-    masterState[slice] = data.map((row: any) => {
-      if (!row || row.id === undefined) return row;
+    masterState[slice] = data.map((rawRow: any) => {
+      if (!rawRow || rawRow.id === undefined) return rawRow;
+      const row = slice === 'teachers' ? normalizeTeacherServerRecord(rawRow, updatedAtMs) : rawRow;
       const prev = existingMap.get(String(row.id));
       if (!prev) return row;
-      return mergeObjectFieldLevelLWW(
+      const merged = mergeObjectFieldLevelLWW(
         prev,
         row,
         toEpochMs(row.updatedAtMs, updatedAtMs),
         txId,
         row._fieldTimestamps
       );
+      return slice === 'teachers' ? normalizeTeacherServerRecord(merged, updatedAtMs) : merged;
     });
   } else if (data && typeof data === 'object') {
     masterState[slice] = mergeObjectFieldLevelLWW(

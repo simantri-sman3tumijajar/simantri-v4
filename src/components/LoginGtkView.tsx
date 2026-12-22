@@ -16,6 +16,7 @@ import {
   Sparkles,
   ExternalLink,
   BookOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -29,6 +30,19 @@ import {
 } from '../utils/urlRouter';
 import { LoginFooter } from './LoginFooter';
 import { APP_VERSION_BADGE } from '../constants/version';
+import {
+  fetchLiveTeachersForLogin,
+  findTeacherCandidate,
+  verifyTeacherPassword,
+  isTeacherAccountActive,
+  normalizeUsernameInput,
+  normalizePasswordInput,
+  persistAuthenticatedSession,
+  clearAuthenticatedSessionStorage,
+  logAuthDiagnostic,
+  refreshLocalTeachersCache,
+} from '../utils/teacherAuthNormalizer';
+import { forceCleanCacheAndResync } from '../utils/cacheHygiene';
 
 export const LoginGtkView: React.FC = () => {
   const navigate = useNavigate();
@@ -40,6 +54,8 @@ export const LoginGtkView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCleaningCache, setIsCleaningCache] = useState(false);
+  const [cacheStatusMsg, setCacheStatusMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [redirectAction, setRedirectAction] = useState<{
     label: string;
@@ -60,13 +76,31 @@ export const LoginGtkView: React.FC = () => {
 
   const school = state?.schoolInfo;
 
+  const handleCleanCacheAndResync = async () => {
+    setIsCleaningCache(true);
+    setCacheStatusMsg(null);
+    setErrorMsg('');
+    try {
+      const result = await forceCleanCacheAndResync({ preserveSession: false });
+      setCacheStatusMsg({ text: result.message, ok: result.success });
+      showToast(
+        result.success ? 'Cache Dibersihkan' : 'Gagal Membersihkan Cache',
+        result.message,
+        result.success ? 'success' : 'error'
+      );
+    } finally {
+      setIsCleaningCache(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setRedirectAction(null);
+    setCacheStatusMsg(null);
 
     const cleanUsername = username.trim();
-    const cleanPassword = password.trim();
+    const cleanPassword = normalizePasswordInput(password);
 
     if (!cleanUsername || !cleanPassword) {
       setErrorMsg('Silakan masukkan Username atau NIP serta Password Akun Guru/GTK Anda.');
@@ -76,52 +110,36 @@ export const LoginGtkView: React.FC = () => {
     setIsLoading(true);
 
     try {
-      // Direct real-time live lookup: fetch latest state from server to prevent stale state false negatives
-      let currentTeachers: any[] = [];
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
-        const res = await fetch(`/api/state?_t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-          headers: { Accept: 'application/json' },
+      // Live Cloud verification first (local cache only allowed when genuinely offline)
+      const liveResult = await fetchLiveTeachersForLogin(state?.teachers, 'login-gtk');
+      if (!liveResult.ok) {
+        logAuthDiagnostic('login-gtk:aborted_cloud_error', {
+          status: liveResult.httpStatus ?? null,
+          source: liveResult.source,
         });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.success && Array.isArray(json.data?.teachers)) {
-            currentTeachers = json.data.teachers;
-          }
-        }
-      } catch (fetchErr) {
-        console.warn('GTK login state fetch timed out or offline, using local cache fallback:', fetchErr);
+        setErrorMsg(
+          liveResult.errorMessage ||
+            'Tidak dapat terhubung ke server cloud untuk memverifikasi akun. Periksa koneksi Anda lalu coba kembali.'
+        );
+        setIsLoading(false);
+        return;
       }
 
-      if (!currentTeachers || currentTeachers.length === 0) {
-        const localCached = localStorage.getItem('smantri_cloud_state');
-        if (localCached) {
-          try {
-            const parsed = JSON.parse(localCached);
-            if (parsed && Array.isArray(parsed.teachers)) {
-              currentTeachers = parsed.teachers;
-            }
-          } catch (e) {}
-        }
-      }
-
-      if (!currentTeachers || currentTeachers.length === 0) {
-        currentTeachers = state?.teachers || [];
-      }
-
-      const inputUser = cleanUsername.toLowerCase();
+      const currentTeachers = liveResult.teachers;
+      const inputUser = normalizeUsernameInput(cleanUsername);
       const inputPass = cleanPassword;
       const cleanDigitsUser = cleanUsername.replace(/\D/g, '');
 
-      // 1. REAL-TIME GUARD: DETECT STUDENT ATTEMPT ON GTK PORTAL
-      const isStudentAttempt = (state?.students || []).some((s) => {
-        const nisn = (s.nisn || '').trim();
-        const u = (s.examUsername || '').toLowerCase().trim();
-        const nama = (s.nama || '').toLowerCase().trim();
+      // 1. REAL-TIME GUARD: DETECT STUDENT ATTEMPT ON GTK PORTAL (prefer fresh cloud studentGuards)
+      const guardStudents =
+        liveResult.studentGuards && liveResult.studentGuards.length > 0
+          ? liveResult.studentGuards
+          : state?.students || [];
+
+      const isStudentAttempt = guardStudents.some((s: any) => {
+        const nisn = String(s?.nisn ?? '').trim();
+        const u = normalizeUsernameInput(s?.examUsername);
+        const nama = normalizeUsernameInput(s?.nama);
         return (
           (nisn && nisn === cleanUsername) ||
           (u && u === inputUser) ||
@@ -131,11 +149,8 @@ export const LoginGtkView: React.FC = () => {
       });
 
       if (isStudentAttempt) {
-        // Abort session completely
-        sessionStorage.removeItem('smantri_user_id');
-        sessionStorage.removeItem('smantri_user_profile');
-        localStorage.removeItem('smantri_user_id');
-        localStorage.removeItem('smantri_user_profile');
+        clearAuthenticatedSessionStorage();
+        logAuthDiagnostic('login-gtk:blocked_student_attempt', { source: liveResult.source });
         setErrorMsg('Akses Ditolak: Akun Siswa tidak dapat mengakses portal ini. Silakan masuk melalui Portal Peserta Ujian / Siswa.');
         setRedirectAction({
           label: 'Buka Portal Siswa (CBT & LitNum)',
@@ -145,20 +160,8 @@ export const LoginGtkView: React.FC = () => {
         return;
       }
 
-      // 2. FIND CANDIDATE ACCOUNT
-      const candidate = currentTeachers.find((t: any) => {
-        const u = (t.username || '').toLowerCase().trim();
-        const isAdmin = t.role === 'admin' || t.id === 'tch-admin';
-        const teacherNipDigits = (t.nip || '').replace(/\D/g, '');
-
-        const matchesUser =
-          u === inputUser ||
-          (cleanDigitsUser.length >= 8 && teacherNipDigits === cleanDigitsUser) ||
-          (t.nama && t.nama.toLowerCase().trim() === inputUser) ||
-          (isAdmin && (inputUser === 'adiel' || inputUser === 'admin'));
-
-        return Boolean(matchesUser);
-      });
+      // 2. FIND CANDIDATE ACCOUNT (normalized username, NIP digits, or full name)
+      const candidate = findTeacherCandidate(currentTeachers, cleanUsername);
 
       // 3. STRICT MUTUAL EXCLUSION CHECK:
       // If user is an Admin or Operator account without teacher roles, REJECT IMMEDIATELY!
@@ -172,12 +175,8 @@ export const LoginGtkView: React.FC = () => {
         );
 
         if (isStrictAdminOnly) {
-          // Immediately purge session and local storage
-          sessionStorage.removeItem('smantri_user_id');
-          sessionStorage.removeItem('smantri_user_profile');
-          localStorage.removeItem('smantri_user_id');
-          localStorage.removeItem('smantri_user_profile');
-
+          clearAuthenticatedSessionStorage();
+          logAuthDiagnostic('login-gtk:blocked_admin_only', { teacherId: candidate.id, role: candidate.role });
           setErrorMsg('Akses Ditolak: Akun Admin/Operator tidak dapat masuk melalui portal Guru & GTK. Silakan gunakan halaman login khusus Admin.');
           setRedirectAction({
             label: 'Masuk melalui Portal Administrator',
@@ -190,11 +189,8 @@ export const LoginGtkView: React.FC = () => {
 
       // Also check if username entered is admin/adiel/operator without database match
       if (!candidate && (inputUser === 'admin' || inputUser === 'adiel' || inputUser === 'operator')) {
-        sessionStorage.removeItem('smantri_user_id');
-        sessionStorage.removeItem('smantri_user_profile');
-        localStorage.removeItem('smantri_user_id');
-        localStorage.removeItem('smantri_user_profile');
-
+        clearAuthenticatedSessionStorage();
+        logAuthDiagnostic('login-gtk:blocked_reserved_admin_username', { inputUser });
         setErrorMsg('Akses Ditolak: Akun Admin/Operator tidak dapat masuk melalui portal Guru & GTK. Silakan gunakan halaman login khusus Admin.');
         setRedirectAction({
           label: 'Masuk melalui Portal Administrator',
@@ -204,31 +200,38 @@ export const LoginGtkView: React.FC = () => {
         return;
       }
 
-      // 4. VERIFY CREDENTIALS FOR GURU, GTK, & KEPSEK
+      // 4. BLOCK DEACTIVATED ACCOUNTS
+      if (candidate && !isTeacherAccountActive(candidate)) {
+        clearAuthenticatedSessionStorage();
+        logAuthDiagnostic('login-gtk:blocked_inactive_account', { teacherId: candidate.id, role: candidate.role });
+        setErrorMsg('Akun Anda sedang dinonaktifkan. Hubungi Operator Sekolah.');
+        setIsLoading(false);
+        return;
+      }
+
+      // 5. VERIFY CREDENTIALS FOR GURU, GTK, & KEPSEK
       let user: any = null;
 
       if (candidate) {
-        if (candidate.password && candidate.password.trim() !== '') {
-          if (inputPass === candidate.password.trim()) {
-            user = candidate;
-          }
-        } else {
-          const isKepsek = candidate.role === 'kepala_sekolah' || candidate.id === 'tch-kepsek';
-          if (isKepsek && (inputPass === 'kepsek123' || inputPass === '123456')) {
-            user = candidate;
-          } else if (inputPass === '123456') {
-            user = candidate;
-          }
+        if (verifyTeacherPassword(candidate, inputPass)) {
+          user = candidate;
         }
       } else {
-        // Fallback default kepsek account if database not seeded
-        if (inputUser === 'kepsek' || inputUser === 'erlita' || inputUser === 'kepalasekolah') {
+        // Fallback default kepsek account ONLY if no kepsek account is seeded in cloud DB yet
+        const hasKepsekInDb = currentTeachers.some(
+          (t) => t.role === 'kepala_sekolah' || t.id === 'tch-kepsek' || t.isKepalaSekolah
+        );
+        if (!hasKepsekInDb && (inputUser === 'kepsek' || inputUser === 'erlita' || inputUser === 'kepalasekolah')) {
           if (inputPass === 'kepsek123' || inputPass === '123456') {
             user = {
               id: 'tch-kepsek',
               nama: school?.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.',
               username: 'kepsek',
               role: 'kepala_sekolah',
+              roles: ['kepala_sekolah'],
+              akses: ['kepala_sekolah'],
+              statusAktif: true,
+              isActive: true,
               nip: school?.nipKepalaSekolah || '19850202 200804 2 003',
               status: 'online',
               mataPelajaran: ['Kepala Sekolah'],
@@ -240,12 +243,17 @@ export const LoginGtkView: React.FC = () => {
       if (user) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
 
-        try {
-          sessionStorage.setItem('smantri_user_id', user.id);
-          sessionStorage.setItem('smantri_user_profile', JSON.stringify(user));
-          localStorage.setItem('smantri_user_id', user.id);
-          localStorage.setItem('smantri_user_profile', JSON.stringify(user));
-        } catch (e) {}
+        // Persist consistently across ALL session & localStorage keys (prevents stale active profile override)
+        persistAuthenticatedSession(user);
+        if (liveResult.source === 'cloud') {
+          refreshLocalTeachersCache(currentTeachers);
+        }
+
+        logAuthDiagnostic('login-gtk:success', {
+          teacherId: user.id,
+          role: user.role,
+          source: liveResult.source,
+        });
 
         const forcePortal = isForcePortalAfterLogoutActive();
         clearForcePortalAfterLogoutFlag();
@@ -288,10 +296,15 @@ export const LoginGtkView: React.FC = () => {
           showToast('Selamat Datang!', `Berhasil masuk sebagai ${user.nama}. Silakan pilih modul layanan di portal.`, 'success');
         }
       } else {
+        logAuthDiagnostic('login-gtk:invalid_credentials', {
+          candidateFound: Boolean(candidate),
+          candidateId: candidate?.id ?? null,
+          source: liveResult.source,
+        });
         setErrorMsg('Username atau Password Guru/GTK salah. Periksa kembali atau hubungi Operator Sekolah.');
       }
     } catch (err: any) {
-      console.error('Login GTK error:', err);
+      logAuthDiagnostic('login-gtk:exception', { reason: err?.message || 'unknown_error' });
       setErrorMsg('Gagal memverifikasi akun. Periksa koneksi jaringan Anda.');
     } finally {
       setIsLoading(false);
@@ -490,19 +503,42 @@ export const LoginGtkView: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick Switch Helper for Misdirected Administrators */}
-          <div className="mt-6 pt-4 border-t border-slate-200/80 text-center space-y-2">
+          {/* Quick Switch Helper & Cache Hygiene */}
+          <div className="mt-6 pt-4 border-t border-slate-200/80 text-center space-y-2.5">
+            {cacheStatusMsg && (
+              <div
+                className={`px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                  cacheStatusMsg.ok
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                {cacheStatusMsg.text}
+              </div>
+            )}
             <p className="text-xs text-slate-600">
               Bukan Guru atau Tenaga Kependidikan?
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('/login-admin')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-purple-50 border border-slate-200 hover:border-purple-300 text-purple-700 text-xs font-bold transition-all cursor-pointer"
-            >
-              <span>Masuk via Portal Administrator &amp; Operator</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/login-admin')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-purple-50 border border-slate-200 hover:border-purple-300 text-purple-700 text-xs font-bold transition-all cursor-pointer"
+              >
+                <span>Masuk via Portal Admin</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCleanCacheAndResync}
+                disabled={isCleaningCache}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-cyan-50 border border-slate-200 hover:border-cyan-300 text-slate-600 hover:text-cyan-800 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-60"
+                title="Membersihkan cache lokal usang dan memuat ulang data akun terbaru dari cloud tanpa menghapus antrean sinkronisasi."
+              >
+                <RefreshCw className={`w-3 h-3 ${isCleaningCache ? 'animate-spin' : ''}`} />
+                <span>{isCleaningCache ? 'Membersihkan...' : 'Bersihkan Cache & Sinkron Ulang'}</span>
+              </button>
+            </div>
           </div>
         </motion.div>
       </div>

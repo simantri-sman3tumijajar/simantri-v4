@@ -527,6 +527,7 @@ export const StandaloneSupervisorPortal: React.FC<StandaloneSupervisorPortalProp
     sessionStorage.removeItem('smantri_intended_path');
     localStorage.removeItem('smantri_user_id');
     localStorage.removeItem('smantri_user_profile');
+    localStorage.removeItem('smantri_active_user_profile');
     localStorage.removeItem('smantri_session_expires');
     setCurrentUser(null);
     setSelectedModule('portal');

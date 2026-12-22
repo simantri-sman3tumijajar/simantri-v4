@@ -222,10 +222,12 @@ export const MasterTeachersView: React.FC = () => {
 
     if (listToSave.length === 0) return;
 
-    await saveTeachersBatch(listToSave);
+    setSaving(true);
+    const ok = await saveTeachersBatch(listToSave);
+    setSaving(false);
+    if (!ok) return;
     setIsBatchEditMode(false);
     setBatchEditedTeachersMap({});
-    showToast('Simpan Sekaligus Berhasil', `Berhasil memperbarui dan menyimpan ${listToSave.length} data akun guru secara bersamaan.`, 'success');
   };
 
   if (!state) return null;
@@ -633,9 +635,9 @@ export const MasterTeachersView: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingTeacher) return;
+    if (!editingTeacher || saving) return;
 
     // Build roles array from checkboxes
     const assignedRoles: TeacherRole[] = [];
@@ -688,9 +690,15 @@ export const MasterTeachersView: React.FC = () => {
     );
 
     const teacherToSave: Teacher = {
-      ...editingTeacher,
+      ...(editingTeacher as any),
+      username: String(editingTeacher.username || '').trim().toLowerCase(),
+      password: String(editingTeacher.password || '').trim(),
+      nip: String(editingTeacher.nip || '').trim(),
+      nama: String(editingTeacher.nama || '').trim(),
+      statusAktif: (editingTeacher as any).statusAktif ?? (editingTeacher as any).isActive ?? true,
       role: primaryRole,
       roles: Array.from(new Set(effectiveRoles)),
+      akses: Array.from(new Set(effectiveRoles)),
       mataPelajaran: currentMapel,
       mapelIds: syncedMapelIds,
       isGuruMapel: isMapelEffective,
@@ -711,23 +719,22 @@ export const MasterTeachersView: React.FC = () => {
         : [],
     };
 
-    saveTeacher(teacherToSave);
+    if (!teacherToSave.username || !teacherToSave.nama) {
+      showToast('Data Tidak Lengkap', 'Nama dan Username guru wajib diisi.', 'error');
+      return;
+    }
+
+    setSaving(true);
+    const savedOk = await saveTeacher(teacherToSave);
+    setSaving(false);
+    if (!savedOk) {
+      return;
+    }
+
     setStatusFilter('ALL');
     setSearchQuery('');
     setIsModalOpen(false);
     setEditingTeacher(null);
-    setSaving(false);
-
-    const rolesLabels = [
-      ...effectiveRoles.map((r) => (r === 'guru' ? 'Guru Mapel' : r === 'bk' ? 'Guru BK' : r === 'operator' ? 'Operator' : r === 'admin' ? 'Admin' : r === 'wali_kelas' ? 'Wali Kelas' : r === 'kesiswaan' ? 'Tim Kesiswaan' : 'Kepsek')),
-      ...(teacherToSave.isKoordinatorLitnum ? ['Koordinator LitNum'] : [])
-    ];
-
-    showToast(
-      'Akun Guru Disimpan',
-      `${teacherToSave.nama} tersimpan dengan peran: ${rolesLabels.join(', ')}.`,
-      'success'
-    );
   };
 
   const handleDeleteConfirm = async () => {
@@ -951,17 +958,23 @@ export const MasterTeachersView: React.FC = () => {
           );
 
           if (nama) {
+            const resolvedRole: TeacherRole = roleRaw === 'admin' ? 'admin' : roleRaw === 'operator' ? 'operator' : roleRaw === 'kepala_sekolah' || roleRaw === 'kepsek' ? 'kepala_sekolah' : 'guru';
             parsedList.push({
               id: existingTeacher ? existingTeacher.id : `tch-imp-${Date.now()}-${i}`,
               nama,
               nip: rawNip,
-              username,
-              password,
+              username: username.trim().toLowerCase(),
+              password: password.trim(),
               mataPelajaran: mataPelajaran,
-              role: roleRaw === 'admin' ? 'admin' : 'guru',
+              role: resolvedRole,
+              roles: existingTeacher?.roles?.length ? existingTeacher.roles : [resolvedRole],
+              isGuruMapel: resolvedRole === 'guru' ? true : Boolean(existingTeacher?.isGuruMapel),
+              isAdmin: resolvedRole === 'admin' ? true : Boolean(existingTeacher?.isAdmin),
+              isOperator: resolvedRole === 'operator' ? true : Boolean(existingTeacher?.isOperator),
+              statusAktif: existingTeacher ? (existingTeacher as any).statusAktif ?? true : true,
               status: existingTeacher ? existingTeacher.status : 'offline',
               fotoUrl: existingTeacher ? existingTeacher.fotoUrl : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-            });
+            } as Teacher);
           }
         }
 
@@ -988,18 +1001,15 @@ export const MasterTeachersView: React.FC = () => {
     }
 
     setSaving(true);
-    let successCount = 0;
-    for (const tch of previewTeachers) {
-      await saveTeacher(tch);
-      successCount++;
-    }
+    const ok = await saveTeachersBatch(previewTeachers);
     setSaving(false);
+    if (!ok) return;
+
     setStatusFilter('ALL');
     setSearchQuery('');
     setIsPreviewModalOpen(false);
     setPreviewTeachers([]);
     setConfirmOverwrite(false);
-    showToast('Impor Guru Berhasil!', `${successCount} data akun guru berhasil ditambahkan & diperbarui ke cloud.`, 'success');
   };
 
   const isKepalaSekolah = currentUser?.role === 'kepala_sekolah';

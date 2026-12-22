@@ -1267,6 +1267,85 @@ app.get('/api/state', (req: Request, res: Response) => {
   res.json({ success: true, data: db, version: ver, updatedAtMs, etag });
 });
 
+// 2a. Lightweight live teacher verification endpoint (no-store, parity with Cloudflare D1)
+function normalizeTeacherServer(raw: any, fallbackMs = Date.now()): Record<string, any> {
+  if (!raw || typeof raw !== 'object') return raw;
+  const s = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+  const username = s(raw.username ?? raw.user ?? raw.userName ?? raw.email).toLowerCase();
+  const password = s(raw.password ?? raw.pass ?? raw.sandi ?? raw.pin);
+  const nama = s(raw.nama ?? raw.name ?? raw.namaLengkap) || 'Guru Baru';
+  const nip = s(raw.nip ?? raw.nuptk);
+  let statusAktif = true;
+  if (typeof raw.statusAktif === 'boolean') statusAktif = raw.statusAktif;
+  else if (typeof raw.statusAktif === 'string') {
+    const low = raw.statusAktif.trim().toLowerCase();
+    if (low === 'false' || low === '0' || low === 'nonaktif' || low === 'inactive' || low === 'disabled' || low === 'blocked') statusAktif = false;
+  } else if (typeof raw.isActive === 'boolean') statusAktif = raw.isActive;
+  else if (typeof raw.aktif === 'boolean') statusAktif = raw.aktif;
+  else if (raw.disabled === true) statusAktif = false;
+  else if (typeof raw.statusAkun === 'string') {
+    const low = raw.statusAkun.trim().toLowerCase();
+    if (low === 'nonaktif' || low === 'inactive' || low === 'disabled' || low === 'suspended' || low === 'blocked' || low === 'arsip') statusAktif = false;
+  }
+  const rawRoles = Array.isArray(raw.roles)
+    ? raw.roles
+    : Array.isArray(raw.akses)
+    ? raw.akses
+    : typeof raw.akses === 'string' && raw.akses.trim()
+    ? raw.akses.split(',').map((x: string) => x.trim())
+    : [];
+  const role = s(raw.role || (raw.isAdmin ? 'admin' : raw.isOperator ? 'operator' : raw.isKepalaSekolah ? 'kepala_sekolah' : 'guru')).toLowerCase() || 'guru';
+  const normalizedRoles = Array.from(new Set([role, ...rawRoles.map((r: unknown) => s(r).toLowerCase()).filter(Boolean)]));
+  const parsedMs = Number(raw.updatedAtMs) || (raw.updatedAt ? Date.parse(String(raw.updatedAt)) || 0 : 0);
+  const updatedAtMs = Math.max(parsedMs, fallbackMs);
+  const out: Record<string, any> = {
+    ...raw,
+    id: s(raw.id) || `tch-${updatedAtMs}-${Math.random().toString(36).slice(2, 6)}`,
+    username,
+    password,
+    nama,
+    nip,
+    role,
+    roles: normalizedRoles,
+    akses: normalizedRoles,
+    statusAktif,
+    isActive: statusAktif,
+    updatedAt: new Date(updatedAtMs).toISOString(),
+    updatedAtMs,
+  };
+  delete out.user;
+  delete out.pass;
+  delete out.sandi;
+  return out;
+}
+
+app.get('/api/state/teachers', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  const db = loadDB();
+  const ver = Number(db.version) || 1;
+  const updatedAtMs = Number(db.updatedAtMs) || (db.lastUpdated ? Date.parse(db.lastUpdated) || Date.now() : Date.now());
+  const teachers = Array.isArray(db.teachers) ? db.teachers.map((t: any) => normalizeTeacherServer(t, 0)) : [];
+  const studentGuards = Array.isArray(db.students)
+    ? db.students.map((s: any) => ({
+        id: s?.id,
+        nisn: s?.nisn ? String(s.nisn).trim() : '',
+        examUsername: s?.examUsername ? String(s.examUsername).trim().toLowerCase() : '',
+        nama: s?.nama ? String(s.nama).trim().toLowerCase() : '',
+      }))
+    : [];
+  res.json({
+    success: true,
+    source: 'local_db',
+    teachers,
+    studentGuards,
+    version: ver,
+    lastUpdated: db.lastUpdated || new Date(updatedAtMs).toISOString(),
+    updatedAtMs,
+  });
+});
+
 // 2b. Server-Sent Events (SSE) Real-Time Stream for instant cross-device and multi-tab live sync
 app.get('/api/state/stream', (req: Request, res: Response) => {
   res.writeHead(200, {
@@ -1930,23 +2009,45 @@ app.post('/api/teachers/save', (req: Request, res: Response) => {
   syncQueue = syncQueue.catch(() => {}).then(async () => {
     try {
       const db = loadDB();
-      const teacher = req.body;
-      if (!teacher || !teacher.nama) {
+      const rawTeacher = req.body;
+      if (!rawTeacher || !String(rawTeacher.nama || '').trim()) {
         return res.status(400).json({ success: false, message: 'Data guru wajib diisi.' });
       }
-      teacher.id = teacher.id || `tch-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const nowMs = Date.now();
+      const teacher = normalizeTeacherServer(rawTeacher, nowMs);
+      teacher.updatedAt = new Date(nowMs).toISOString();
+      teacher.updatedAtMs = nowMs;
+
       if (Array.isArray(db.deletedIds)) {
         db.deletedIds = db.deletedIds.filter((dId: string) => dId !== teacher.id);
       }
-      const existingIdx = (db.teachers || []).findIndex((t: any) => t.id === teacher.id);
+      if (!Array.isArray(db.teachers)) db.teachers = [];
+      const existingIdx = db.teachers.findIndex((t: any) => t.id === teacher.id);
+      let savedTeacher = teacher;
       if (existingIdx >= 0) {
-        db.teachers[existingIdx] = { ...db.teachers[existingIdx], ...teacher };
+        savedTeacher = { ...db.teachers[existingIdx], ...teacher, id: db.teachers[existingIdx].id };
+        db.teachers[existingIdx] = savedTeacher;
       } else {
-        if (!Array.isArray(db.teachers)) db.teachers = [];
-        db.teachers.push(teacher);
+        db.teachers.push(savedTeacher);
       }
-      saveDB(db);
-      res.json({ success: true, message: 'Data guru dan akun asesmen berhasil disimpan.', teachers: db.teachers, version: db.version, data: db });
+      saveDB(db, { skipGenericBroadcast: true });
+
+      const deltaEntry: ServerDeltaEntry = {
+        txId: `tx_tch_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+        slice: 'teachers',
+        entityId: String(savedTeacher.id),
+        action: 'PATCH',
+        patch: { mode: 'delta', upserts: [savedTeacher] },
+        deviceId: 'local_admin',
+        tabId: 'server',
+        version: db.version,
+        updatedAtMs: db.updatedAtMs || nowMs,
+        updatedAt: db.lastUpdated,
+      };
+      recordDeltaEntry(deltaEntry);
+      broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
+
+      res.json({ success: true, message: 'Data guru dan akun asesmen berhasil disimpan.', teacher: savedTeacher, teachers: db.teachers, version: db.version, updatedAtMs: deltaEntry.updatedAtMs, data: db });
     } catch (err: any) {
       res.status(500).json({ success: false, message: 'Gagal menyimpan guru: ' + err.message });
     }
@@ -1961,16 +2062,34 @@ app.delete('/api/teachers/:id', (req: Request, res: Response) => {
       if (id === 'tch-admin') {
         return res.status(400).json({ success: false, message: 'Akun Administrator utama tidak boleh dihapus.' });
       }
+      const nowMs = Date.now();
       db.teachers = (db.teachers || []).filter((t: any) => t.id !== id);
       if (!Array.isArray(db.deletedIds)) db.deletedIds = [];
-      db.deletedIds.push(id);
-      saveDB(db);
+      db.deletedIds = Array.from(new Set([...db.deletedIds, id])).slice(-1000);
+      saveDB(db, { skipGenericBroadcast: true });
+
+      const deltaEntry: ServerDeltaEntry = {
+        txId: `tx_tch_del_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+        slice: 'teachers',
+        entityId: String(id),
+        action: 'DELETE',
+        patch: { mode: 'delta', deletedIds: [id] },
+        deviceId: 'local_admin',
+        tabId: 'server',
+        version: db.version,
+        updatedAtMs: db.updatedAtMs || nowMs,
+        updatedAt: db.lastUpdated,
+      };
+      recordDeltaEntry(deltaEntry);
+      broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
+
       res.json({
         success: true,
         message: 'Akun guru berhasil dihapus permanen.',
         deletedId: id,
         remainingCount: db.teachers.length,
         version: db.version,
+        updatedAtMs: deltaEntry.updatedAtMs,
         data: db,
       });
     } catch (err: any) {
@@ -1988,20 +2107,36 @@ app.post('/api/teachers/delete-batch', (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: 'Daftar ID guru tidak valid.' });
       }
       const idSet = new Set(ids);
-      if (idSet.has('tch-admin')) {
-        idSet.delete('tch-admin');
-      }
+      idSet.delete('tch-admin');
+      const cleanIds = Array.from(idSet) as string[];
+      const nowMs = Date.now();
       const initialCount = (db.teachers || []).length;
       db.teachers = (db.teachers || []).filter((t: any) => !idSet.has(t.id));
       if (!Array.isArray(db.deletedIds)) db.deletedIds = [];
-      Array.from(idSet).forEach((id: any) => db.deletedIds.push(id));
-      saveDB(db);
+      db.deletedIds = Array.from(new Set([...db.deletedIds, ...cleanIds])).slice(-1000);
+      saveDB(db, { skipGenericBroadcast: true });
+
+      const deltaEntry: ServerDeltaEntry = {
+        txId: `tx_tch_delb_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+        slice: 'teachers',
+        action: 'DELETE',
+        patch: { mode: 'delta', deletedIds: cleanIds },
+        deviceId: 'local_admin',
+        tabId: 'server',
+        version: db.version,
+        updatedAtMs: db.updatedAtMs || nowMs,
+        updatedAt: db.lastUpdated,
+      };
+      recordDeltaEntry(deltaEntry);
+      broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
+
       res.json({
         success: true,
         message: `${initialCount - db.teachers.length} akun guru berhasil dihapus permanen.`,
-        deletedIds: ids,
+        deletedIds: cleanIds,
         remainingCount: db.teachers.length,
         version: db.version,
+        updatedAtMs: deltaEntry.updatedAtMs,
         data: db,
       });
     } catch (err: any) {

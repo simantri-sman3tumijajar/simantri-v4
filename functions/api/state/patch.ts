@@ -35,6 +35,17 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     const tabId = String(payload?.tabId || metadata?.tabId || 'remote');
     const fieldTimestamps = payload?.fieldTimestamps || metadata?.fieldTimestamps;
 
+    if (!env.DB) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: 'D1_UNAVAILABLE',
+          message: 'Database cloud (Cloudflare D1) belum terhubung. Patch data gagal disimpan.',
+        }),
+        { status: 503, headers: NO_STORE_HEADERS }
+      );
+    }
+
     let nextVersion = 2;
 
     if (env.DB) {

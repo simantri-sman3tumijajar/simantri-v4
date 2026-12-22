@@ -2,9 +2,12 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
+import { runStartupCacheHygiene } from './utils/cacheHygiene';
 
 // Suppress benign network/WS notices in iframe proxy environment
 if (typeof window !== 'undefined') {
+  runStartupCacheHygiene();
+
   if (!window.name) {
     window.name = 'smantri_tab_' + Date.now() + '_' + Math.random().toString(36).substring(2, 11);
   }

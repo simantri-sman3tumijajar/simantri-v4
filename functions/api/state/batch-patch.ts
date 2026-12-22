@@ -23,6 +23,17 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
       );
     }
 
+    if (!env.DB) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: 'D1_UNAVAILABLE',
+          message: 'Database cloud (Cloudflare D1) belum terhubung. Batch patch gagal disimpan.',
+        }),
+        { status: 503, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     let nextVersion = 2;

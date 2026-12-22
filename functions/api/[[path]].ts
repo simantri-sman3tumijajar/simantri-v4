@@ -52,8 +52,13 @@ export async function onRequest(context: { request: Request; params: { path: str
     );
   }
 
-  // Never spoof 200 OK for AI Vision or Image Proxy endpoints if misrouted
-  if (path.startsWith('gemini/') || path === 'proxy-image') {
+  // Never spoof 200 OK for AI Vision, Image Proxy, Teacher CRUD, or State sync endpoints if misrouted
+  if (
+    path.startsWith('gemini/') ||
+    path === 'proxy-image' ||
+    path.startsWith('teachers/') ||
+    path.startsWith('state/')
+  ) {
     return new Response(
       JSON.stringify({
         success: false,

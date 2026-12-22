@@ -189,7 +189,7 @@ export class CloudRealtimeSyncEngine {
       }
 
       const myDeviceId = encodeURIComponent(crossTabSyncEngine.getDeviceId());
-      const sinceMs = this.syncCursor.lastSyncedAtMs || Date.now();
+      const sinceMs = this.syncCursor.lastSyncedAtMs > 0 ? this.syncCursor.lastSyncedAtMs : 0;
       const sinceVer = this.syncCursor.version || 0;
       const sseUrl = `/api/state/stream?since_ms=${sinceMs}&since_version=${sinceVer}&device_id=${myDeviceId}`;
 

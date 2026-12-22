@@ -46,55 +46,82 @@ const DEFAULT_STATE = {
 export async function onRequestGet(context: { request: Request; env: D1Env }) {
   const { request, env } = context;
 
-  // 1. Try fetching from Cloudflare D1 Database if bound
-  if (env.DB) {
-    try {
-      await ensureRealtimeSchema(env.DB);
-
-      const row = await env.DB.prepare(
-        'SELECT data, version, updated_at FROM simantri_state WHERE id = ?'
-      ).bind('master').first();
-
-      if (row && row.data) {
-        const parsed = JSON.parse(row.data);
-        const version = Number(row.version) || parsed.version || 1;
-        const lastUpdated = row.updated_at || parsed.lastUpdated || new Date().toISOString();
-        const updatedAtMs = toEpochMs(lastUpdated, Date.now());
-        const etag = buildEtag(version, updatedAtMs);
-
-        if (isIfNoneMatchHit(request, etag)) {
-          return createNotModifiedResponse(etag, version, updatedAtMs);
-        }
-
-        parsed.version = version;
-        parsed.lastUpdated = lastUpdated;
-        return new Response(
-          JSON.stringify({ success: true, data: parsed, version, updatedAtMs, etag }),
-          {
-            status: 200,
-            headers: {
-              ...NO_STORE_HEADERS,
-              ETag: etag,
-              'X-Sync-Version': String(version),
-              'X-Sync-Timestamp-Ms': String(updatedAtMs),
-            },
-          }
-        );
-      }
-    } catch (err: any) {
-      console.warn('[D1 Pages Function Error]:', err?.message);
-    }
+  if (!env.DB) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        code: 'D1_UNAVAILABLE',
+        message: 'Database cloud (Cloudflare D1) belum terhubung pada deployment ini.',
+      }),
+      { status: 503, headers: NO_STORE_HEADERS }
+    );
   }
 
-  // 2. Fallback to default state if D1 not yet populated or bound
-  return new Response(JSON.stringify({ success: true, data: DEFAULT_STATE }), {
-    status: 200,
-    headers: NO_STORE_HEADERS,
-  });
+  try {
+    await ensureRealtimeSchema(env.DB);
+
+    const row = await env.DB.prepare(
+      'SELECT data, version, updated_at FROM simantri_state WHERE id = ?'
+    ).bind('master').first();
+
+    if (row && row.data) {
+      const parsed = JSON.parse(row.data);
+      const version = Number(row.version) || parsed.version || 1;
+      const lastUpdated = row.updated_at || parsed.lastUpdated || new Date().toISOString();
+      const updatedAtMs = toEpochMs(lastUpdated, Date.now());
+      const etag = buildEtag(version, updatedAtMs);
+
+      if (isIfNoneMatchHit(request, etag)) {
+        return createNotModifiedResponse(etag, version, updatedAtMs);
+      }
+
+      parsed.version = version;
+      parsed.lastUpdated = lastUpdated;
+      return new Response(
+        JSON.stringify({ success: true, data: parsed, version, updatedAtMs, etag }),
+        {
+          status: 200,
+          headers: {
+            ...NO_STORE_HEADERS,
+            ETag: etag,
+            'X-Sync-Version': String(version),
+            'X-Sync-Timestamp-Ms': String(updatedAtMs),
+          },
+        }
+      );
+    }
+
+    // D1 is connected and healthy, simply not seeded yet
+    return new Response(JSON.stringify({ success: true, data: DEFAULT_STATE, isSeedEmpty: true }), {
+      status: 200,
+      headers: NO_STORE_HEADERS,
+    });
+  } catch (err: any) {
+    console.warn('[D1 Pages Function Error]:', err?.message);
+    return new Response(
+      JSON.stringify({
+        success: false,
+        code: 'D1_READ_ERROR',
+        message: 'Gagal membaca state dari Cloudflare D1: ' + (err?.message || 'Error'),
+      }),
+      { status: 503, headers: NO_STORE_HEADERS }
+    );
+  }
 }
 
 export async function onRequestPost(context: { request: Request; env: D1Env }) {
   const { request, env } = context;
+
+  if (!env.DB) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        code: 'D1_UNAVAILABLE',
+        message: 'Database cloud (Cloudflare D1) belum terhubung. Perubahan gagal disimpan.',
+      }),
+      { status: 503, headers: NO_STORE_HEADERS }
+    );
+  }
 
   try {
     const body: any = await request.json();
@@ -111,28 +138,47 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     body.version = targetVer;
     body.lastUpdated = nowIso;
 
-    if (env.DB) {
-      await ensureRealtimeSchema(env.DB);
-      const dataStr = JSON.stringify(body);
-      await env.DB.batch([
+    await ensureRealtimeSchema(env.DB);
+    const dataStr = JSON.stringify(body);
+    const statements: any[] = [
+      env.DB.prepare(`
+        INSERT INTO simantri_state (id, data, version, updated_at)
+        VALUES ('master', ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          data = excluded.data,
+          version = excluded.version,
+          updated_at = excluded.updated_at
+      `).bind(dataStr, targetVer, nowIso),
+
+      env.DB.prepare(`
+        INSERT INTO app_state_meta (key, version, last_updated)
+        VALUES ('master', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          version = excluded.version,
+          last_updated = excluded.last_updated
+      `).bind(targetVer, nowIso),
+    ];
+
+    if (Array.isArray(body.teachers)) {
+      const txId = `tx_full_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+      statements.push(
         env.DB.prepare(`
           INSERT INTO simantri_state (id, data, version, updated_at)
-          VALUES ('master', ?, ?, ?)
+          VALUES ('teachers', ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             data = excluded.data,
             version = excluded.version,
             updated_at = excluded.updated_at
-        `).bind(dataStr, targetVer, nowIso),
-
+        `).bind(JSON.stringify(body.teachers), targetVer, nowIso),
         env.DB.prepare(`
-          INSERT INTO app_state_meta (key, version, last_updated)
-          VALUES ('master', ?, ?)
-          ON CONFLICT(key) DO UPDATE SET
-            version = excluded.version,
-            last_updated = excluded.last_updated
-        `).bind(targetVer, nowIso),
-      ]);
+          INSERT OR IGNORE INTO sync_delta_log
+            (tx_id, slice, entity_id, action, patch_data, field_timestamps, device_id, tab_id, version, updated_at_ms, updated_at)
+          VALUES (?, 'teachers', NULL, 'PATCH', ?, NULL, 'cloud_sync', 'server', ?, ?, ?)
+        `).bind(txId, JSON.stringify({ mode: 'full', data: body.teachers }), targetVer, nowMs, nowIso)
+      );
     }
+
+    await env.DB.batch(statements);
 
     const etag = buildEtag(targetVer, nowMs);
     return new Response(

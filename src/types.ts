@@ -129,6 +129,12 @@ export interface Teacher {
   isProctor?: boolean; // Penugasan khusus Guru Mapel sebagai Proktor Ujian CBT (Hak operasional teknis CBT)
   isProctorEnabled?: boolean; // Status Izin Akses Pengawas per Guru/GTK (diaktifkan/dinonaktifkan oleh Admin, Operator, atau Proktor)
   supervisorAccess?: boolean; // Izin Pengawas Ujian CBT (alias reaktif)
+  statusAktif?: boolean; // Status aktif akun (true = aktif, false = dinonaktifkan)
+  isActive?: boolean; // Alias status aktif akun untuk kompatibilitas
+  akses?: string[]; // Daftar hak akses ter-normalisasi
+  updatedAt?: string; // Timestamp ISO pembaruan terakhir
+  updatedAtMs?: number; // Timestamp milidetik pembaruan terakhir untuk LWW
+  _fieldTimestamps?: Record<string, number>; // Peta timestamp per-field untuk resolusi konflik
 }
 
 /**

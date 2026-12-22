@@ -18,6 +18,7 @@ import {
   EyeOff,
   ChevronDown,
   ChevronUp,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -31,6 +32,19 @@ import {
 } from '../utils/urlRouter';
 import { LoginFooter } from './LoginFooter';
 import { APP_VERSION_BADGE } from '../constants/version';
+import {
+  fetchLiveTeachersForLogin,
+  findTeacherCandidate,
+  verifyTeacherPassword,
+  isTeacherAccountActive,
+  normalizeUsernameInput,
+  normalizePasswordInput,
+  persistAuthenticatedSession,
+  clearAuthenticatedSessionStorage,
+  logAuthDiagnostic,
+  refreshLocalTeachersCache,
+} from '../utils/teacherAuthNormalizer';
+import { forceCleanCacheAndResync } from '../utils/cacheHygiene';
 
 interface LoginViewProps {
   defaultRole?: 'admin' | 'guru' | 'siswa';
@@ -68,6 +82,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCleaningCache, setIsCleaningCache] = useState(false);
+  const [cacheStatusMsg, setCacheStatusMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Auto-scroll to top on render
@@ -95,12 +111,30 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
 
   const school = state?.schoolInfo;
 
+  const handleCleanCacheAndResync = async () => {
+    setIsCleaningCache(true);
+    setCacheStatusMsg(null);
+    setErrorMsg('');
+    try {
+      const result = await forceCleanCacheAndResync({ preserveSession: false });
+      setCacheStatusMsg({ text: result.message, ok: result.success });
+      showToast(
+        result.success ? 'Cache Dibersihkan' : 'Gagal Membersihkan Cache',
+        result.message,
+        result.success ? 'success' : 'error'
+      );
+    } finally {
+      setIsCleaningCache(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setCacheStatusMsg(null);
 
     const cleanUsername = username.trim();
-    const cleanPassword = password.trim();
+    const cleanPassword = normalizePasswordInput(password);
 
     if (!cleanUsername || !cleanPassword) {
       setErrorMsg('Silakan masukkan Username dan Password Anda.');
@@ -110,80 +144,43 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
     setIsLoading(true);
 
     try {
-      // Direct real-time live lookup: ALWAYS fetch latest state from server to prevent stale state false negatives,
-      // fallback immediately to client state if network is offline or delayed.
-      let currentTeachers: any[] = [];
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500); // 3.5s timeout for ultra-fast fallback
-        const res = await fetch(`/api/state?_t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-          headers: { 'Accept': 'application/json' },
+      // Live Cloud verification first (local cache only allowed when genuinely offline)
+      const liveResult = await fetchLiveTeachersForLogin(state?.teachers, `login-${activePortalRole}`);
+      if (!liveResult.ok) {
+        logAuthDiagnostic(`login-${activePortalRole}:aborted_cloud_error`, {
+          status: liveResult.httpStatus ?? null,
+          source: liveResult.source,
         });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.success && Array.isArray(json.data?.teachers)) {
-            currentTeachers = json.data.teachers;
-          }
-        }
-      } catch (fetchErr) {
-        console.warn('Login state fetch timed out or offline, using local cache fallback:', fetchErr);
+        setErrorMsg(
+          liveResult.errorMessage ||
+            'Tidak dapat terhubung ke server cloud untuk memverifikasi akun. Periksa koneksi Anda lalu coba kembali.'
+        );
+        setIsLoading(false);
+        return;
       }
 
-      // If network fetch failed or returned nothing, try local cached state directly
-      if (!currentTeachers || currentTeachers.length === 0) {
-        const localCached = localStorage.getItem('smantri_cloud_state');
-        if (localCached) {
-          try {
-            const parsed = JSON.parse(localCached);
-            if (parsed && Array.isArray(parsed.teachers)) {
-              currentTeachers = parsed.teachers;
-            }
-          } catch (e) {}
-        }
-      }
+      const currentTeachers = liveResult.teachers;
 
-      // If still empty, fall back to current active client state
-      if (!currentTeachers || currentTeachers.length === 0) {
-        currentTeachers = state?.teachers || [];
-      }
-
-      // Handle complete lack of account data to prevent false negative failures
       if (!currentTeachers || currentTeachers.length === 0) {
         setErrorMsg('Sistem sedang memuat data akun dari cloud. Silakan pastikan koneksi internet Anda aktif dan klik masuk kembali.');
         setIsLoading(false);
         return;
       }
 
-      const inputUser = cleanUsername.toLowerCase();
+      const inputUser = normalizeUsernameInput(cleanUsername);
       const inputPass = cleanPassword;
       const cleanDigitsUser = cleanUsername.replace(/\D/g, '');
 
-      // Strict real-time teacher/admin/staff account match
-      let user: any = null;
+      // 1. REAL-TIME ROLE GUARD: Check if a student attempts to log into Admin or Guru portal
+      const guardStudents =
+        liveResult.studentGuards && liveResult.studentGuards.length > 0
+          ? liveResult.studentGuards
+          : state?.students || [];
 
-      // 1. Find account candidate by username, NIP, or full name
-      const candidate = currentTeachers.find((t: any) => {
-        const u = (t.username || '').toLowerCase().trim();
-        const isAdmin = t.role === 'admin' || t.id === 'tch-admin';
-        const teacherNipDigits = (t.nip || '').replace(/\D/g, '');
-
-        const matchesUser =
-          u === inputUser ||
-          (cleanDigitsUser.length >= 8 && teacherNipDigits === cleanDigitsUser) ||
-          (t.nama && t.nama.toLowerCase().trim() === inputUser) ||
-          (isAdmin && (inputUser === 'adiel' || inputUser === 'admin'));
-
-        return Boolean(matchesUser);
-      });
-
-      // REAL-TIME ROLE GUARD: Check if a student attempts to log into Admin or Guru portal
-      const isStudentAttempt = (state?.students || []).some((s) => {
-        const nisn = (s.nisn || '').trim();
-        const u = (s.examUsername || '').toLowerCase().trim();
-        const nama = (s.nama || '').toLowerCase().trim();
+      const isStudentAttempt = guardStudents.some((s: any) => {
+        const nisn = String(s?.nisn ?? '').trim();
+        const u = normalizeUsernameInput(s?.examUsername);
+        const nama = normalizeUsernameInput(s?.nama);
         return (
           (nisn && nisn === cleanUsername) ||
           (u && u === inputUser) ||
@@ -193,6 +190,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
       });
 
       if (isStudentAttempt) {
+        clearAuthenticatedSessionStorage();
+        logAuthDiagnostic(`login-${activePortalRole}:blocked_student_attempt`, { source: liveResult.source });
         if (activePortalRole === 'admin') {
           setErrorMsg(
             'Akses Ditolak Secara Otomatis! Akun Peserta Didik tidak dapat digunakan di Portal Admin & Operator. Silakan masuk melalui Portal Peserta Didik.'
@@ -205,6 +204,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
         setIsLoading(false);
         return;
       }
+
+      // 2. Find account candidate by normalized username, NIP digits, or full name
+      const candidate = findTeacherCandidate(currentTeachers, cleanUsername);
 
       if (candidate) {
         // REAL-TIME ROLE GUARDS: BLOCK WRONG ROLES FROM CROSS-PORTAL LOGIN
@@ -221,6 +223,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           );
 
           if (!hasAdminAccess) {
+            clearAuthenticatedSessionStorage();
             setErrorMsg(
               'Akses Ditolak Secara Otomatis! Akun Guru/GTK tidak dapat digunakan di Portal Admin & Operator. Silakan masuk melalui Portal Guru & GTK.'
             );
@@ -235,6 +238,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
             !candidate.isTimKesiswaan &&
             !candidate.isWaliKelas;
           if (isStrictAdminOnly) {
+            clearAuthenticatedSessionStorage();
             setErrorMsg(
               'Akses Ditolak Secara Otomatis! Akun Admin/Operator tidak dapat digunakan di Portal Guru & GTK. Silakan masuk melalui Portal Admin & Operator.'
             );
@@ -243,52 +247,59 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           }
         }
 
-        // STRICT PASSWORD CHECK:
-        // If a custom password is set on the account, ONLY that exact custom password passes!
-        // Old passwords or default passwords MUST automatically fail.
-        if (candidate.password && candidate.password.trim() !== '') {
-          if (inputPass === candidate.password.trim()) {
-            user = candidate;
-          }
-        } else {
-          // If no custom password was set yet, fall back to initial default password for that role
-          const isAdmin = candidate.role === 'admin' || candidate.id === 'tch-admin';
-          const isKepsek = candidate.role === 'kepala_sekolah' || candidate.id === 'tch-kepsek';
-          const isOperator = candidate.role === 'operator' || candidate.id === 'tch-operator';
-
-          if (isAdmin && (inputPass === 'admin123' || inputPass === '123456')) {
-            user = candidate;
-          } else if (isKepsek && (inputPass === 'kepsek123' || inputPass === '123456')) {
-            user = candidate;
-          } else if (isOperator && (inputPass === 'operator123' || inputPass === '123456')) {
-            user = candidate;
-          } else if (inputPass === '123456') {
-            user = candidate;
-          }
+        // BLOCK DEACTIVATED ACCOUNTS
+        if (!isTeacherAccountActive(candidate)) {
+          clearAuthenticatedSessionStorage();
+          logAuthDiagnostic(`login-${activePortalRole}:blocked_inactive_account`, { teacherId: candidate.id });
+          setErrorMsg('Akun Anda sedang dinonaktifkan. Hubungi Operator Sekolah.');
+          setIsLoading(false);
+          return;
         }
       }
 
-      // 2. Support default fallback for Kepsek/Operator ONLY if not already defined in teachers table
+      // 3. Verify credentials strictly
+      let user: any = null;
+      if (candidate && verifyTeacherPassword(candidate, inputPass)) {
+        user = candidate;
+      }
+
+      // 4. Support default fallback for Kepsek/Operator ONLY if not yet defined in cloud DB
       if (!user && !candidate) {
-        if (inputUser === 'kepsek' || inputUser === 'erlita' || inputUser === 'kepalasekolah') {
+        const hasKepsekInDb = currentTeachers.some(
+          (t) => t.role === 'kepala_sekolah' || t.id === 'tch-kepsek' || t.isKepalaSekolah
+        );
+        const hasOperatorInDb = currentTeachers.some(
+          (t) => t.role === 'operator' || t.id === 'tch-operator' || t.isOperator
+        );
+
+        if (!hasKepsekInDb && (inputUser === 'kepsek' || inputUser === 'erlita' || inputUser === 'kepalasekolah')) {
           if (inputPass === 'kepsek123' || inputPass === '123456') {
             user = {
               id: 'tch-kepsek',
               nama: school?.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.',
               username: 'kepsek',
               role: 'kepala_sekolah',
+              roles: ['kepala_sekolah'],
+              akses: ['kepala_sekolah'],
+              statusAktif: true,
+              isActive: true,
               nip: school?.nipKepalaSekolah || '19850202 200804 2 003',
               status: 'online',
               mataPelajaran: ['Kepala Sekolah'],
             };
           }
-        } else if (inputUser === 'operator' || inputUser === 'ops' || inputUser === 'operatorsekolah') {
+        } else if (!hasOperatorInDb && (inputUser === 'operator' || inputUser === 'ops' || inputUser === 'operatorsekolah')) {
           if (inputPass === 'operator123' || inputPass === '123456') {
             user = {
               id: 'tch-operator',
               nama: 'Operator Sekolah',
               username: 'operator',
               role: 'operator',
+              roles: ['operator'],
+              akses: ['operator'],
+              statusAktif: true,
+              isActive: true,
+              isOperator: true,
               nip: '-',
               status: 'online',
               mataPelajaran: ['Operator Layanan Akademik'],
@@ -299,16 +310,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
 
       if (user) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        // Ensure user state reflects 'adiel' if that was entered
         const activeUser = inputUser === 'adiel' && user.username !== 'adiel' ? { ...user, username: 'adiel' } : user;
-        
-        // Write to both session and persistent storage to prevent session loss
-        try {
-          sessionStorage.setItem('smantri_user_id', activeUser.id);
-          sessionStorage.setItem('smantri_user_profile', JSON.stringify(activeUser));
-          localStorage.setItem('smantri_user_id', activeUser.id);
-          localStorage.setItem('smantri_user_profile', JSON.stringify(activeUser));
-        } catch (e) {}
+
+        persistAuthenticatedSession(activeUser);
+        if (liveResult.source === 'cloud') {
+          refreshLocalTeachersCache(currentTeachers);
+        }
+
+        logAuthDiagnostic(`login-${activePortalRole}:success`, {
+          teacherId: activeUser.id,
+          role: activeUser.role,
+          source: liveResult.source,
+        });
 
         const forcePortal = isForcePortalAfterLogoutActive();
         clearForcePortalAfterLogoutFlag();
@@ -360,104 +373,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
         }
         onLoginSuccess?.(intendedPath || undefined);
       } else {
+        logAuthDiagnostic(`login-${activePortalRole}:invalid_credentials`, {
+          candidateFound: Boolean(candidate),
+          candidateId: candidate?.id ?? null,
+          source: liveResult.source,
+        });
         setErrorMsg('Username atau Password salah. Periksa kembali huruf besar/kecil atau hubungi Administrator.');
       }
     } catch (err: any) {
-      console.error('Login sync error:', err);
-      // Fallback check against local state
-      const inputUser = cleanUsername.toLowerCase();
-      const inputPass = cleanPassword;
-      let user = state?.teachers?.find((t) => {
-        const u = (t.username || '').toLowerCase().trim();
-        const isAdmin = t.role === 'admin' || t.id === 'tch-admin';
-        const matchesUser = u === inputUser || (isAdmin && (inputUser === 'adiel' || inputUser === 'admin'));
-        if (!matchesUser) return false;
-        return (
-          t.password === inputPass ||
-          (!t.password && inputPass === '123456') ||
-          (isAdmin && (inputPass === 'admin123' || inputPass === 'adiel123' || inputPass === '12345678' || inputPass === (t.password || 'admin123'))) ||
-          (t.role === 'kepala_sekolah' && (inputPass === 'kepsek123' || inputPass === '123456' || inputPass === 'admin123')) ||
-          (t.role === 'operator' && (inputPass === 'operator123' || inputPass === '123456' || inputPass === 'admin123'))
-        );
-      });
-
-      if (!user && (inputUser === 'kepsek' || inputUser === 'erlita' || inputUser === 'kepalasekolah')) {
-        if (inputPass === '123456' || inputPass === 'kepsek123' || inputPass === 'admin123') {
-          user = {
-            id: 'tch-kepsek',
-            nama: school?.kepalaSekolah || 'ERLITA YUANI PUTRI, M.Pd.',
-            username: 'kepsek',
-            role: 'kepala_sekolah',
-            nip: school?.nipKepalaSekolah || '19850202 200804 2 003',
-            status: 'online',
-            mataPelajaran: ['Kepala Sekolah'],
-          };
-        }
-      }
-
-      if (!user && (inputUser === 'operator' || inputUser === 'ops')) {
-        if (inputPass === '123456' || inputPass === 'operator123' || inputPass === 'admin123') {
-          user = {
-            id: 'tch-operator',
-            nama: 'Operator Sekolah',
-            username: 'operator',
-            role: 'operator',
-            nip: '-',
-            status: 'online',
-            mataPelajaran: ['Operator Layanan Akademik'],
-          };
-        }
-      }
-
-      if (user) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        try {
-          sessionStorage.setItem('smantri_user_id', user.id);
-          sessionStorage.setItem('smantri_user_profile', JSON.stringify(user));
-          localStorage.setItem('smantri_user_id', user.id);
-          localStorage.setItem('smantri_user_profile', JSON.stringify(user));
-        } catch (e) {}
-
-        const isKepsekFallback = Boolean(
-          user.role === 'kepala_sekolah' ||
-          user.isKepalaSekolah ||
-          user.roles?.includes?.('kepala_sekolah') ||
-          user.id === 'tch-kepsek' ||
-          user.username === 'kepsek'
-        );
-
-        const forcePortal = isForcePortalAfterLogoutActive();
-        clearForcePortalAfterLogoutFlag();
-
-        const fromState = (location.state as any)?.from?.pathname;
-        const intendedPath = forcePortal ? null : (fromState || sessionStorage.getItem('smantri_intended_path'));
-        sessionStorage.removeItem('smantri_intended_path');
-
-        if (isKepsekFallback) {
-          setSelectedModule('portal');
-          setCurrentView('portal');
-          setCurrentUser(user);
-          navigate('/portal', { replace: true, state: null });
-          showToast('Selamat Datang, Kepala Sekolah!', `Berhasil masuk sebagai ${user.nama}. Silakan akses Portal Supervisi Kepala Sekolah.`, 'success');
-        } else if (!forcePortal && intendedPath && !isPublicAuthPath(intendedPath) && !isPortalPath(intendedPath)) {
-          const route = resolveRouteFromUrl(intendedPath);
-          setSelectedModule(route.module);
-          setCurrentView(route.view);
-          setCurrentUser(user);
-          const target = getPathnameFromModule(route.module, route.view);
-          navigate(target, { replace: true });
-          showToast('Selamat Datang!', `Berhasil masuk sebagai ${user.nama}.`, 'success');
-        } else {
-          setSelectedModule('portal');
-          setCurrentView('dashboard');
-          setCurrentUser(user);
-          navigate('/portal', { replace: true, state: null });
-          showToast('Selamat Datang!', `Berhasil masuk sebagai ${user.nama}. Silakan pilih modul layanan di portal pilihan.`, 'success');
-        }
-        onLoginSuccess?.(intendedPath || undefined);
-      } else {
-        setErrorMsg('Gagal terhubung ke server atau kredensial salah.');
-      }
+      logAuthDiagnostic(`login-${activePortalRole}:exception`, { reason: err?.message || 'unknown_error' });
+      setErrorMsg('Gagal memverifikasi akun. Periksa koneksi jaringan Anda.');
     } finally {
       setIsLoading(false);
     }
@@ -661,8 +586,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
             </button>
           </form>
 
-          {/* Professional Security Notice */}
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center text-[10.5px] text-slate-500 space-y-1">
+          {/* Professional Security Notice & Cache Hygiene */}
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center text-[10.5px] text-slate-500 space-y-2">
+            {cacheStatusMsg && (
+              <div
+                className={`px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                  cacheStatusMsg.ok
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                {cacheStatusMsg.text}
+              </div>
+            )}
             <div className="inline-flex items-center justify-center gap-1.5 text-emerald-800 font-bold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
               <span>Sesi Tab Terisolasi Aman &amp; Profesional</span>
@@ -670,6 +606,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
             <p className="text-slate-500 leading-snug">
               Setiap pembukaan sesi baru atau perangkat lain memerlukan autentikasi resmi demi menjaga keamanan dan keabsahan data SiMantri SMAN 3 Tumijajar.
             </p>
+            <button
+              type="button"
+              onClick={handleCleanCacheAndResync}
+              disabled={isCleaningCache}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-600 hover:text-blue-800 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-60"
+              title="Membersihkan cache lokal usang dan memuat ulang data akun terbaru dari cloud tanpa menghapus antrean sinkronisasi."
+            >
+              <RefreshCw className={`w-3 h-3 ${isCleaningCache ? 'animate-spin' : ''}`} />
+              <span>{isCleaningCache ? 'Membersihkan...' : 'Bersihkan Cache & Sinkron Ulang'}</span>
+            </button>
           </div>
         </motion.div>
       </div>
