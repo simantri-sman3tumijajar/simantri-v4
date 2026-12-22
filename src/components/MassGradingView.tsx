@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAutosave } from '../context/AutosaveContext';
 import { useDeviceDetector } from '../hooks/useDeviceDetector';
 import { Assessment, Student, Submission, ItemScore, AsasVisionScanResult, VisionPrecisionMode } from '../types';
+import { safeParseJsonResponse } from '../utils/safeJson';
 import {
   ScanEye,
   Camera,
@@ -1864,8 +1865,9 @@ export const MassGradingView: React.FC = () => {
           }),
         });
 
-        const json = await res.json();
-        if (json.success && json.result) {
+        const parsed = await safeParseJsonResponse(res, 'AI Vision');
+        const json = parsed.data;
+        if (parsed.ok && json?.success && json.result) {
           const resData = json.result;
           resData.capaianKompetensi = sanitizeCapaianKompetensi(
             resData.capaianKompetensi,

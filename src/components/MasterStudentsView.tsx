@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student } from '../types';
+import { safeParseJsonResponse } from '../utils/safeJson';
 import {
   Users,
   Plus,
@@ -514,8 +515,9 @@ export const MasterStudentsView: React.FC = () => {
         }),
       });
 
-      const json = await res.json();
-      if (json.success && json.students?.length > 0) {
+      const parsed = await safeParseJsonResponse(res, 'AI Vision OCR');
+      const json = parsed.data;
+      if (parsed.ok && json?.success && json.students?.length > 0) {
         const mapped: Student[] = json.students.map((s: any, idx: number) => {
           const rawKelas = String(s.kelas || defaultTargetClass).trim();
           const officialKelas = findOfficialClassName(rawKelas, state.classes);
@@ -539,7 +541,8 @@ export const MasterStudentsView: React.FC = () => {
         );
       } else {
         const userFriendlyMsg =
-          json.message ||
+          parsed.error ||
+          json?.message ||
           'AI Vision sedang mengalami antrian beban tinggi. Silakan coba kembali atau gunakan fitur Impor Excel.';
         showToast('Kendala AI Vision', userFriendlyMsg, 'warning');
       }

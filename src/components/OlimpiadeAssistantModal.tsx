@@ -3,6 +3,7 @@ import { Award, FileText, LayoutGrid, Sparkles, Copy, Check, Download, Send, X, 
 import { useApp } from '../context/AppContext';
 import jsPDF from 'jspdf';
 import { AutoResizeTextarea } from './AutoResizeTextarea';
+import { safeParseJsonResponse } from '../utils/safeJson';
 
 interface OlimpiadeAssistantModalProps {
   isOpen: boolean;
@@ -85,8 +86,9 @@ Anda adalah seorang AI Administration & Communications Specialist yang bertugas 
         }),
       });
 
-      const json = await res.json();
-      if (json.success && json.result?.generatedText) {
+      const parsed = await safeParseJsonResponse(res, 'AI Generator');
+      const json = parsed.data;
+      if (parsed.ok && json?.success && json.result?.generatedText) {
         setGeneratedResult(json.result.generatedText);
       } else {
         // Fallback precise structured template engine matching prompt requirements exactly

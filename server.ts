@@ -6419,6 +6419,18 @@ async function startServer() {
   // Use Vite middleware whenever not explicitly in production
   const isDev = process.env.NODE_ENV !== 'production';
 
+  // Guarantee every unmatched /api/* request (GET/POST/DELETE/PUT/PATCH) returns JSON, NEVER Vite/SPA HTML
+  app.all('/api/*', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    return res.status(404).json({
+      success: false,
+      message: `Endpoint API ${req.method} ${req.path} tidak ditemukan.`,
+      error: 'Endpoint API tidak ditemukan',
+    });
+  });
+
   if (isDev) {
     try {
       const { createServer: createViteServer } = await import('vite');
@@ -6447,7 +6459,7 @@ async function startServer() {
     }
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) {
-        return res.status(404).json({ error: 'Endpoint API tidak ditemukan' });
+        return res.status(404).json({ success: false, message: 'Endpoint API tidak ditemukan', error: 'Endpoint API tidak ditemukan' });
       }
       if (req.path.startsWith('/__aistudio')) {
         return next();

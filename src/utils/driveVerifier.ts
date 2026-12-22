@@ -1,3 +1,5 @@
+import { safeParseJsonResponse } from './safeJson';
+
 export interface DriveLinkVerificationResult {
   url: string;
   folderId: string | null;
@@ -65,8 +67,9 @@ export async function verifyGoogleDriveLink(url: string): Promise<DriveLinkVerif
     });
 
     if (res.ok) {
-      const json = await res.json();
-      if (json && json.success && json.result) {
+      const parsed = await safeParseJsonResponse(res, 'verifikasi Drive');
+      const json = parsed.data;
+      if (parsed.ok && json && json.success && json.result) {
         return json.result;
       }
     }

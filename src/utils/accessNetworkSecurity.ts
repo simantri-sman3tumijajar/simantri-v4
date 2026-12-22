@@ -1,4 +1,5 @@
 import { CbtDeviceFingerprint, CbtGeofenceConfig } from '../types/cbtSecurity';
+import { safeParseJsonResponse } from './safeJson';
 
 /**
  * 1. Geofencing: Haversine Formula untuk mengukur jarak fisik siswa ke sekolah
@@ -370,9 +371,10 @@ export async function verifyServerNetworkIntegrity(): Promise<{
       },
     });
     if (res.ok) {
-      const json = await res.json();
+      const parsed = await safeParseJsonResponse(res, 'verifikasi jaringan');
+      const json = parsed.data;
       const clientEnd = Date.now();
-      if (json && json.success) {
+      if (parsed.ok && json && json.success) {
         const serverTs = Number(json.timestamp) || clientEnd;
         const rttHalf = Math.round((clientEnd - clientStart) / 2);
         const offsetMs = serverTs - (clientEnd - rttHalf);

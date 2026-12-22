@@ -41,6 +41,7 @@ import {
   saveStateToIndexedDB,
   getStateFromIndexedDB,
 } from '../utils/safeStorage';
+import { safeParseJsonResponse } from '../utils/safeJson';
 import {
   normalizeTeacherRecord,
   isTeacherAccountActive,
@@ -2710,10 +2711,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Seed initial presence from server endpoint too for Express-only / local networks
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      fetch(`/api/teachers/presence?_t=${Date.now()}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((json) => {
-          if (json?.success && json.records && typeof json.records === 'object') {
+      fetch(`/api/teachers/presence?_t=${Date.now()}`, { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then((r) => safeParseJsonResponse(r, 'kehadiran'))
+        .then((parsed) => {
+          const json = parsed.data;
+          if (parsed.ok && json?.success && json.records && typeof json.records === 'object') {
             applyLivePresenceMap(json.records);
           }
         })
@@ -3314,9 +3316,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      const res = await fetch(`/api/teachers/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const executeDeleteWithFallback = async (
+        url: string,
+        init: RequestInit,
+        fallbackSlices: Array<{ slice: string; data?: any; delta?: any }>,
+        label: string
+      ) => {
+        const res = await fetch(url, {
+          cache: 'no-store',
+          ...init,
+          headers: { Accept: 'application/json', ...(init.headers || {}) },
+        });
+        const parsed = await safeParseJsonResponse(res, label);
+        if (parsed.ok && parsed.data?.success) return parsed;
+        if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+          let lastResult = parsed;
+          for (const f of fallbackSlices) {
+            const pRes = await fetch('/api/state/patch', {
+              method: 'POST',
+              cache: 'no-store',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                slice: f.slice,
+                ...(f.delta ? { delta: f.delta } : {}),
+                ...(f.data !== undefined ? { data: f.data } : {}),
+                deviceId: crossTabSyncEngine.getDeviceId(),
+                tabId: crossTabSyncEngine.getTabId(),
+                updatedAtMs: Date.now(),
+              }),
+            });
+            lastResult = await safeParseJsonResponse(pRes, label);
+            if (!lastResult.ok || !lastResult.data?.success) return lastResult;
+          }
+          return lastResult;
+        }
+        return parsed;
+      };
+
+      const parsed = await executeDeleteWithFallback(
+        `/api/teachers/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        [
+          { slice: 'teachers', delta: { mode: 'delta', deletedIds: [id] } },
+          { slice: 'meta', data: { deletedIds: updatedDeleted } },
+        ],
+        'server penghapusan guru'
+      );
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...updatedDeleted, ...(cleanData.deletedIds || [])]));
@@ -3328,7 +3375,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Gagal menghapus akun guru di server.');
+        throw new Error(parsed.error || json?.message || 'Gagal menghapus akun guru di server.');
       }
     } catch (err: any) {
       console.error('[deleteTeacher Error]:', err);
@@ -3360,11 +3407,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch('/api/teachers/delete-batch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ ids: Array.from(idSet) }),
       });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan batch guru');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'teachers',
+            delta: { mode: 'delta', deletedIds: Array.from(idSet) },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan batch guru');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...updatedDeleted, ...(cleanData.deletedIds || [])]));
@@ -3376,7 +3440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus batch guru.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus batch guru.');
       }
     } catch (err: any) {
       console.error('[deleteTeachersBatch Error]:', err);
@@ -3488,13 +3552,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      // 2. Direct REST controller delete execution
       const res = await fetch(`/api/assessments/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'Accept': 'application/json' },
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
       });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan asesmen');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'assessments',
+            delta: { mode: 'delta', deletedIds: [id] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan asesmen');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -3506,11 +3586,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus data asesmen.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus data asesmen.');
       }
     } catch (err: any) {
       console.error('[deleteAssessment Error]:', err);
-      // Rollback on failure
       stateRef.current = previousState;
       setState(previousState);
       persistLocalState(previousState);
@@ -3537,11 +3616,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch('/api/assessments/delete-batch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ ids }),
       });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan batch asesmen');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'assessments',
+            delta: { mode: 'delta', deletedIds: ids },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan batch asesmen');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -3553,7 +3649,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Gagal menghapus batch asesmen.');
+        throw new Error(parsed.error || json?.message || 'Gagal menghapus batch asesmen.');
       }
     } catch (err: any) {
       console.error('[deleteAssessmentsBatch Error]:', err);
@@ -3582,8 +3678,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (s) => s.id !== submissionKey && s.studentId !== submissionKey && s.studentName !== submissionKey
     );
 
+    const updatedTargetAsm = { ...targetAsm, submissions: filteredSubs };
     const updatedAssessments = (cur.assessments || []).map((a) =>
-      a.id === assessmentId ? { ...a, submissions: filteredSubs } : a
+      a.id === assessmentId ? updatedTargetAsm : a
     );
 
     const newState = { ...cur, version: (cur.version || 1) + 1, assessments: updatedAssessments };
@@ -3595,10 +3692,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch(
         `/api/assessments/${encodeURIComponent(assessmentId)}/submissions/${encodeURIComponent(submissionKey)}`,
-        { method: 'DELETE', headers: { 'Accept': 'application/json' } }
+        { method: 'DELETE', cache: 'no-store', headers: { Accept: 'application/json' } }
       );
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan hasil koreksi');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'assessments',
+            delta: { mode: 'delta', upserts: [updatedTargetAsm] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan hasil koreksi');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           stateRef.current = cleanData;
@@ -3609,11 +3722,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal memproses penghapusan data koreksi.');
+        throw new Error(parsed.error || json?.message || 'Server gagal memproses penghapusan data koreksi.');
       }
     } catch (err: any) {
       console.error('[deleteSubmission Error]:', err);
-      // Rollback state on failure
       stateRef.current = previousState;
       setState(previousState);
       persistLocalState(previousState);
@@ -3791,9 +3903,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      const res = await fetch(`/api/students/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const res = await fetch(`/api/students/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan siswa');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'students',
+            delta: { mode: 'delta', deletedIds: [id] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan siswa');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -3805,7 +3937,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus data siswa.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus data siswa.');
       }
     } catch (err: any) {
       console.error('[deleteStudent Error]:', err);
@@ -3836,11 +3968,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch('/api/students/delete-batch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ ids }),
       });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan batch siswa');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'students',
+            delta: { mode: 'delta', deletedIds: ids },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan batch siswa');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -3852,7 +4001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus data siswa batch.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus data siswa batch.');
       }
     } catch (err: any) {
       console.error('[deleteStudentsBatch Error]:', err);
@@ -3934,9 +4083,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      const res = await fetch(`/api/classes/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const res = await fetch(`/api/classes/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan kelas');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'classes',
+            delta: { mode: 'delta', deletedIds: [id] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan kelas');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -3948,7 +4117,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Gagal menghapus kelas di server.');
+        throw new Error(parsed.error || json?.message || 'Gagal menghapus kelas di server.');
       }
     } catch (err: any) {
       console.error('[deleteClass Error]:', err);
@@ -4098,9 +4267,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const res = await fetch(`/api/subjects/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const res = await fetch(`/api/subjects/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan mata pelajaran');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'subjects',
+            delta: { mode: 'delta', deletedIds: [id] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan mata pelajaran');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           cleanData.deletedIds = Array.from(new Set([...newDeletedIds, ...(cleanData.deletedIds || [])]));
@@ -4112,7 +4301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Gagal menghapus mata pelajaran di server.');
+        throw new Error(parsed.error || json?.message || 'Gagal menghapus mata pelajaran di server.');
       }
     } catch (err: any) {
       console.error('[deleteSubject Error]:', err);
@@ -4497,11 +4686,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch('/api/subjects/delete-batch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ ids }),
       });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan batch mata pelajaran');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'subjects',
+            delta: { mode: 'delta', deletedIds: ids },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan batch mata pelajaran');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           stateRef.current = cleanData;
@@ -4512,7 +4718,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus batch mata pelajaran.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus batch mata pelajaran.');
       }
     } catch (err: any) {
       console.error('[deleteSubjectsBatch Error]:', err);
@@ -4645,9 +4851,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      const res = await fetch(`/api/feedbacks/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const res = await fetch(`/api/feedbacks/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      let parsed = await safeParseJsonResponse(res, 'server penghapusan umpan balik');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'feedbacks',
+            delta: { mode: 'delta', deletedIds: [id] },
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server penghapusan umpan balik');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         if (json.data) {
           const cleanData = normalizeStateSubjects(json.data as AppState);
           stateRef.current = cleanData;
@@ -4658,7 +4884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (callback) callback(true);
         return true;
       } else {
-        throw new Error(json?.message || 'Server gagal menghapus feedback.');
+        throw new Error(parsed.error || json?.message || 'Server gagal menghapus feedback.');
       }
     } catch (err: any) {
       console.error('[deleteFeedback Error]:', err);
@@ -4682,17 +4908,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncChannelRef.current?.postMessage({ type: 'STATE_UPDATED' });
 
     try {
-      const res = await fetch('/api/feedbacks', { method: 'DELETE' });
-      const json = await res.json();
-      if (res.ok && json && json.success) {
+      const res = await fetch('/api/feedbacks', {
+        method: 'DELETE',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      let parsed = await safeParseJsonResponse(res, 'server reset umpan balik');
+      if (parsed.isHtml || parsed.status === 404 || parsed.status === 405 || parsed.status === 501) {
+        const pRes = await fetch('/api/state/patch', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            slice: 'feedbacks',
+            data: [],
+            deviceId: crossTabSyncEngine.getDeviceId(),
+            tabId: crossTabSyncEngine.getTabId(),
+            updatedAtMs: Date.now(),
+          }),
+        });
+        parsed = await safeParseJsonResponse(pRes, 'server reset umpan balik');
+      }
+      const json = parsed.data;
+      if (parsed.ok && json && json.success) {
         showToast('Umpan Balik Direset', 'Seluruh data umpan balik guru berhasil direset ke semula.', 'success');
         return true;
       }
-      throw new Error(json?.message || 'Server gagal mereset feedback.');
+      throw new Error(parsed.error || json?.message || 'Server gagal mereset feedback.');
     } catch (err: any) {
       console.error('[clearAllFeedbacks Error]:', err);
-      showToast('Umpan Balik Direset', 'Data umpan balik lokal berhasil dibersihkan ke semula.', 'success');
-      return true;
+      stateRef.current = previousState;
+      setState(previousState);
+      persistLocalState(previousState);
+      showToast('Gagal Mereset', err.message || 'Tidak dapat mereset umpan balik di server.', 'error');
+      return false;
     }
   };
 
@@ -5277,9 +5526,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch (e) {}
       }
 
-      const res = await fetch('/api/state/reset', { method: 'POST' });
-      const json = await res.json();
-      if (json.success && json.data) {
+      const res = await fetch('/api/state/reset', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const parsed = await safeParseJsonResponse(res, 'server reset data');
+      const json = parsed.data;
+      if (parsed.ok && json?.success && json.data) {
         stateRef.current = json.data;
         setState(json.data);
         persistLocalState(json.data);
@@ -5287,6 +5541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('Reset Selesai', 'Seluruh data sistem dan sesi live proktor berhasil dikosongkan ke 0.', 'success');
         return true;
       }
+      showToast('Gagal Reset', parsed.error || json?.message || 'Server gagal mengosongkan data.', 'error');
       return false;
     } catch (err) {
       console.error('Reset failed:', err);

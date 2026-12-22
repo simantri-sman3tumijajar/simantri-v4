@@ -19,6 +19,7 @@ import { MCQQuestionItem, QuestionModelType, MatrixRowItem, MatchingPairItem } f
 import { QuestionFormattingToolbar } from './QuestionFormattingToolbar';
 import { InlineFormattedInput } from './InlineFormattedInput';
 import { AutoResizeTextarea } from './AutoResizeTextarea';
+import { safeParseJsonResponse } from '../utils/safeJson';
 
 interface DynamicQuestionEditorProps {
   question: MCQQuestionItem;
@@ -140,12 +141,13 @@ export const DynamicQuestionEditor: React.FC<DynamicQuestionEditorProps> = ({
         }),
       });
 
-      const data = await res.json();
-      if (data.success && data.explanation) {
+      const parsed = await safeParseJsonResponse(res, 'server AI');
+      const data = parsed.data;
+      if (parsed.ok && data?.success && data.explanation) {
         updateQuestion({ penjelasan: data.explanation });
         showToast?.('Pembahasan Berhasil Dibuat', 'Penjelasan jawaban akurat telah di-generate. Anda dapat meninjau dan mengeditnya.', 'success');
       } else {
-        throw new Error(data.message || 'Gagal menghasilkan pembahasan');
+        throw new Error(parsed.error || data?.message || 'Gagal menghasilkan pembahasan');
       }
     } catch (err: any) {
       console.error('Error generating explanation:', err);

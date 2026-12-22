@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAutosave } from '../context/AutosaveContext';
 import { Assessment, EssayRubricItem, MCQQuestionItem, ReadingPassage } from '../types';
+import { safeParseJsonResponse } from '../utils/safeJson';
 import {
   X,
   Sparkles,
@@ -958,10 +959,11 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         body: JSON.stringify(bodyPayload),
       });
 
-      const json = await res.json();
+      const parsed = await safeParseJsonResponse(res, 'server AI');
+      const json = parsed.data;
       clearInterval(progressTimer);
       setAiProgressPercent(100);
-      if (res.ok && json.success && json.result) {
+      if (parsed.ok && json?.success && json.result) {
         const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
           successTitle: 'Soal Berhasil Dibuat!',
         });
@@ -977,7 +979,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         if (jenis === 'DSMART') {
           showToast('50 Soal DSMART Terpasang', "50 Soal Simulasi D'SMART Lampung (Literasi, Numerasi, Pra Kampus, Karakter) telah terpasang presisi.", 'success');
         } else {
-          showToast('Gagal Membuat Soal', json.message || 'Respons AI tidak lengkap.', 'error');
+          showToast('Gagal Membuat Soal', parsed.error || json?.message || 'Respons AI tidak lengkap.', 'error');
         }
       }
     } catch (err: any) {
@@ -1099,10 +1101,11 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         }),
       });
 
-      const json = await res.json();
+      const parsed = await safeParseJsonResponse(res, 'server AI');
+      const json = parsed.data;
       clearInterval(progressTimer);
       setAiProgressPercent(100);
-      if (res.ok && json.success && json.result) {
+      if (parsed.ok && json?.success && json.result) {
         const { mcqAdded, essayAdded } = applyExtractedExamData(json.result, {
           successTitle: 'Soal Berhasil Dirancang!',
         });
@@ -1111,7 +1114,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
           showToast('Soal Belum Terbentuk', 'Server AI tidak mengembalikan daftar soal dari materi tersebut.', 'warning');
         }
       } else {
-        showToast('Gagal Merancang Soal', json.message || 'Respons AI tidak lengkap.', 'error');
+        showToast('Gagal Merancang Soal', parsed.error || json?.message || 'Respons AI tidak lengkap.', 'error');
       }
     } catch (err: any) {
       clearInterval(progressTimer);
@@ -1174,9 +1177,9 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
                 targetQuestionCount: jenis === 'ASTS' ? essayCount : mcqCount,
               }),
             });
-            if (res.ok) {
-              const json = await res.json();
-              if (json.success && json.result && ((json.result.mcqQuestions?.length ?? 0) > 0 || (json.result.essayRubrik?.length ?? 0) > 0)) {
+            const parsed = await safeParseJsonResponse(res, 'server AI');
+            const json = parsed.data;
+            if (parsed.ok && json?.success && json.result && ((json.result.mcqQuestions?.length ?? 0) > 0 || (json.result.essayRubrik?.length ?? 0) > 0)) {
                 // Keep deterministic result if it extracted MORE items, and only backfill missing keys/items from AI
                 const aiRes = json.result;
                 if (!mergedResult) {
@@ -1206,7 +1209,6 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
                   }
                 }
               }
-            }
           } catch {
             // Silently keep client-parsed results if offline / Cloudflare Edge
           }

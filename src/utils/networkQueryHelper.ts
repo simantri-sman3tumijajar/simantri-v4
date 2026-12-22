@@ -1,3 +1,5 @@
+import { safeParseJsonResponse } from './safeJson';
+
 export const STRICT_PAGE_LIMIT = 10;
 
 export interface PaginatedResponse<T> {
@@ -66,11 +68,11 @@ export async function fetchPaginatedCollection<T extends Record<string, any>>(
     signal: options?.signal,
   });
 
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} saat memuat ${collectionName}`);
+  const parsed = await safeParseJsonResponse(res, `data ${collectionName}`);
+  if (!parsed.ok) {
+    throw new Error(parsed.error || `HTTP ${res.status} saat memuat ${collectionName}`);
   }
-
-  const payload = await res.json();
+  const payload = parsed.data;
   const rawItems: T[] = Array.isArray(payload?.items) ? payload.items.slice(0, STRICT_PAGE_LIMIT) : [];
   const items =
     options?.fields && options.fields.length > 0

@@ -13,6 +13,7 @@
 import { SyncEvent, SyncEventListener, RealtimeProviderType, SyncCursor, DeltaPatchPayload } from './types';
 import { crossTabSyncEngine } from './crossTabSync';
 import { subscribeStoreRecord, upsertStoreRecord, StoreUnsubscribe } from '../../utils/localRealtimeStore';
+import { safeParseJsonResponse } from '../../utils/safeJson';
 
 const CURSOR_STORAGE_KEY = 'simantri_sync_cursor_v1';
 
@@ -449,7 +450,17 @@ export class CloudRealtimeSyncEngine {
         };
       }
 
-      const json = await res.json();
+      const parsed = await safeParseJsonResponse(res, 'sync delta');
+      const json = parsed.data;
+      if (!parsed.ok || !json) {
+        return {
+          notModified: true,
+          requiresBootstrap: false,
+          version: this.syncCursor.version,
+          updatedAtMs: this.syncCursor.lastSyncedAtMs,
+          events: [],
+        };
+      }
       const respEtag = res.headers.get('ETag') || json.etag;
       const respVer = Number(json.version) || this.syncCursor.version;
       const respMs = Number(json.updatedAtMs) || Date.now();

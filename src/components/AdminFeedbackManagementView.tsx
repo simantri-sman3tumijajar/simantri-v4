@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { TeacherFeedback } from '../types';
 import { formatIndonesianDate } from '../utils/dateUtils';
+import { safeParseJsonResponse } from '../utils/safeJson';
 import {
   Inbox,
   MessageSquare,
@@ -266,8 +267,9 @@ export const AdminFeedbackManagementView: React.FC = () => {
         body: JSON.stringify(payload),
       });
 
-      const json = await res.json();
-      if (json.success && json.result) {
+      const parsed = await safeParseJsonResponse(res, 'generator AI');
+      const json = parsed.data;
+      if (parsed.ok && json?.success && json.result) {
         setSynthesisResult(json.result);
         showToast(
           'Rangkaian Tanggapan Berhasil Dibuat!',
@@ -275,7 +277,7 @@ export const AdminFeedbackManagementView: React.FC = () => {
           'success'
         );
       } else {
-        showToast('Kendala AI Generator', json.message || 'Gagal merangkai masukan dengan AI.', 'error');
+        showToast('Kendala AI Generator', parsed.error || json?.message || 'Gagal merangkai masukan dengan AI.', 'error');
       }
     } catch (err: any) {
       console.error('Synthesize Error:', err);

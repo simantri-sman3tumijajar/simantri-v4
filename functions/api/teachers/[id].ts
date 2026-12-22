@@ -8,6 +8,10 @@ import {
   buildEtag,
 } from '../_syncHelper';
 
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
+}
+
 export async function onRequestDelete(context: { request: Request; params: { id?: string }; env: D1Env }) {
   const { params, env } = context;
   const id = String(params?.id || '').trim();
