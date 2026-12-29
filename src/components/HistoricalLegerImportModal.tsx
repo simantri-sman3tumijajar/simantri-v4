@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Upload,
@@ -41,6 +41,13 @@ export const HistoricalLegerImportModal: React.FC<HistoricalLegerImportModalProp
 
   const [tahunAjaranAsal, setTahunAjaranAsal] = useState(state.schoolInfo?.tahunAjaranAktif || '2025/2026');
   const [semesterAsal, setSemesterAsal] = useState<'Ganjil' | 'Genap'>(state.schoolInfo?.semesterAktif || 'Ganjil');
+
+  useEffect(() => {
+    if (isOpen) {
+      if (state.schoolInfo?.tahunAjaranAktif) setTahunAjaranAsal(state.schoolInfo.tahunAjaranAktif);
+      if (state.schoolInfo?.semesterAktif) setSemesterAsal(state.schoolInfo.semesterAktif);
+    }
+  }, [isOpen, state.schoolInfo?.tahunAjaranAktif, state.schoolInfo?.semesterAktif]);
   const [defaultTargetKelas, setDefaultTargetKelas] = useState(currentClass || 'ALL');
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);

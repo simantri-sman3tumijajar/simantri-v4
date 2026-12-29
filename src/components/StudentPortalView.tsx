@@ -396,7 +396,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onBack, in
     setTokenError(null);
     setSelectedExamId('');
     scrollToTop({ smooth: true });
-    showToast('Berhasil keluar dari akun peserta didik.', 'info');
+    showToast('Anda telah keluar dari akun peserta didik SiMantri.', 'info');
   };
 
   // Active Exam Selection in Dashboard (linked to real-time schedules)

@@ -597,7 +597,7 @@ export const MasterStudentsView: React.FC = () => {
               ? 'Daftar seluruh siswa binaan per rombel, identitas NISN, dan data murid asuh bimbingan konseling'
               : isAdmin
               ? 'Kelola data siswa, impor dari file Excel, atau pindai dokumen absensi via Gemini AI Vision'
-              : 'Daftar nama dan identitas siswa yang terdaftar di sistem asesmen (Dikelola oleh Admin)'}
+              : 'Daftar nama dan identitas siswa yang terdaftar di sistem SiMantri (Dikelola oleh Admin)'}
           </p>
         </div>
 

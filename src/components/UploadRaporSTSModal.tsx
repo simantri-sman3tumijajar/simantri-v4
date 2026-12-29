@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student, Assessment, Submission } from '../types';
 import {
@@ -122,6 +122,13 @@ export const UploadRaporSTSModal: React.FC<UploadRaporSTSModalProps> = ({
   const [targetTahunAjaran, setTargetTahunAjaran] = useState<string>(() => {
     return school.tahunAjaranAktif || '2026/2027';
   });
+
+  useEffect(() => {
+    if (isOpen) {
+      if (school.semesterAktif) setTargetSemester(school.semesterAktif);
+      if (school.tahunAjaranAktif) setTargetTahunAjaran(school.tahunAjaranAktif);
+    }
+  }, [isOpen, school.semesterAktif, school.tahunAjaranAktif]);
   const [kktpTarget, setKktpTarget] = useState<number>(() => {
     const sbj = state.subjects.find((s) => s.nama.toLowerCase() === targetSubject.toLowerCase());
     return sbj?.kktp ?? 75;

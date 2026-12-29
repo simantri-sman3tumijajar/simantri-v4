@@ -477,7 +477,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ defaultRole = 'guru', onBa
           <p className="text-[11px] text-slate-300 font-medium">
             {activePortalRole === 'admin'
               ? 'Akses Terpusat Pengelola Sistem, Database & Kurikulum'
-              : 'Pusat Asesmen Pembelajaran, Rapor STS & Supervisi Akademik'}
+              : 'Sistem Informasi Akademik, Absensi, Penilaian & Supervisi'}
           </p>
         </motion.div>
       </div>

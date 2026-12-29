@@ -87,7 +87,7 @@ export const LitNumStatusModal: React.FC<LitNumStatusModalProps> = ({
                   isManualDisabled ? 'text-rose-600' : 'text-amber-700'
                 }`}
               />
-              <span>Pemberitahuan Sistem Asesmen:</span>
+              <span>Pemberitahuan Sistem SiMantri:</span>
             </div>
             <p className="text-xs sm:text-sm font-bold leading-relaxed">
               "{validation.modalMessage}"

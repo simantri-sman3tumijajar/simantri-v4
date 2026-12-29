@@ -1799,15 +1799,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 evt.payload.data,
                 evt.metadata
               );
+              let resolvedSliceData =
+                targetSlice === 'teachers' && Array.isArray(mergedSlice)
+                  ? mergeTeachersWithPresence(mergedSlice)
+                  : mergedSlice;
+
+              // Server-wins guard for active academic period (immune to client clock skew across devices)
+              if (targetSlice === 'schoolInfo' && resolvedSliceData && typeof resolvedSliceData === 'object') {
+                const remoteFields =
+                  evt.payload.delta?.changedFields ||
+                  (evt.payload.data && typeof evt.payload.data === 'object' ? evt.payload.data : null);
+                const incomingYear = remoteFields?.tahunAjaranAktif;
+                const incomingSem = remoteFields?.semesterAktif;
+                const remoteVer = Number(evt.metadata?.version) || 0;
+                const localVer = Number(nextState.version) || 0;
+                if (remoteVer >= localVer) {
+                  if (typeof incomingYear === 'string' && incomingYear.trim()) {
+                    resolvedSliceData = {
+                      ...resolvedSliceData,
+                      tahunAjaranAktif: incomingYear.trim().replace(/\s*[-\/]\s*/g, '/'),
+                    };
+                  }
+                  if (typeof incomingSem === 'string' && incomingSem.trim()) {
+                    const low = incomingSem.trim().toLowerCase();
+                    resolvedSliceData = {
+                      ...resolvedSliceData,
+                      semesterAktif: low.includes('genap') || low === '2' ? 'Genap' : 'Ganjil',
+                    };
+                  }
+                }
+              }
+
               nextState = {
                 ...nextState,
-                [targetSlice]:
-                  targetSlice === 'teachers' && Array.isArray(mergedSlice)
-                    ? mergeTeachersWithPresence(mergedSlice)
-                    : mergedSlice,
+                [targetSlice]: resolvedSliceData,
               };
             }
           }
+          const prevYear = stateRef.current?.schoolInfo?.tahunAjaranAktif;
+          const prevSem = stateRef.current?.schoolInfo?.semesterAktif;
           nextState = normalizeStateSubjects(
             deduplicateAppState(
               migrateLegacyStateTimestamps({
@@ -1820,6 +1850,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stateRef.current = nextState;
           setState(nextState);
           persistLocalState(nextState);
+          if (
+            typeof window !== 'undefined' &&
+            (nextState.schoolInfo?.tahunAjaranAktif !== prevYear ||
+              nextState.schoolInfo?.semesterAktif !== prevSem)
+          ) {
+            window.dispatchEvent(
+              new CustomEvent('simantri:period-changed', {
+                detail: {
+                  tahunAjaranAktif: nextState.schoolInfo?.tahunAjaranAktif,
+                  semesterAktif: nextState.schoolInfo?.semesterAktif,
+                  source: 'cloud_delta',
+                },
+              })
+            );
+          }
           const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
           setLastSyncTime(timeNow);
           safeSetItem('smantri_last_synced_time', timeNow);
@@ -2752,16 +2797,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setState(normalized);
         persistLocalState(normalized);
       } else {
+        const prevPeriodYear = cur.schoolInfo?.tahunAjaranAktif;
+        const prevPeriodSem = cur.schoolInfo?.semesterAktif;
         const mergedSlice = applyDeltaToSlice(
           (cur as any)[slice],
           delta,
           data,
           event.metadata
         );
-        const nextSliceData =
+        let nextSliceData =
           slice === 'teachers' && Array.isArray(mergedSlice)
             ? mergeTeachersWithPresence(mergedSlice)
             : mergedSlice;
+
+        // Server-wins guard for active academic period so clock skew can never block period switches
+        if (slice === 'schoolInfo' && nextSliceData && typeof nextSliceData === 'object') {
+          const remoteFields =
+            delta?.changedFields || (data && typeof data === 'object' ? data : null);
+          const incomingYear = remoteFields?.tahunAjaranAktif;
+          const incomingSem = remoteFields?.semesterAktif;
+          const remoteVer = Number(event.metadata?.version) || 0;
+          const localVer = Number(cur.version) || 0;
+          if (remoteVer >= localVer || event.source === 'cloud') {
+            if (typeof incomingYear === 'string' && incomingYear.trim()) {
+              nextSliceData = {
+                ...nextSliceData,
+                tahunAjaranAktif: incomingYear.trim().replace(/\s*[-\/]\s*/g, '/'),
+              };
+            }
+            if (typeof incomingSem === 'string' && incomingSem.trim()) {
+              const low = incomingSem.trim().toLowerCase();
+              nextSliceData = {
+                ...nextSliceData,
+                semesterAktif: low.includes('genap') || low === '2' ? 'Genap' : 'Ganjil',
+              };
+            }
+          }
+        }
+
         const nextState = normalizeStateSubjects(
           migrateLegacyStateTimestamps({
             ...cur,
@@ -2773,6 +2846,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         stateRef.current = nextState;
         setState(nextState);
         persistLocalState(nextState);
+
+        if (
+          slice === 'schoolInfo' &&
+          typeof window !== 'undefined' &&
+          (nextState.schoolInfo?.tahunAjaranAktif !== prevPeriodYear ||
+            nextState.schoolInfo?.semesterAktif !== prevPeriodSem)
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('simantri:period-changed', {
+              detail: {
+                tahunAjaranAktif: nextState.schoolInfo?.tahunAjaranAktif,
+                semesterAktif: nextState.schoolInfo?.semesterAktif,
+                source: event.source || 'cloud',
+              },
+            })
+          );
+        }
 
         // Keep active logged-in profile synced immediately & invalidate if credentials/status changed
         if (slice === 'teachers' && Array.isArray(nextSliceData)) {
@@ -2812,27 +2902,265 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cur = stateRef.current;
     if (!cur) return false;
 
-    let updatedArchives = cur.archives ? [...cur.archives] : [];
+    const sanitizeYear = (val?: string) =>
+      typeof val === 'string' ? val.trim().replace(/\s*[-\/]\s*/g, '/') : undefined;
+    const sanitizeSemester = (val?: string): 'Ganjil' | 'Genap' | undefined => {
+      if (typeof val !== 'string') return undefined;
+      const low = val.trim().toLowerCase();
+      if (!low) return undefined;
+      return low.includes('genap') || low === '2' ? 'Genap' : 'Ganjil';
+    };
 
-    // Check if school year or semester is changing
-    const isYearChanging = info.tahunAjaranAktif && info.tahunAjaranAktif !== cur.schoolInfo.tahunAjaranAktif;
-    const isSemesterChanging = info.semesterAktif && info.semesterAktif !== cur.schoolInfo.semesterAktif;
+    const sanitizedInfo: Partial<SchoolInfo> = {};
+    for (const key of Object.keys(info) as Array<keyof SchoolInfo>) {
+      const rawVal = info[key];
+      if (rawVal === undefined) continue;
+      if (typeof rawVal === 'number' && !Number.isFinite(rawVal)) continue;
+      if (key === 'tahunAjaranAktif') {
+        const cleaned = sanitizeYear(rawVal as string);
+        if (cleaned) sanitizedInfo.tahunAjaranAktif = cleaned;
+      } else if (key === 'semesterAktif') {
+        const cleaned = sanitizeSemester(rawVal as string);
+        if (cleaned) sanitizedInfo.semesterAktif = cleaned;
+      } else {
+        (sanitizedInfo as any)[key] = rawVal;
+      }
+    }
 
-    if (isYearChanging || isSemesterChanging) {
-      // Archive current state BEFORE switching to the new year/semester
-      const oldYear = cur.schoolInfo.tahunAjaranAktif;
-      const oldSemester = cur.schoolInfo.semesterAktif;
+    if (sanitizedInfo.litnumModuleSettings) {
+      sanitizedInfo.litnumModuleSettings = {
+        ...(cur.schoolInfo.litnumModuleSettings || {}),
+        ...sanitizedInfo.litnumModuleSettings,
+      };
+    }
 
-      // Prevent duplicate archive for the same year and semester
+    const oldYear = sanitizeYear(cur.schoolInfo.tahunAjaranAktif) || cur.schoolInfo.tahunAjaranAktif;
+    const oldSemester = sanitizeSemester(cur.schoolInfo.semesterAktif) || cur.schoolInfo.semesterAktif;
+    const isYearChanging = Boolean(sanitizedInfo.tahunAjaranAktif && sanitizedInfo.tahunAjaranAktif !== oldYear);
+    const isSemesterChanging = Boolean(sanitizedInfo.semesterAktif && sanitizedInfo.semesterAktif !== oldSemester);
+    const isPeriodChanging = isYearChanging || isSemesterChanging;
+
+    // Build compact field-level delta so changing year/semester sends <1 KB and never overwrites unrelated fields
+    const changedFields: Record<string, any> = {};
+    for (const key of Object.keys(sanitizedInfo) as Array<keyof SchoolInfo>) {
+      if (key === '_fieldTimestamps' as any || key === '_lastTxId' as any) continue;
+      const nextVal = (sanitizedInfo as any)[key];
+      const prevVal = (cur.schoolInfo as any)[key];
+      if (JSON.stringify(prevVal) !== JSON.stringify(nextVal)) {
+        changedFields[key] = nextVal;
+      }
+    }
+
+    if (Object.keys(changedFields).length === 0) {
+      return true;
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const myDeviceId = crossTabSyncEngine.getDeviceId();
+    const myTabId = crossTabSyncEngine.getTabId();
+    const txId = generateTxId(myDeviceId);
+    const fieldTimestamps: Record<string, number> = {};
+    Object.keys(changedFields).forEach((k) => {
+      fieldTimestamps[k] = nowMs;
+    });
+
+    const newSchoolInfo: SchoolInfo = {
+      ...cur.schoolInfo,
+      ...changedFields,
+    };
+
+    const nextLocalVer = (Number(cur.version) || 1) + 1;
+    const optimisticState: AppState = {
+      ...cur,
+      version: nextLocalVer,
+      lastUpdated: nowIso,
+      schoolInfo: newSchoolInfo,
+    };
+
+    // Apply immediately in local state so Admin sees crisp response while awaiting cloud ack
+    stateRef.current = optimisticState;
+    setState(optimisticState);
+    persistLocalState(optimisticState);
+
+    const deltaPayload = {
+      mode: 'delta' as const,
+      changedFields,
+    };
+
+    const syncEvt = {
+      metadata: {
+        id: txId,
+        txId,
+        updatedAt: nowIso,
+        updatedAtMs: nowMs,
+        timestamp: nowMs,
+        deviceId: myDeviceId,
+        tabId: myTabId,
+        version: nextLocalVer,
+        fieldTimestamps,
+      },
+      payload: {
+        slice: 'schoolInfo',
+        action: 'PATCH' as const,
+        data: changedFields,
+        delta: deltaPayload,
+      },
+      source: 'local' as const,
+    };
+
+    // Strict Server Ack via direct compact POST /api/state/patch (never blocked by heavy archives[])
+    setIsSyncing(true);
+    isSyncingRef.current = true;
+    let cloudCommitted = false;
+    let committedVersion = nextLocalVer;
+    let committedMs = nowMs;
+    let committedIso = nowIso;
+    let cloudErrorMsg = '';
+
+    try {
+      const res = await fetch('/api/state/patch', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          Pragma: 'no-cache',
+        },
+        body: JSON.stringify({
+          slice: 'schoolInfo',
+          action: 'PATCH',
+          data: changedFields,
+          delta: deltaPayload,
+          txId,
+          deviceId: myDeviceId,
+          tabId: myTabId,
+          fieldTimestamps,
+          metadata: syncEvt.metadata,
+        }),
+      });
+
+      const parsed = await safeParseJsonResponse(res, 'menyimpan pengaturan sekolah');
+      if (res.ok && parsed.ok && parsed.data?.success !== false) {
+        cloudCommitted = true;
+        committedVersion = Number(parsed.data?.version) || nextLocalVer;
+        committedMs = Number(parsed.data?.updatedAtMs) || nowMs;
+        committedIso = parsed.data?.lastUpdated || nowIso;
+        cloudRealtimeSyncEngine.updateSyncCursor(
+          committedMs,
+          committedVersion,
+          res.headers.get('ETag') || parsed.data?.etag
+        );
+      } else {
+        cloudErrorMsg =
+          parsed.data?.message ||
+          parsed.data?.error ||
+          parsed.error ||
+          `Server merespons HTTP ${res.status}`;
+      }
+    } catch (err: any) {
+      cloudErrorMsg = err?.message || 'Koneksi ke server pusat terputus.';
+    } finally {
+      setIsSyncing(false);
+      isSyncingRef.current = false;
+    }
+
+    const finalState: AppState = {
+      ...optimisticState,
+      version: Math.max(optimisticState.version || 1, committedVersion),
+      lastUpdated: committedIso,
+      schoolInfo: {
+        ...newSchoolInfo,
+        ...({
+          updatedAtMs: committedMs,
+          _lastTxId: txId,
+          _fieldTimestamps: {
+            ...((cur.schoolInfo as any)?._fieldTimestamps || {}),
+            ...Object.fromEntries(Object.keys(changedFields).map((k) => [k, committedMs])),
+          },
+        } as any),
+      },
+    };
+    stateRef.current = finalState;
+    setState(finalState);
+    persistLocalState(finalState);
+
+    // Broadcast to all tabs & modules immediately
+    const finalEvt = {
+      ...syncEvt,
+      metadata: {
+        ...syncEvt.metadata,
+        updatedAt: committedIso,
+        updatedAtMs: committedMs,
+        timestamp: committedMs,
+        version: finalState.version || committedVersion,
+      },
+    };
+    try {
+      crossTabSyncEngine.broadcast(finalEvt);
+    } catch {}
+    syncChannelRef.current?.postMessage({
+      type: 'STATE_UPDATED',
+      slice: 'schoolInfo',
+      version: finalState.version,
+      lastUpdated: committedIso,
+      timestamp: committedMs,
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('simantri:state-updated', {
+          detail: { version: finalState.version, slice: 'schoolInfo', lastUpdated: committedIso },
+        })
+      );
+      if (isPeriodChanging) {
+        window.dispatchEvent(
+          new CustomEvent('simantri:period-changed', {
+            detail: {
+              tahunAjaranAktif: finalState.schoolInfo.tahunAjaranAktif,
+              semesterAktif: finalState.schoolInfo.semesterAktif,
+              source: 'admin_local',
+            },
+          })
+        );
+      }
+    }
+
+    if (!cloudCommitted) {
+      // Queue compact schoolInfo delta in persistent IndexedDB outbox for guaranteed retry
+      try {
+        await networkAdaptiveEngine.enqueueMutation(finalEvt, 'CRITICAL', { immediate: true });
+        setPendingMutationCount(networkAdaptiveEngine.getPendingQueueCount());
+      } catch {}
+      showToast(
+        'Belum Terkirim ke Server Pusat',
+        `${cloudErrorMsg} Perubahan tahun ajaran/semester masuk antrean otomatis & akan dikirim ulang saat koneksi pulih.`,
+        'warning'
+      );
+      return false;
+    }
+
+    const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    setLastSyncTime(timeNow);
+    safeSetItem('smantri_last_synced_time', timeNow);
+    safeRemoveItem('smantri_pending_sync');
+
+    showToast(
+      isPeriodChanging ? 'Periode Aktif Diperbarui' : 'Profil Diperbarui',
+      isPeriodChanging
+        ? `Tahun Ajaran ${finalState.schoolInfo.tahunAjaranAktif} • Semester ${finalState.schoolInfo.semesterAktif} berhasil tersimpan di server pusat & otomatis aktif di semua perangkat.`
+        : 'Data sekolah berhasil disimpan ke server pusat & disinkronkan ke semua perangkat.',
+      'success'
+    );
+
+    // Archive previous period asynchronously & separately so massive archive snapshots never block schoolInfo sync
+    if (isPeriodChanging) {
+      const existingArchives = finalState.archives ? [...finalState.archives] : [];
       const archiveId = `arch-${oldYear.replace(/[^a-zA-Z0-9]/g, '_')}-${oldSemester.toLowerCase()}`;
-      const alreadyArchived = updatedArchives.some((a) => a.id === archiveId);
-
-      if (!alreadyArchived) {
-        // Filter assessments for that specific period
-        const periodAssessments = (cur.assessments || []).filter(
+      if (!existingArchives.some((a) => a.id === archiveId)) {
+        const periodAssessments = (finalState.assessments || []).filter(
           (a) => a.tahunAjaran === oldYear && a.semester === oldSemester
         );
-
         const newArchive: ArchivedState = {
           id: archiveId,
           tahunAjaran: oldYear,
@@ -2841,39 +3169,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           archivedBy: currentUser?.nama || 'System',
           schoolInfo: { ...cur.schoolInfo },
           assessments: periodAssessments,
-          students: [...(cur.students || [])],
-          teachers: [...(cur.teachers || [])],
-          classes: [...(cur.classes || [])],
-          subjects: [...(cur.subjects || [])],
+          students: [...(finalState.students || [])],
+          teachers: [...(finalState.teachers || [])],
+          classes: [...(finalState.classes || [])],
+          subjects: [...(finalState.subjects || [])],
         };
-
-        updatedArchives.push(newArchive);
-        showToast('Arsip Otomatis Terbuat', `Data untuk Tahun Ajaran ${oldYear} - ${oldSemester} berhasil diarsipkan.`, 'success');
+        const stateWithArchive: AppState = {
+          ...finalState,
+          version: (finalState.version || 1) + 1,
+          archives: [...existingArchives, newArchive],
+        };
+        showToast(
+          'Arsip Otomatis Terbuat',
+          `Data periode sebelumnya (${oldYear} - ${oldSemester}) sedang diarsipkan di latar belakang.`,
+          'info'
+        );
+        syncStateToServer(stateWithArchive, false, 'archives').catch(() => {});
       }
     }
 
-    const newSchoolInfo = {
-      ...cur.schoolInfo,
-      ...info,
-      ...(info.litnumModuleSettings ? {
-        litnumModuleSettings: {
-          ...(cur.schoolInfo.litnumModuleSettings || {}),
-          ...info.litnumModuleSettings,
-        }
-      } : {}),
-    };
-    const newState = { 
-      ...cur, 
-      version: (cur.version || 1) + 1, 
-      schoolInfo: newSchoolInfo,
-      archives: updatedArchives 
-    };
-
-    stateRef.current = newState;
-    setState(newState);
-    persistLocalState(newState);
-    showToast('Profil Diperbarui', 'Data sekolah & tahun ajaran aktif berhasil disimpan ke semua perangkat.', 'success');
-    await syncStateToServer(newState);
     return true;
   };
 
@@ -5862,7 +6176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       showToast(
         'Akun Guru Berpindah Modul',
-        `Akun "${targetTeacher.nama}" berpindah ke Modul ${nextMod.toUpperCase()}. Akun otomatis keluar dari Monitor Real-Time Asesmen.`,
+        `Akun "${targetTeacher.nama}" berpindah ke Modul ${nextMod.toUpperCase()}. Akun otomatis keluar dari Monitor Real-Time.`,
         'info'
       );
     } else if (action === 'logout') {

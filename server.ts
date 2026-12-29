@@ -2047,7 +2047,7 @@ app.post('/api/teachers/save', (req: Request, res: Response) => {
       recordDeltaEntry(deltaEntry);
       broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
 
-      res.json({ success: true, message: 'Data guru dan akun asesmen berhasil disimpan.', teacher: savedTeacher, teachers: db.teachers, version: db.version, updatedAtMs: deltaEntry.updatedAtMs, data: db });
+      res.json({ success: true, message: 'Data guru dan akun SiMantri berhasil disimpan.', teacher: savedTeacher, teachers: db.teachers, version: db.version, updatedAtMs: deltaEntry.updatedAtMs, data: db });
     } catch (err: any) {
       res.status(500).json({ success: false, message: 'Gagal menyimpan guru: ' + err.message });
     }

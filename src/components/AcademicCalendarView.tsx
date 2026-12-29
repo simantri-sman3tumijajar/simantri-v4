@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { CalendarEvent } from '../types';
 import { formatIndonesianDate } from '../utils/dateUtils';
@@ -112,6 +112,11 @@ export const AcademicCalendarView: React.FC = () => {
   const [manageYearInput, setManageYearInput] = useState(activeYear);
   const [manageSemesterInput, setManageSemesterInput] = useState(school?.semesterAktif || 'Ganjil');
   const [manageNotification, setManageNotification] = useState<string | null>(null);
+
+  useEffect(() => {
+    setManageYearInput(activeYear);
+    setManageSemesterInput(school?.semesterAktif || 'Ganjil');
+  }, [activeYear, school?.semesterAktif]);
 
   // Mode Edit Agenda Sekaligus (Batch Inline Edit)
   const [isBatchEditEvents, setIsBatchEditEvents] = useState(false);
@@ -289,13 +294,20 @@ export const AcademicCalendarView: React.FC = () => {
 
   // Handle Admin Year & Semester Configuration
   const handleSaveYearSemesterConfig = async () => {
-    if (!manageYearInput.trim()) return;
-    await updateSchoolInfo({
-      tahunAjaranAktif: manageYearInput.trim(),
+    const cleanedYear = manageYearInput.trim().replace(/\s*[-\/]\s*/g, '/');
+    if (!cleanedYear) return;
+    const ok = await updateSchoolInfo({
+      tahunAjaranAktif: cleanedYear,
       semesterAktif: manageSemesterInput as any,
     });
-    setManageNotification('Tahun Pelajaran dan Semester aktif kalender berhasil diperbarui!');
-    setTimeout(() => setManageNotification(null), 4000);
+    if (ok) {
+      setManageYearInput(cleanedYear);
+      setManageNotification('Tahun Pelajaran dan Semester aktif berhasil diperbarui di server pusat & semua perangkat!');
+      setTimeout(() => setManageNotification(null), 4000);
+    } else {
+      setManageNotification('Perubahan masuk antrean offline. Pastikan koneksi stabil agar tersinkron ke semua perangkat.');
+      setTimeout(() => setManageNotification(null), 5000);
+    }
   };
 
   // Duplicate events to next academic year
@@ -331,11 +343,15 @@ export const AcademicCalendarView: React.FC = () => {
     // Merge existing non-overlapping events with new events
     const updatedBatch = [...allEvents, ...newEvents];
     await saveCalendarEventsBatch(updatedBatch);
-    await updateSchoolInfo({
+    const ok = await updateSchoolInfo({
       tahunAjaranAktif: nextAcademicYear,
     });
     setManageYearInput(nextAcademicYear);
-    setManageNotification(`Sukses! Agenda sekolah telah digandakan untuk TP ${nextAcademicYear} dan tahun ajaran aktif telah disinkronkan.`);
+    setManageNotification(
+      ok
+        ? `Sukses! Agenda sekolah telah digandakan untuk TP ${nextAcademicYear} dan tahun ajaran aktif telah disinkronkan.`
+        : `Agenda digandakan, namun perubahan TP ${nextAcademicYear} masih dalam antrean pengiriman ke server pusat.`
+    );
     setTimeout(() => setManageNotification(null), 5000);
   };
 

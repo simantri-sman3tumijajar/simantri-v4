@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -65,6 +65,15 @@ export const AstsBankDashboard: React.FC = () => {
   const [filterClass, setFilterClass] = useState<string>('ALL');
   const [filterSubject, setFilterSubject] = useState<string>('ALL');
   const [filterProfile, setFilterProfile] = useState<'ALL' | AstsSubjectProfile>('ALL');
+
+  useEffect(() => {
+    if (state?.schoolInfo?.tahunAjaranAktif) {
+      setFilterYear(state.schoolInfo.tahunAjaranAktif);
+    }
+    if (state?.schoolInfo?.semesterAktif) {
+      setFilterSemester(state.schoolInfo.semesterAktif);
+    }
+  }, [state?.schoolInfo?.tahunAjaranAktif, state?.schoolInfo?.semesterAktif]);
 
   // Template & Upload Configuration
   const [templateProfile, setTemplateProfile] = useState<AstsSubjectProfile>('umum');

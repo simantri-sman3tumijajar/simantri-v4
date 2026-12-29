@@ -89,6 +89,24 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
     }
   }, [isOpen]);
 
+  // Keep tahunAjaranAktif & semesterAktif in sync if updated live from another device while modal is open
+  useEffect(() => {
+    if (!isOpen || saving || !state?.schoolInfo) return;
+    setFormData((prev) => {
+      if (
+        prev.tahunAjaranAktif === state.schoolInfo.tahunAjaranAktif &&
+        prev.semesterAktif === state.schoolInfo.semesterAktif
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        tahunAjaranAktif: state.schoolInfo.tahunAjaranAktif,
+        semesterAktif: state.schoolInfo.semesterAktif,
+      };
+    });
+  }, [isOpen, saving, state?.schoolInfo?.tahunAjaranAktif, state?.schoolInfo?.semesterAktif]);
+
   if (!isOpen) return null;
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -152,10 +170,40 @@ export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ isOpen
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedYear = (formData.tahunAjaranAktif || '').trim().replace(/\s*[-\/]\s*/g, '/');
+    if (!cleanedYear) {
+      showToast('Tahun Ajaran Wajib Diisi', 'Mohon isi Tahun Ajaran Aktif (contoh: 2026/2027).', 'warning');
+      return;
+    }
+
+    const base = state?.schoolInfo;
+    const normalizedForm: Partial<SchoolInfo> = {
+      ...formData,
+      tahunAjaranAktif: cleanedYear,
+      semesterAktif: formData.semesterAktif === 'Genap' ? 'Genap' : 'Ganjil',
+    };
+
+    // Send only actually changed fields so unrelated giant Base64 assets aren't resent
+    const payloadToSave: Partial<SchoolInfo> = base ? {} : normalizedForm;
+    if (base) {
+      (Object.keys(normalizedForm) as Array<keyof SchoolInfo>).forEach((key) => {
+        if (JSON.stringify((base as any)[key]) !== JSON.stringify((normalizedForm as any)[key])) {
+          (payloadToSave as any)[key] = (normalizedForm as any)[key];
+        }
+      });
+    }
+
+    if (Object.keys(payloadToSave).length === 0) {
+      onClose();
+      return;
+    }
+
     setSaving(true);
     try {
-      await updateSchoolInfo(formData);
-      onClose();
+      const ok = await updateSchoolInfo(payloadToSave);
+      if (ok) {
+        onClose();
+      }
     } catch (err) {
       console.error('Failed to update school info:', err);
       showToast('Gagal Menyimpan', 'Terjadi kesalahan saat menyimpan pengaturan.', 'error');

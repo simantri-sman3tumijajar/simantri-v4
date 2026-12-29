@@ -387,7 +387,7 @@ export const LoginGtkView: React.FC = () => {
             {school?.namaSekolah || 'SMA NEGERI 3 TUMIJAJAR'}
           </p>
           <p className="text-xs text-cyan-300 font-bold mt-1">
-            Pusat Asesmen Pembelajaran, Rapor STS &amp; Supervisi Akademik
+            Sistem Informasi Akademik, Absensi, Penilaian &amp; Supervisi
           </p>
           <p className="text-[11px] text-slate-300 font-medium">
             Bank Soal CBT &amp; LitNum, Analisis Butir Soal, BK Hebat &amp; Koreksi Massal AI

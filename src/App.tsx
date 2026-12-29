@@ -677,7 +677,7 @@ const MainAppLayout: React.FC = () => {
     setIsLogoutModalOpen(false);
     navigate('/welcome', { replace: true, state: null });
     scrollToTop({ smooth: true });
-    showToast('Sampai Jumpa!', 'Anda telah keluar dari akun asesmen.', 'info');
+    showToast('Sampai Jumpa!', 'Anda telah keluar dari akun SiMantri (Sistem Informasi Akademik SMAN 3 Tumijajar).', 'info');
   };
 
   const handleChangeModuleConfirm = () => {

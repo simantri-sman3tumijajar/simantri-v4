@@ -349,6 +349,16 @@ export const RekapNilaiLegerModule: React.FC<RekapNilaiLegerModuleProps> = ({
     if (initialSubject) setSelectedSubject(initialSubject);
   }, [initialSubject]);
 
+  // Auto-sync active tahun ajaran & semester when changed by Admin on any device
+  useEffect(() => {
+    if (school.tahunAjaranAktif) {
+      setTahunAjaran(school.tahunAjaranAktif);
+    }
+    if (school.semesterAktif) {
+      setSemester(school.semesterAktif);
+    }
+  }, [school.tahunAjaranAktif, school.semesterAktif]);
+
   // Admin: consume cross-class navigation target if opened from Dashboard or Admin Manager
   useEffect(() => {
     try {

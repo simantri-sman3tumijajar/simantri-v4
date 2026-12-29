@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Student, Assessment, Submission, SchoolInfo } from '../types';
 import { formatIndonesianDate } from '../utils/dateUtils';
@@ -129,6 +129,12 @@ export const StudentGradesRosterView: React.FC = () => {
   const [selectedFase, setSelectedFase] = useState<string>('ALL');
   const [selectedAssessmentType, setSelectedAssessmentType] = useState<'ALL' | 'ASTS' | 'ASAS'>('ALL');
   const [selectedSemester, setSelectedSemester] = useState<'ALL' | 'Ganjil' | 'Genap'>(school.semesterAktif || 'Ganjil');
+
+  useEffect(() => {
+    if (school.semesterAktif) {
+      setSelectedSemester(school.semesterAktif);
+    }
+  }, [school.semesterAktif]);
 
   // Search & Sort State
   const [searchQuery, setSearchQuery] = useState('');

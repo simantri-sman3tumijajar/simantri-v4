@@ -129,6 +129,11 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   // ============================================================================
   const [tahunAjaran, setTahunAjaran] = useState<string>(defaultTahunAjaran);
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(defaultSemester);
+
+  useEffect(() => {
+    setTahunAjaran(defaultTahunAjaran);
+    setSemester(defaultSemester);
+  }, [defaultTahunAjaran, defaultSemester]);
   const [tanggal, setTanggal] = useState<string>(todayISO);
   const [selectedMapelId, setSelectedMapelId] = useState<string>(() => accessibleSubjects[0]?.id || '');
   const [selectedKelasName, setSelectedKelasName] = useState<string>('');
@@ -586,6 +591,11 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
   // ============================================================================
   const [rekapTahunAjaran, setRekapTahunAjaran] = useState<string>(defaultTahunAjaran);
   const [rekapSemester, setRekapSemester] = useState<'Ganjil' | 'Genap'>(defaultSemester);
+
+  useEffect(() => {
+    setRekapTahunAjaran(defaultTahunAjaran);
+    setRekapSemester(defaultSemester);
+  }, [defaultTahunAjaran, defaultSemester]);
   const [rekapMapelId, setRekapMapelId] = useState<string>(() => accessibleSubjects[0]?.id || '');
   const [rekapKelasName, setRekapKelasName] = useState<string>('');
 

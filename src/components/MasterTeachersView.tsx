@@ -1021,7 +1021,7 @@ export const MasterTeachersView: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-indigo-600" />
-            {isKepalaSekolah ? 'Roster & Direktori Pengampu Guru' : 'Master Data Guru & Akun Asesmen'}
+            {isKepalaSekolah ? 'Roster & Direktori Pengampu Guru' : 'Master Data Guru & Akun SiMantri'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {isKepalaSekolah
@@ -3453,7 +3453,7 @@ export const MasterTeachersView: React.FC = () => {
               </div>
               <h4 className="font-bold text-base text-slate-900 mb-1">Hapus Akun Guru?</h4>
               <p className="text-xs text-slate-500 mb-5">
-                Akun guru ini tidak akan dapat login kembali ke sistem asesmen.
+                Akun guru ini tidak akan dapat login kembali ke sistem SiMantri.
               </p>
               <div className="flex gap-3">
                 <button

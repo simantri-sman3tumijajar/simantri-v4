@@ -95,6 +95,21 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
 
       // 2. Apply Field-Level LWW mutation
       applyServerSliceMutationWithLWW(masterState, slice, data, delta, updatedAtMs, txId, fieldTimestamps);
+      if (slice === 'schoolInfo' && masterState.schoolInfo && typeof masterState.schoolInfo === 'object') {
+        if (typeof masterState.schoolInfo.tahunAjaranAktif === 'string') {
+          masterState.schoolInfo.tahunAjaranAktif = masterState.schoolInfo.tahunAjaranAktif
+            .trim()
+            .replace(/\s*[-\/]\s*/g, '/');
+        }
+        if (typeof masterState.schoolInfo.semesterAktif === 'string') {
+          const lowSem = masterState.schoolInfo.semesterAktif.trim().toLowerCase();
+          if (lowSem === 'genap' || lowSem === '2' || lowSem.includes('genap')) {
+            masterState.schoolInfo.semesterAktif = 'Genap';
+          } else if (lowSem === 'ganjil' || lowSem === '1' || lowSem.includes('ganjil')) {
+            masterState.schoolInfo.semesterAktif = 'Ganjil';
+          }
+        }
+      }
       masterState.version = nextVersion;
       masterState.lastUpdated = nowIso;
 

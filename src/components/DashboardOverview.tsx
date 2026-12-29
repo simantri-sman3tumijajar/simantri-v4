@@ -744,7 +744,7 @@ export const DashboardOverview: React.FC = () => {
             Selamat Datang, {currentUser.nama}!
           </h2>
           <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Sistem Asesmen Sumatif Tengah Semester (ASTS) & Asesmen Sumatif Akhir Semester (ASAS) SMAN 3 Tumijajar terintegrasi AI Vision Ultra-Tinggi dan Kerangka Pembelajaran Mendalam.
+            Sistem Informasi Akademik Terpadu SMAN 3 Tumijajar — mencakup Absensi, Jurnal Mengajar, BK Hebat, Penilaian ASTS/ASAS, Rekap Nilai &amp; Leger, serta Supervisi Akademik berbasis Cloud.
           </p>
         </div>
       </div>

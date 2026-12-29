@@ -75,7 +75,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({ onLogout }
             </h1>
             <p className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
               <Sparkles className="w-3 h-3 text-amber-600" />
-              <span>Sistem Asesmen & Koreksi Lembar Jawaban AI</span>
+              <span>Sistem Informasi Akademik & Layanan Digital SMAN 3 Tumijajar</span>
             </p>
           </div>
         </div>
