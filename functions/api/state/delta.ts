@@ -100,8 +100,11 @@ export async function onRequestGet(context: { request: Request; env: D1Env }) {
     // If client missed > 195 deltas or never hydrated yet, signal bootstrap cleanly
     const requiresBootstrap = sinceVersion === 0 && sinceMs === 0;
 
+    const upserts = deltas.filter((d: any) => d.action !== 'DELETE');
+
     return new Response(
       JSON.stringify({
+        ok: true,
         success: true,
         mode: requiresBootstrap ? 'bootstrap' : 'delta',
         requiresBootstrap,
@@ -110,6 +113,7 @@ export async function onRequestGet(context: { request: Request; env: D1Env }) {
         lastUpdated,
         etag,
         deltas,
+        upserts,
       }),
       {
         status: 200,

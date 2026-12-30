@@ -169,6 +169,7 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     const etag = buildEtag(nextVersion, updatedAtMs);
     return new Response(
       JSON.stringify({
+        ok: true,
         success: true,
         slice,
         txId,

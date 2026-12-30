@@ -1182,8 +1182,12 @@ function mergeFullState(current: any, incoming: any) {
 // 0. Lightweight Health & Latency Ping Endpoint for Cloud Run / Health Probes
 app.get(['/api/health', '/health', '/healthz', '/_health'], (req: Request, res: Response) => {
   res.json({
+    ok: true,
     status: 'ok',
     version: '4.0.0',
+    androidMinVersionCode: 1,
+    androidLatestVersionCode: 210,
+    androidLatestVersionName: '2.1.0',
     timestamp: Date.now(),
     uptime: process.uptime(),
   });
@@ -1204,6 +1208,7 @@ app.get('/api/state/version', (req: Request, res: Response) => {
   }
 
   res.json({
+    ok: true,
     success: true,
     version: ver,
     lastUpdated: db.lastUpdated || '',
@@ -1240,7 +1245,10 @@ app.get('/api/state/delta', (req: Request, res: Response) => {
 
   const requiresBootstrap = sinceMs === 0 && sinceVersion === 0;
 
+  const upserts = deltas.filter((entry) => entry.action !== 'DELETE');
+
   res.json({
+    ok: true,
     success: true,
     mode: requiresBootstrap ? 'bootstrap' : 'delta',
     requiresBootstrap,
@@ -1249,6 +1257,7 @@ app.get('/api/state/delta', (req: Request, res: Response) => {
     lastUpdated: db.lastUpdated || new Date(updatedAtMs).toISOString(),
     etag,
     deltas,
+    upserts,
   });
 });
 
@@ -2014,21 +2023,45 @@ app.post('/api/teachers/save', (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: 'Data guru wajib diisi.' });
       }
       const nowMs = Date.now();
-      const teacher = normalizeTeacherServer(rawTeacher, nowMs);
-      teacher.updatedAt = new Date(nowMs).toISOString();
-      teacher.updatedAtMs = nowMs;
+      const nowIso = new Date(nowMs).toISOString();
 
-      if (Array.isArray(db.deletedIds)) {
-        db.deletedIds = db.deletedIds.filter((dId: string) => dId !== teacher.id);
-      }
       if (!Array.isArray(db.teachers)) db.teachers = [];
-      const existingIdx = db.teachers.findIndex((t: any) => t.id === teacher.id);
-      let savedTeacher = teacher;
+      const incomingId = rawTeacher.id ? String(rawTeacher.id).trim() : '';
+      const existingIdx = incomingId ? db.teachers.findIndex((t: any) => t.id === incomingId) : -1;
+      let savedTeacher: any;
       if (existingIdx >= 0) {
-        savedTeacher = { ...db.teachers[existingIdx], ...teacher, id: db.teachers[existingIdx].id };
+        const existing = db.teachers[existingIdx];
+        const cleanIncoming: Record<string, any> = {};
+        for (const [k, v] of Object.entries(rawTeacher)) {
+          if (v !== undefined) cleanIncoming[k] = v;
+        }
+        if (cleanIncoming.password === undefined || String(cleanIncoming.password).trim() === '') {
+          cleanIncoming.password = existing.password;
+        }
+        savedTeacher = normalizeTeacherServer({ ...existing, ...cleanIncoming, id: existing.id, updatedAt: nowIso, updatedAtMs: nowMs }, nowMs);
+        savedTeacher.updatedAt = nowIso;
+        savedTeacher.updatedAtMs = nowMs;
+        if (cleanIncoming.fotoUrl !== undefined) {
+          savedTeacher.fotoUrl = String(cleanIncoming.fotoUrl || '');
+          savedTeacher.fotoUpdatedAt = Number(cleanIncoming.fotoUpdatedAt) || nowMs;
+        } else if (existing.fotoUrl !== undefined) {
+          savedTeacher.fotoUrl = existing.fotoUrl;
+          if (existing.fotoUpdatedAt !== undefined) savedTeacher.fotoUpdatedAt = existing.fotoUpdatedAt;
+        }
         db.teachers[existingIdx] = savedTeacher;
       } else {
+        savedTeacher = normalizeTeacherServer(rawTeacher, nowMs);
+        savedTeacher.updatedAt = nowIso;
+        savedTeacher.updatedAtMs = nowMs;
+        if (rawTeacher.fotoUrl !== undefined) {
+          savedTeacher.fotoUrl = String(rawTeacher.fotoUrl || '');
+          savedTeacher.fotoUpdatedAt = Number(rawTeacher.fotoUpdatedAt) || nowMs;
+        }
         db.teachers.push(savedTeacher);
+      }
+
+      if (Array.isArray(db.deletedIds)) {
+        db.deletedIds = db.deletedIds.filter((dId: string) => dId !== savedTeacher.id);
       }
       saveDB(db, { skipGenericBroadcast: true });
 
@@ -2047,7 +2080,7 @@ app.post('/api/teachers/save', (req: Request, res: Response) => {
       recordDeltaEntry(deltaEntry);
       broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
 
-      res.json({ success: true, message: 'Data guru dan akun SiMantri berhasil disimpan.', teacher: savedTeacher, teachers: db.teachers, version: db.version, updatedAtMs: deltaEntry.updatedAtMs, data: db });
+      res.json({ ok: true, success: true, message: 'Data guru dan akun SiMantri berhasil disimpan.', teacher: savedTeacher, teachers: db.teachers, version: db.version, updatedAtMs: deltaEntry.updatedAtMs, data: db });
     } catch (err: any) {
       res.status(500).json({ success: false, message: 'Gagal menyimpan guru: ' + err.message });
     }
@@ -2060,7 +2093,7 @@ app.delete('/api/teachers/:id', (req: Request, res: Response) => {
       const db = loadDB();
       const { id } = req.params;
       if (id === 'tch-admin') {
-        return res.status(400).json({ success: false, message: 'Akun Administrator utama tidak boleh dihapus.' });
+        return res.status(403).json({ ok: false, success: false, error: 'PROTECTED_ADMIN_ACCOUNT', message: 'Akun Administrator utama tidak boleh dihapus.' });
       }
       const nowMs = Date.now();
       db.teachers = (db.teachers || []).filter((t: any) => t.id !== id);
@@ -2131,6 +2164,7 @@ app.post('/api/teachers/delete-batch', (req: Request, res: Response) => {
       broadcastStateChange({ type: 'DELTA_PATCH', ...deltaEntry }, deltaEntry.updatedAtMs);
 
       res.json({
+        ok: true,
         success: true,
         message: `${initialCount - db.teachers.length} akun guru berhasil dihapus permanen.`,
         deletedIds: cleanIds,
@@ -2802,12 +2836,237 @@ setInterval(() => {
   }
 }, 15 * 60 * 1000);
 
+// Android v2.1.0 Mobile Photo Sync (short 6-char room codes, 60-min TTL, rate limit)
+interface AndroidPhotoUpload {
+  id: string;
+  roomCode: string;
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  imageDataUrl: string;
+  uploadedAt: number;
+  receivedAt: number;
+  expiresAt: number;
+}
+const ANDROID_PHOTO_TTL_MS = 60 * 60 * 1000;
+const ANDROID_MAX_BODY_BYTES = 2 * 1024 * 1024;
+const ANDROID_UPLOAD_RATE_LIMIT = 30;
+const androidPhotoUploads = new Map<string, AndroidPhotoUpload[]>();
+const androidUploadRates = new Map<string, number[]>();
+const SHORT_ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function normRoomCode(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 12);
+}
+
+function makeShortRoomCode(len = 6): string {
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += SHORT_ROOM_CHARS[Math.floor(Math.random() * SHORT_ROOM_CHARS.length)];
+  }
+  return out;
+}
+
 // Probe endpoint for latency measurement
 app.get('/api/mobile-sync/session/list', (_req: Request, res: Response) => {
   res.json({
+    ok: true,
     success: true,
     activeSessions: mobileSyncSessions.size,
     timestamp: Date.now(),
+  });
+});
+
+// Android v2.1.0: Create/activate short roomCode session
+app.post('/api/mobile-sync/session', (req: Request, res: Response) => {
+  const now = Date.now();
+  const requested = normRoomCode(req.body?.roomCode || req.body?.roomId);
+  const roomCode = requested || makeShortRoomCode(6);
+  const expiresAt = now + ANDROID_PHOTO_TTL_MS;
+  const session: MobileSyncSession = {
+    roomId: roomCode,
+    createdAt: now,
+    lastPingLaptop: now,
+    lastPingMobile: 0,
+    status: 'waiting',
+    pendingImages: [],
+    totalImagesReceived: 0,
+    signalSeq: 0,
+    signals: [],
+  };
+  mobileSyncSessions.set(roomCode, session);
+  if (!androidPhotoUploads.has(roomCode)) androidPhotoUploads.set(roomCode, []);
+  res.json({
+    ok: true,
+    success: true,
+    roomCode,
+    roomId: roomCode,
+    status: 'waiting',
+    expiresAt,
+    ttlSeconds: Math.floor(ANDROID_PHOTO_TTL_MS / 1000),
+    message: 'Sesi penerimaan foto dari HP aktif.',
+  });
+});
+
+// Android v2.1.0: Upload document photo from HP -> Laptop
+app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
+  const now = Date.now();
+  const contentLen = Number(req.headers['content-length'] || 0);
+  if (contentLen > ANDROID_MAX_BODY_BYTES) {
+    return res.status(413).json({
+      ok: false,
+      success: false,
+      error: 'PAYLOAD_TOO_LARGE',
+      message: 'Ukuran foto terlalu besar. Maksimal 2 MB JSON per unggahan.',
+    });
+  }
+  const body = req.body || {};
+  const roomCode = normRoomCode(body.roomCode || body.roomId);
+  if (!roomCode) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      error: 'INVALID_ROOM_CODE',
+      message: 'roomCode atau roomId wajib diisi.',
+    });
+  }
+  const rates = (androidUploadRates.get(roomCode) || []).filter((ts) => now - ts < 60_000);
+  if (rates.length >= ANDROID_UPLOAD_RATE_LIMIT) {
+    androidUploadRates.set(roomCode, rates);
+    return res.status(429).json({
+      ok: false,
+      success: false,
+      error: 'RATE_LIMITED',
+      message: 'Terlalu banyak unggahan dalam 1 menit untuk kode ruang ini.',
+    });
+  }
+  rates.push(now);
+  androidUploadRates.set(roomCode, rates);
+
+  const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+  if (
+    !imageDataUrl.startsWith('data:image/jpeg;base64,') &&
+    !imageDataUrl.startsWith('data:image/png;base64,')
+  ) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      error: 'INVALID_IMAGE_FORMAT',
+      message: 'imageDataUrl wajib diawali data:image/jpeg;base64, atau data:image/png;base64,.',
+    });
+  }
+
+  const session = mobileSyncSessions.get(roomCode);
+  if (!session || session.status === 'closed' || now - session.createdAt > ANDROID_PHOTO_TTL_MS) {
+    return res.status(404).json({
+      ok: false,
+      success: false,
+      error: 'ROOM_NOT_FOUND',
+      message: 'Kode sesi belum aktif.',
+    });
+  }
+
+  const uploadId = `scan-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  const record: AndroidPhotoUpload = {
+    id: uploadId,
+    roomCode,
+    teacherId: String(body.teacherId || '').trim().slice(0, 120),
+    teacherName: String(body.teacherName || 'Guru SiMantri').trim().slice(0, 160),
+    title: String(body.title || 'Dokumen / Lembar Jawaban').trim().slice(0, 180),
+    imageDataUrl,
+    uploadedAt: Number(body.uploadedAt) || now,
+    receivedAt: now,
+    expiresAt: now + ANDROID_PHOTO_TTL_MS,
+  };
+  const list = (androidPhotoUploads.get(roomCode) || []).filter((u) => u.expiresAt >= now);
+  list.unshift(record);
+  androidPhotoUploads.set(roomCode, list.slice(0, 60));
+
+  session.status = 'connected';
+  session.lastPingMobile = now;
+  session.totalImagesReceived += 1;
+
+  broadcastStateChange(
+    {
+      type: 'mobile_sync_uploaded',
+      roomCode,
+      uploadId,
+      teacherName: record.teacherName,
+      title: record.title,
+      receivedAt: now,
+    },
+    now
+  );
+
+  res.json({
+    ok: true,
+    success: true,
+    id: uploadId,
+    roomCode,
+    receivedAt: now,
+    message: 'Dokumen diterima di sesi laptop.',
+  });
+});
+
+// Android v2.1.0: Fetch received photos for a roomCode
+app.get('/api/mobile-sync/session/:roomCode', (req: Request, res: Response) => {
+  const now = Date.now();
+  const roomCode = normRoomCode(req.params.roomCode);
+  const session = mobileSyncSessions.get(roomCode);
+  if (!session || session.status === 'closed' || now - session.createdAt > ANDROID_PHOTO_TTL_MS) {
+    return res.status(404).json({
+      ok: false,
+      success: false,
+      error: 'ROOM_NOT_FOUND',
+      message: 'Kode sesi belum aktif atau sudah kedaluwarsa.',
+    });
+  }
+  const uploads = (androidPhotoUploads.get(roomCode) || []).filter((u) => u.expiresAt >= now);
+  androidPhotoUploads.set(roomCode, uploads);
+  res.json({
+    ok: true,
+    success: true,
+    roomCode,
+    roomId: roomCode,
+    status: session.status,
+    expiresAt: session.createdAt + ANDROID_PHOTO_TTL_MS,
+    totalReceived: uploads.length,
+    uploads,
+  });
+});
+
+// Android v2.1.0: Delete/close roomCode session & temporary photos
+app.delete('/api/mobile-sync/session/:roomCode', (req: Request, res: Response) => {
+  const roomCode = normRoomCode(req.params.roomCode);
+  mobileSyncSessions.delete(roomCode);
+  androidPhotoUploads.delete(roomCode);
+  androidUploadRates.delete(roomCode);
+  res.json({
+    ok: true,
+    success: true,
+    roomCode,
+    message: 'Sesi penerimaan foto ditutup dan data sementara dibersihkan.',
+  });
+});
+
+// Android v2.1.0: Delete a single received photo
+app.delete('/api/mobile-sync/session/:roomCode/uploads/:uploadId', (req: Request, res: Response) => {
+  const roomCode = normRoomCode(req.params.roomCode);
+  const uploadId = String(req.params.uploadId || '').trim();
+  const list = androidPhotoUploads.get(roomCode);
+  if (list) {
+    androidPhotoUploads.set(roomCode, list.filter((u) => u.id !== uploadId));
+  }
+  res.json({
+    ok: true,
+    success: true,
+    roomCode,
+    deletedId: uploadId,
+    message: 'Foto berhasil dihapus dari sesi.',
   });
 });
 

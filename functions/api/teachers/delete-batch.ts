@@ -105,6 +105,7 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     const etag = buildEtag(nextVersion, nowMs);
     return new Response(
       JSON.stringify({
+        ok: true,
         success: true,
         message: `${existingTeachers.length - updatedTeachers.length} akun guru berhasil dihapus permanen dari cloud D1.`,
         deletedIds: cleanIds,

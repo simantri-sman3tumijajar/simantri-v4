@@ -93,6 +93,7 @@ export async function onRequestGet(context: { request: Request; env: D1Env }) {
 
     return new Response(
       JSON.stringify({
+        ok: true,
         success: true,
         source: 'd1_master',
         teachers,

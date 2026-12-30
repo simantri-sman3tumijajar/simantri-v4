@@ -36,9 +36,6 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    const normalized = normalizeTeacherServerRecord(rawTeacher, nowMs);
-    normalized.updatedAt = nowIso;
-    normalized.updatedAtMs = nowMs;
 
     let masterState: any = { version: 1, teachers: [], deletedIds: [] };
     let nextVersion = 2;
@@ -52,23 +49,55 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     }
 
     const existingTeachers: any[] = Array.isArray(masterState.teachers) ? [...masterState.teachers] : [];
-    const idx = existingTeachers.findIndex((t: any) => t && t.id === normalized.id);
+    const incomingId = rawTeacher.id ? String(rawTeacher.id).trim() : '';
+    const idx = incomingId ? existingTeachers.findIndex((t: any) => t && t.id === incomingId) : -1;
+
+    let savedTeacher: any;
     if (idx >= 0) {
-      const merged = {
-        ...existingTeachers[idx],
-        ...normalized,
-        id: existingTeachers[idx].id,
+      const existing = existingTeachers[idx];
+      // Non-destructive merge: only apply keys explicitly sent (avoid wiping omitted fields with empty defaults)
+      const cleanIncoming: Record<string, any> = {};
+      for (const [k, v] of Object.entries(rawTeacher)) {
+        if (v !== undefined) {
+          cleanIncoming[k] = v;
+        }
+      }
+      // Preserve password when omitted or blank on partial updates (e.g. photo update from Android)
+      if (cleanIncoming.password === undefined || String(cleanIncoming.password).trim() === '') {
+        cleanIncoming.password = existing.password;
+      }
+      const mergedRaw = {
+        ...existing,
+        ...cleanIncoming,
+        id: existing.id,
         updatedAt: nowIso,
         updatedAtMs: nowMs,
       };
-      existingTeachers[idx] = merged;
+      savedTeacher = normalizeTeacherServerRecord(mergedRaw, nowMs);
+      savedTeacher.updatedAt = nowIso;
+      savedTeacher.updatedAtMs = nowMs;
+      if (cleanIncoming.fotoUrl !== undefined) {
+        savedTeacher.fotoUrl = String(cleanIncoming.fotoUrl || '');
+        savedTeacher.fotoUpdatedAt = Number(cleanIncoming.fotoUpdatedAt) || nowMs;
+      } else if (existing.fotoUrl !== undefined) {
+        savedTeacher.fotoUrl = existing.fotoUrl;
+        if (existing.fotoUpdatedAt !== undefined) savedTeacher.fotoUpdatedAt = existing.fotoUpdatedAt;
+      }
+      existingTeachers[idx] = savedTeacher;
     } else {
-      existingTeachers.push(normalized);
+      savedTeacher = normalizeTeacherServerRecord(rawTeacher, nowMs);
+      savedTeacher.updatedAt = nowIso;
+      savedTeacher.updatedAtMs = nowMs;
+      if (rawTeacher.fotoUrl !== undefined) {
+        savedTeacher.fotoUrl = String(rawTeacher.fotoUrl || '');
+        savedTeacher.fotoUpdatedAt = Number(rawTeacher.fotoUpdatedAt) || nowMs;
+      }
+      existingTeachers.push(savedTeacher);
     }
 
     masterState.teachers = existingTeachers;
     masterState.deletedIds = (Array.isArray(masterState.deletedIds) ? masterState.deletedIds : []).filter(
-      (dId: string) => dId !== normalized.id
+      (dId: string) => dId !== savedTeacher.id
     );
     masterState.version = nextVersion;
     masterState.lastUpdated = nowIso;
@@ -76,7 +105,7 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
     const txId = `tx_tch_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
     const deltaPayload = JSON.stringify({
       mode: 'delta',
-      upserts: [existingTeachers.find((t: any) => t.id === normalized.id) || normalized],
+      upserts: [savedTeacher],
     });
 
     await env.DB.batch([
@@ -110,15 +139,16 @@ export async function onRequestPost(context: { request: Request; env: D1Env }) {
         INSERT OR IGNORE INTO sync_delta_log
           (tx_id, slice, entity_id, action, patch_data, field_timestamps, device_id, tab_id, version, updated_at_ms, updated_at)
         VALUES (?, 'teachers', ?, 'PATCH', ?, NULL, 'cloud_admin', 'server', ?, ?, ?)
-      `).bind(txId, normalized.id, deltaPayload, nextVersion, nowMs, nowIso),
+      `).bind(txId, savedTeacher.id, deltaPayload, nextVersion, nowMs, nowIso),
     ]);
 
     const etag = buildEtag(nextVersion, nowMs);
     return new Response(
       JSON.stringify({
+        ok: true,
         success: true,
         message: 'Data akun guru berhasil disimpan dan disinkronkan ke cloud D1.',
-        teacher: normalized,
+        teacher: savedTeacher,
         teachers: existingTeachers,
         version: nextVersion,
         updatedAtMs: nowMs,

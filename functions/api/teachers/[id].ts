@@ -25,8 +25,13 @@ export async function onRequestDelete(context: { request: Request; params: { id?
 
   if (id === 'tch-admin') {
     return new Response(
-      JSON.stringify({ success: false, message: 'Akun Administrator utama tidak boleh dihapus.' }),
-      { status: 400, headers: NO_STORE_HEADERS }
+      JSON.stringify({
+        ok: false,
+        success: false,
+        error: 'PROTECTED_ADMIN_ACCOUNT',
+        message: 'Akun Administrator utama tidak boleh dihapus.',
+      }),
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 

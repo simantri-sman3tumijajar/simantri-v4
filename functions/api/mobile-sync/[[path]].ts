@@ -20,8 +20,25 @@ interface MobileSessionRecord {
   expires_at: number;
 }
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours (legacy WebRTC scanner)
+const ANDROID_SESSION_TTL_MS = 60 * 60 * 1000; // 60 minutes (Android photo transfer)
 const SIGNAL_TTL_MS = 3 * 60 * 1000; // 3 minutes
+const MAX_UPLOAD_BODY_BYTES = 2 * 1024 * 1024; // 2 MB JSON limit
+const UPLOAD_RATE_LIMIT_MAX = 30; // max 30 uploads / minute per roomCode
+const UPLOAD_RATE_WINDOW_MS = 60 * 1000;
+const SHORT_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+interface AndroidPhotoUploadRecord {
+  id: string;
+  roomCode: string;
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  imageDataUrl: string;
+  uploadedAt: number;
+  receivedAt: number;
+  expiresAt: number;
+}
 
 const API_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
@@ -36,6 +53,8 @@ const API_HEADERS: Record<string, string> = {
 // In-memory fallback maps per Worker isolate when D1 is absent
 const memorySessions = new Map<string, MobileSessionRecord>();
 const memoryImages = new Map<string, Array<{ id: number; data: string }>>();
+const memoryAndroidUploads = new Map<string, AndroidPhotoUploadRecord[]>();
+const uploadRateBuckets = new Map<string, number[]>();
 const memorySignals = new Map<
   string,
   {
@@ -45,6 +64,42 @@ const memorySignals = new Map<
 >();
 let memoryImageSeq = 0;
 let tablesInitialized = false;
+
+function normalizeRoomCode(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 12);
+}
+
+function generateShortRoomCode(len = 6): string {
+  let code = '';
+  for (let i = 0; i < len; i++) {
+    code += SHORT_CODE_CHARS[Math.floor(Math.random() * SHORT_CODE_CHARS.length)];
+  }
+  return code;
+}
+
+function isUploadRateLimited(roomCode: string, now: number): boolean {
+  const prev = (uploadRateBuckets.get(roomCode) || []).filter((ts) => now - ts < UPLOAD_RATE_WINDOW_MS);
+  if (prev.length >= UPLOAD_RATE_LIMIT_MAX) {
+    uploadRateBuckets.set(roomCode, prev);
+    return true;
+  }
+  prev.push(now);
+  uploadRateBuckets.set(roomCode, prev);
+  return false;
+}
+
+function isValidImageDataUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return (
+    trimmed.startsWith('data:image/jpeg;base64,') ||
+    trimmed.startsWith('data:image/png;base64,')
+  );
+}
 
 function jsonResponse(payload: unknown, status: number = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -106,6 +161,26 @@ async function ensureTables(db: any): Promise<boolean> {
 
     await db
       .prepare('CREATE INDEX IF NOT EXISTS idx_mobile_images_room_id ON mobile_scanner_images (room_id, id)')
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS mobile_sync_uploads (
+          id TEXT PRIMARY KEY,
+          room_code TEXT NOT NULL,
+          teacher_id TEXT,
+          teacher_name TEXT,
+          title TEXT,
+          image_data_url TEXT NOT NULL,
+          uploaded_at INTEGER NOT NULL,
+          received_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        )`
+      )
+      .run();
+
+    await db
+      .prepare('CREATE INDEX IF NOT EXISTS idx_mobile_sync_uploads_room ON mobile_sync_uploads (room_code, received_at)')
       .run();
 
     tablesInitialized = true;
@@ -261,13 +336,384 @@ export async function onRequest(context: {
   const db = env?.DB;
 
   let body: any = {};
+  let rawBodySize = 0;
+  let invalidJson = false;
   if (request.method === 'POST' || request.method === 'PUT') {
+    const contentLenHeader = Number(request.headers.get('content-length') || 0);
+    if (joined === 'upload' && contentLenHeader > MAX_UPLOAD_BODY_BYTES) {
+      return jsonResponse(
+        {
+          ok: false,
+          success: false,
+          error: 'PAYLOAD_TOO_LARGE',
+          message: 'Ukuran foto terlalu besar. Maksimal 2 MB JSON per unggahan.',
+        },
+        413
+      );
+    }
     try {
       const rawText = await request.text();
+      rawBodySize = rawText.length;
+      if (joined === 'upload' && rawBodySize > MAX_UPLOAD_BODY_BYTES) {
+        return jsonResponse(
+          {
+            ok: false,
+            success: false,
+            error: 'PAYLOAD_TOO_LARGE',
+            message: 'Ukuran foto terlalu besar. Maksimal 2 MB JSON per unggahan.',
+          },
+          413
+        );
+      }
       body = rawText ? JSON.parse(rawText) : {};
     } catch {
+      invalidJson = true;
       body = {};
     }
+  }
+
+  // Android v2.1.0: POST /api/mobile-sync/session — Create or activate a short 6-char roomCode session (TTL 60 min)
+  if (joined === 'session' && request.method === 'POST') {
+    const requested = normalizeRoomCode(body?.roomCode || body?.roomId);
+    const roomCode = requested || generateShortRoomCode(6);
+    const expiresAt = now + ANDROID_SESSION_TTL_MS;
+    const guruId = String(body?.teacherId || body?.guruId || '').trim().slice(0, 120);
+    const session: MobileSessionRecord = {
+      room_id: roomCode,
+      guru_id: guruId,
+      exam_id: String(body?.module || body?.examId || 'android_photo_sync').slice(0, 120),
+      status: 'waiting',
+      device_info: '',
+      disconnect_message: '',
+      pending_images: [],
+      total_images_received: 0,
+      created_at: now,
+      last_ping_laptop: now,
+      last_ping_mobile: 0,
+      expires_at: expiresAt,
+    };
+
+    memorySessions.set(roomCode, session);
+    if (!memoryAndroidUploads.has(roomCode)) {
+      memoryAndroidUploads.set(roomCode, []);
+    }
+
+    if (db) {
+      try {
+        await ensureTables(db);
+        // Lightweight opportunistic cleanup of expired sessions & uploads
+        await db.prepare('DELETE FROM mobile_sync_uploads WHERE expires_at < ?').bind(now).run();
+        await db
+          .prepare(
+            `INSERT INTO mobile_scanner_sessions (
+              room_id, guru_id, exam_id, status, device_info, disconnect_message,
+              pending_images, total_images_received, created_at, last_ping_laptop, last_ping_mobile, expires_at
+            ) VALUES (?, ?, ?, 'waiting', '', '', '[]', 0, ?, ?, 0, ?)
+            ON CONFLICT(room_id) DO UPDATE SET
+              status = 'waiting',
+              disconnect_message = '',
+              guru_id = CASE WHEN excluded.guru_id != '' THEN excluded.guru_id ELSE mobile_scanner_sessions.guru_id END,
+              last_ping_laptop = excluded.last_ping_laptop,
+              expires_at = excluded.expires_at`
+          )
+          .bind(roomCode, guruId, session.exam_id, now, now, expiresAt)
+          .run();
+      } catch {}
+    }
+
+    return jsonResponse({
+      ok: true,
+      success: true,
+      roomCode,
+      roomId: roomCode,
+      status: 'waiting',
+      expiresAt,
+      ttlSeconds: Math.floor(ANDROID_SESSION_TTL_MS / 1000),
+      message: 'Sesi penerimaan foto dari HP aktif.',
+    });
+  }
+
+  // Android v2.1.0: POST /api/mobile-sync/upload — Receive document photo from Android SiMantri v2.1.0
+  if (joined === 'upload' && request.method === 'POST') {
+    if (invalidJson) {
+      return jsonResponse(
+        { ok: false, success: false, error: 'INVALID_JSON', message: 'Format JSON tidak valid.' },
+        400
+      );
+    }
+
+    const roomCode = normalizeRoomCode(body?.roomCode || body?.roomId);
+    if (!roomCode) {
+      return jsonResponse(
+        { ok: false, success: false, error: 'INVALID_ROOM_CODE', message: 'roomCode atau roomId wajib diisi.' },
+        400
+      );
+    }
+
+    if (isUploadRateLimited(roomCode, now)) {
+      return jsonResponse(
+        {
+          ok: false,
+          success: false,
+          error: 'RATE_LIMITED',
+          message: 'Terlalu banyak unggahan dalam 1 menit untuk kode ruang ini. Tunggu sebentar lalu coba lagi.',
+        },
+        429
+      );
+    }
+
+    if (!isValidImageDataUrl(body?.imageDataUrl)) {
+      return jsonResponse(
+        {
+          ok: false,
+          success: false,
+          error: 'INVALID_IMAGE_FORMAT',
+          message: 'imageDataUrl wajib diawali data:image/jpeg;base64, atau data:image/png;base64,.',
+        },
+        400
+      );
+    }
+
+    const session = await getSession(db, roomCode);
+    if (!session || session.status === 'closed' || (session.expires_at && session.expires_at < now)) {
+      return jsonResponse(
+        {
+          ok: false,
+          success: false,
+          error: 'ROOM_NOT_FOUND',
+          message: 'Kode sesi belum aktif.',
+        },
+        404
+      );
+    }
+
+    const uploadId = `scan-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    const teacherId = String(body?.teacherId || '').trim().slice(0, 120);
+    const teacherName = String(body?.teacherName || 'Guru SiMantri').trim().slice(0, 160);
+    const title = String(body?.title || 'Dokumen / Lembar Jawaban').trim().slice(0, 180);
+    const imageDataUrl = String(body.imageDataUrl).trim();
+    const uploadedAt = Number(body?.uploadedAt) || now;
+    const expiresAt = Math.max(session.expires_at || 0, now + ANDROID_SESSION_TTL_MS);
+
+    const record: AndroidPhotoUploadRecord = {
+      id: uploadId,
+      roomCode,
+      teacherId,
+      teacherName,
+      title,
+      imageDataUrl,
+      uploadedAt,
+      receivedAt: now,
+      expiresAt,
+    };
+
+    let persistedD1 = false;
+    if (db) {
+      try {
+        await ensureTables(db);
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO mobile_sync_uploads
+               (id, room_code, teacher_id, teacher_name, title, image_data_url, uploaded_at, received_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(uploadId, roomCode, teacherId, teacherName, title, imageDataUrl, uploadedAt, now, expiresAt),
+          db
+            .prepare(
+              `UPDATE mobile_scanner_sessions
+               SET status = 'connected', last_ping_mobile = ?, expires_at = ?, total_images_received = total_images_received + 1
+               WHERE room_id = ?`
+            )
+            .bind(now, expiresAt, roomCode),
+        ]);
+        persistedD1 = true;
+
+        // Emit lightweight SSE notification event via sync_delta_log (NO base64 image in SSE frame)
+        try {
+          const metaRow = await db.prepare('SELECT version FROM app_state_meta WHERE key = ?').bind('master').first();
+          const curVer = Number(metaRow?.version) || 1;
+          const nowIso = new Date(now).toISOString();
+          const txId = `tx_scan_${now}_${Math.random().toString(36).slice(2, 6)}`;
+          const notifPatch = JSON.stringify({
+            roomCode,
+            uploadId,
+            teacherId,
+            teacherName,
+            title,
+            uploadedAt,
+            receivedAt: now,
+          });
+          await db.batch([
+            db
+              .prepare(
+                `INSERT OR IGNORE INTO sync_delta_log
+                 (tx_id, slice, entity_id, action, patch_data, field_timestamps, device_id, tab_id, version, updated_at_ms, updated_at)
+                 VALUES (?, 'mobile_sync_uploaded', ?, 'PATCH', ?, NULL, 'android_v210', 'mobile', ?, ?, ?)`
+              )
+              .bind(txId, roomCode, notifPatch, curVer, now, nowIso),
+            db
+              .prepare(
+                `INSERT INTO app_state_meta (key, version, last_updated)
+                 VALUES ('master', ?, ?)
+                 ON CONFLICT(key) DO UPDATE SET last_updated = excluded.last_updated`
+              )
+              .bind(curVer, nowIso),
+          ]);
+        } catch {}
+      } catch {
+        persistedD1 = false;
+      }
+    }
+
+    if (!persistedD1) {
+      const list = (memoryAndroidUploads.get(roomCode) || []).filter((u) => u.expiresAt >= now);
+      list.unshift(record);
+      memoryAndroidUploads.set(roomCode, list.slice(0, 60));
+    }
+
+    session.status = 'connected';
+    session.last_ping_mobile = now;
+    session.expires_at = expiresAt;
+    session.total_images_received = (session.total_images_received || 0) + 1;
+    memorySessions.set(roomCode, session);
+
+    return jsonResponse({
+      ok: true,
+      success: true,
+      id: uploadId,
+      roomCode,
+      receivedAt: now,
+      message: 'Dokumen diterima di sesi laptop.',
+    });
+  }
+
+  // Android v2.1.0: GET /api/mobile-sync/session/:roomCode — Retrieve session metadata & received photos
+  if (segments[0] === 'session' && segments.length === 2 && segments[1] !== 'list' && request.method === 'GET') {
+    const roomCode = normalizeRoomCode(decodeURIComponent(segments[1] || ''));
+    if (!roomCode) {
+      return jsonResponse({ ok: false, success: false, error: 'INVALID_ROOM_CODE', message: 'Kode ruang tidak valid.' }, 400);
+    }
+
+    const session = await getSession(db, roomCode);
+    if (!session || session.status === 'closed' || (session.expires_at && session.expires_at < now)) {
+      return jsonResponse(
+        { ok: false, success: false, error: 'ROOM_NOT_FOUND', message: 'Kode sesi belum aktif atau sudah kedaluwarsa.' },
+        404
+      );
+    }
+
+    let uploads: AndroidPhotoUploadRecord[] = [];
+    if (db) {
+      try {
+        await ensureTables(db);
+        await db.prepare('DELETE FROM mobile_sync_uploads WHERE expires_at < ?').bind(now).run();
+        const res = await db
+          .prepare(
+            `SELECT id, room_code, teacher_id, teacher_name, title, image_data_url, uploaded_at, received_at, expires_at
+             FROM mobile_sync_uploads
+             WHERE room_code = ? AND expires_at >= ?
+             ORDER BY received_at DESC
+             LIMIT 60`
+          )
+          .bind(roomCode, now)
+          .all();
+        const rows = Array.isArray(res?.results) ? res.results : [];
+        uploads = rows.map((r: any) => ({
+          id: String(r.id),
+          roomCode: String(r.room_code),
+          teacherId: String(r.teacher_id || ''),
+          teacherName: String(r.teacher_name || 'Guru SiMantri'),
+          title: String(r.title || 'Dokumen / Lembar Jawaban'),
+          imageDataUrl: String(r.image_data_url || ''),
+          uploadedAt: Number(r.uploaded_at) || now,
+          receivedAt: Number(r.received_at) || now,
+          expiresAt: Number(r.expires_at) || session.expires_at,
+        }));
+      } catch {}
+    }
+
+    if (uploads.length === 0) {
+      uploads = (memoryAndroidUploads.get(roomCode) || []).filter((u) => u.expiresAt >= now);
+    }
+
+    return jsonResponse({
+      ok: true,
+      success: true,
+      roomCode,
+      roomId: roomCode,
+      status: session.status,
+      expiresAt: session.expires_at,
+      totalReceived: uploads.length,
+      uploads,
+    });
+  }
+
+  // Android v2.1.0: DELETE /api/mobile-sync/session/:roomCode — Close session & delete temporary photos
+  if (segments[0] === 'session' && segments.length === 2 && request.method === 'DELETE') {
+    const roomCode = normalizeRoomCode(decodeURIComponent(segments[1] || ''));
+    if (!roomCode) {
+      return jsonResponse({ ok: false, success: false, message: 'Kode ruang tidak valid.' }, 400);
+    }
+
+    memorySessions.delete(roomCode);
+    memoryAndroidUploads.delete(roomCode);
+    memoryImages.delete(roomCode);
+    uploadRateBuckets.delete(roomCode);
+
+    if (db) {
+      try {
+        await ensureTables(db);
+        await db.batch([
+          db.prepare('DELETE FROM mobile_sync_uploads WHERE room_code = ?').bind(roomCode),
+          db.prepare('DELETE FROM mobile_scanner_images WHERE room_id = ?').bind(roomCode),
+          db.prepare('DELETE FROM mobile_scanner_sessions WHERE room_id = ?').bind(roomCode),
+        ]);
+      } catch {}
+    }
+
+    return jsonResponse({
+      ok: true,
+      success: true,
+      roomCode,
+      message: 'Sesi penerimaan foto ditutup dan data sementara dibersihkan.',
+    });
+  }
+
+  // Android v2.1.0: DELETE /api/mobile-sync/session/:roomCode/uploads/:uploadId — Delete single received photo
+  if (
+    segments[0] === 'session' &&
+    segments.length === 4 &&
+    segments[2] === 'uploads' &&
+    request.method === 'DELETE'
+  ) {
+    const roomCode = normalizeRoomCode(decodeURIComponent(segments[1] || ''));
+    const uploadId = decodeURIComponent(segments[3] || '').trim();
+    if (!roomCode || !uploadId) {
+      return jsonResponse({ ok: false, success: false, message: 'Parameter tidak lengkap.' }, 400);
+    }
+
+    const memList = memoryAndroidUploads.get(roomCode);
+    if (memList) {
+      memoryAndroidUploads.set(roomCode, memList.filter((u) => u.id !== uploadId));
+    }
+    if (db) {
+      try {
+        await ensureTables(db);
+        await db
+          .prepare('DELETE FROM mobile_sync_uploads WHERE room_code = ? AND id = ?')
+          .bind(roomCode, uploadId)
+          .run();
+      } catch {}
+    }
+
+    return jsonResponse({
+      ok: true,
+      success: true,
+      roomCode,
+      deletedId: uploadId,
+      message: 'Foto berhasil dihapus dari sesi.',
+    });
   }
 
   // 0. GET /api/mobile-sync/session/list (used by network latency probe)
@@ -852,5 +1298,5 @@ export async function onRequest(context: {
     }
   }
 
-  return jsonResponse({ success: false, message: 'Endpoint mobile-sync tidak dikenali.' }, 404);
+  return jsonResponse({ ok: false, success: false, error: 'NOT_FOUND', message: 'Endpoint mobile-sync tidak dikenali.' }, 404);
 }

@@ -11,9 +11,13 @@ const JSON_HEADERS = {
 export async function onRequestGet() {
   return new Response(
     JSON.stringify({
+      ok: true,
       status: 'ok',
       version: '4.0.0',
       service: 'simantri-cloudflare-pages-api',
+      androidMinVersionCode: 1,
+      androidLatestVersionCode: 210,
+      androidLatestVersionName: '2.1.0',
       serverTime: Date.now(),
       timestamp: new Date().toISOString(),
     }),

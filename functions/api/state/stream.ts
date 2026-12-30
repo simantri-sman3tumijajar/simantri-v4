@@ -100,12 +100,14 @@ export async function onRequestGet(context: { request: Request; env: D1Env }) {
                 }
 
                 safeEnqueue(`id: ${rMs}\n`);
+                const eventType = r.slice === 'mobile_sync_uploaded' ? 'mobile_sync_uploaded' : 'DELTA_PATCH';
                 safeEnqueue(
                   `data: ${JSON.stringify({
-                    type: 'DELTA_PATCH',
+                    type: eventType,
                     txId: r.tx_id,
                     slice: r.slice,
                     entityId: r.entity_id || undefined,
+                    roomCode: r.slice === 'mobile_sync_uploaded' ? r.entity_id || parsedPatch?.roomCode : undefined,
                     action: r.action,
                     patch: parsedPatch,
                     fieldTimestamps: parsedFieldTs,
