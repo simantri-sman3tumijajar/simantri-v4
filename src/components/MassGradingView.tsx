@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef, memo } from '
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAutosave } from '../context/AutosaveContext';
+import { useMobilePhotoBridge } from '../context/MobilePhotoBridgeContext';
 import { useDeviceDetector } from '../hooks/useDeviceDetector';
 import { Assessment, Student, Submission, ItemScore, AsasVisionScanResult, VisionPrecisionMode } from '../types';
 import { safeParseJsonResponse } from '../utils/safeJson';
@@ -3070,6 +3071,44 @@ export const MassGradingView: React.FC = () => {
       unsubscribe();
     };
   }, [handleWebRtcImagesReceived, handleWebRtcImageReceived, capabilities.allowSendFromPhone]);
+
+  const {
+    incomingQueue: bridgeIncomingQueue,
+    claimQueuedPhotos: claimBridgeQueuedPhotos,
+    markPhotoStatus: markBridgePhotoStatus,
+  } = useMobilePhotoBridge();
+  const processedBridgeIdsRef = useRef<Set<string>>(new Set());
+
+  // Global persistent MobilePhotoBridge auto-ingestion (zero refresh, zero duplicate, keeps all prior grades intact)
+  useEffect(() => {
+    if (bridgeIncomingQueue.length === 0) return;
+    if (!activeAssessmentRef.current) return;
+
+    const claimed = claimBridgeQueuedPhotos('vision');
+    const fresh = claimed.filter((p) => {
+      if (!p?.photoId || processedBridgeIdsRef.current.has(p.photoId)) return false;
+      processedBridgeIdsRef.current.add(p.photoId);
+      return true;
+    });
+    if (fresh.length === 0) return;
+
+    void (async () => {
+      try {
+        await handleWebRtcImagesReceived(fresh.map((p) => p.imageDataUrl));
+        await Promise.all(
+          fresh.map((p) =>
+            markBridgePhotoStatus(p.photoId, 'processed', 'Diterima & diproses di AI Vision Massal')
+          )
+        );
+      } catch (err: any) {
+        await Promise.all(
+          fresh.map((p) =>
+            markBridgePhotoStatus(p.photoId, 'error', err?.message || 'Gagal memproses foto')
+          )
+        );
+      }
+    })();
+  }, [bridgeIncomingQueue, claimBridgeQueuedPhotos, handleWebRtcImagesReceived, markBridgePhotoStatus]);
 
   const handleRemoveImage = useCallback(async (indexToRemove: number) => {
     const newCaptured = capturedImages.filter((_, idx) => idx !== indexToRemove);

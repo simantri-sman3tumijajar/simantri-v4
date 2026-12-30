@@ -31,6 +31,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useMobilePhotoBridge } from '../context/MobilePhotoBridgeContext';
 import { useDeviceDetector } from '../hooks/useDeviceDetector';
 import {
   LjkAsasFullVisionResult,
@@ -71,6 +72,7 @@ interface LjkQueueItem {
   matchedBy: 'nomor_peserta' | 'nama' | 'none';
   matchConfidence: number;
   savedAt?: string;
+  bridgePhotoId?: string;
 }
 
 function choiceFromVisionItem(item?: {
@@ -93,7 +95,15 @@ export const LjkAsasScannerStudio: React.FC = () => {
     upsertUnifiedExamGradesBatch,
     showToast,
   } = useApp();
+  const {
+    incomingQueue: bridgeIncomingQueue,
+    claimQueuedPhotos,
+    markPhotoStatus,
+    openModal: openBridgeModal,
+    isSessionActive: isBridgeActive,
+  } = useMobilePhotoBridge();
   const { isMobileOrTablet, isDesktop } = useDeviceDetector();
+  const processedBridgeIdsRef = useRef<Set<string>>(new Set());
 
   const canAccess = canAccessLjkAsasCorrection(currentUser);
 
@@ -203,29 +213,54 @@ export const LjkAsasScannerStudio: React.FC = () => {
   }, [allStudents, selectedClassFilter]);
 
   const enqueueImages = useCallback(
-    (dataUrls: string[], sourceLabel: string) => {
+    (dataUrls: string[], sourceLabel: string, bridgePhotoIds?: string[]) => {
       if (!dataUrls.length) return;
       const now = Date.now();
-      const newItems: LjkQueueItem[] = dataUrls.map((url, i) => ({
-        id: `ljk-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        label: `${sourceLabel} #${queue.length + i + 1}`,
-        rawDataUrl: url,
-        enhancedDataUrl: url,
-        originalDataUrl: url,
-        status: 'pending',
-        editedChoices: Array(activeSoalCount).fill('-'),
-        selectedStudentId: '',
-        matchedBy: 'none',
-        matchConfidence: 0,
-      }));
+      const firstId = `ljk-${now}-0-${Math.random().toString(36).slice(2, 6)}`;
       setQueue((prev) => {
-        const merged = [...prev, ...newItems];
-        return merged;
+        const baseIdx = prev.length;
+        const newItems: LjkQueueItem[] = dataUrls.map((url, i) => ({
+          id: i === 0 ? firstId : `ljk-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          label: `${sourceLabel} #${baseIdx + i + 1}`,
+          rawDataUrl: url,
+          enhancedDataUrl: url,
+          originalDataUrl: url,
+          status: 'pending',
+          editedChoices: Array(activeSoalCount).fill('-'),
+          selectedStudentId: '',
+          matchedBy: 'none',
+          matchConfidence: 0,
+          bridgePhotoId: bridgePhotoIds?.[i],
+        }));
+        return [...prev, ...newItems];
       });
-      setActiveQueueId((prev) => prev || newItems[0].id);
+      setActiveQueueId((curr) => curr || firstId);
     },
-    [activeSoalCount, queue.length]
+    [activeSoalCount]
   );
+
+  // Auto-claim incoming photos from global persistent MobilePhotoBridgeContext (zero refresh, zero duplicate)
+  useEffect(() => {
+    if (!canAccess || bridgeIncomingQueue.length === 0) return;
+    const claimed = claimQueuedPhotos('ljk');
+    const fresh = claimed.filter((p) => {
+      if (!p?.photoId || processedBridgeIdsRef.current.has(p.photoId)) return false;
+      processedBridgeIdsRef.current.add(p.photoId);
+      return true;
+    });
+    if (fresh.length === 0) return;
+
+    enqueueImages(
+      fresh.map((p) => p.imageDataUrl),
+      'HP Bridge',
+      fresh.map((p) => p.photoId)
+    );
+    showToast(
+      'Foto LJK Masuk Otomatis',
+      `${fresh.length} lembar dari HP langsung masuk ke antrean koreksi AI.`,
+      'info'
+    );
+  }, [canAccess, bridgeIncomingQueue, claimQueuedPhotos, enqueueImages, showToast]);
 
   // Bridge HP-ke-Laptop Subscription (Desktop only)
   useEffect(() => {
@@ -453,6 +488,9 @@ export const LjkAsasScannerStudio: React.FC = () => {
               : q
           )
         );
+        if (item.bridgePhotoId) {
+          void markPhotoStatus(item.bridgePhotoId, 'processed', 'Siap diverifikasi di LJK Studio');
+        }
       } catch (err: any) {
         setQueue((prev) =>
           prev.map((q) =>
@@ -465,9 +503,12 @@ export const LjkAsasScannerStudio: React.FC = () => {
               : q
           )
         );
+        if (item.bridgePhotoId) {
+          void markPhotoStatus(item.bridgePhotoId, 'error', err?.message || 'Gagal memproses lembar LJK.');
+        }
       }
     },
-    [templateConfig, activeSoalCount, activeAssessment?.mataPelajaran, filteredStudents, allStudents]
+    [templateConfig, activeSoalCount, activeAssessment?.mataPelajaran, filteredStudents, allStudents, markPhotoStatus]
   );
 
   useEffect(() => {
@@ -866,6 +907,23 @@ export const LjkAsasScannerStudio: React.FC = () => {
                 className="hidden"
               />
             </label>
+
+            <button
+              type="button"
+              onClick={() => openBridgeModal({ targetMode: 'ljk', moduleLabel: 'Koreksi LJK ASAS (AI)' })}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                isBridgeActive
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+              }`}
+            >
+              {isBridgeActive ? (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              ) : (
+                <Smartphone className="w-3.5 h-3.5" />
+              )}
+              <span>{isBridgeActive ? 'Sesi HP Aktif' : 'Terima Foto HP'}</span>
+            </button>
 
             {isMobileOrTablet && !cameraOpen && (
               <button

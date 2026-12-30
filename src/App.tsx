@@ -2,6 +2,8 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { LanguageProvider } from './context/LanguageContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AutosaveProvider } from './context/AutosaveContext';
+import { MobilePhotoBridgeProvider } from './context/MobilePhotoBridgeContext';
+import { MobilePhotoBridgeChrome } from './components/MobilePhotoBridgeChrome';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/Toast';
@@ -848,6 +850,7 @@ const MainAppLayout: React.FC = () => {
             onInitiateLogout={() => setIsLogoutModalOpen(true)}
             onInitiateChangeModule={() => setIsChangeModuleModalOpen(true)}
           />
+          <MobilePhotoBridgeChrome />
 
           {/* View Container with Smooth Professional Transition */}
           <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 lg:p-6 xl:p-8 min-w-0">
@@ -1357,7 +1360,9 @@ export default function App() {
       <AppProvider>
         <AutosaveProvider>
           <BrowserRouter>
-            <AppContent />
+            <MobilePhotoBridgeProvider>
+              <AppContent />
+            </MobilePhotoBridgeProvider>
           </BrowserRouter>
         </AutosaveProvider>
       </AppProvider>

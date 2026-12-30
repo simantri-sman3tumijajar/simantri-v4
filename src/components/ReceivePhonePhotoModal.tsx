@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import QRCode from 'qrcode';
+import React, { useState } from 'react';
 import {
   X,
   Smartphone,
@@ -14,27 +13,16 @@ import {
   User,
   Loader2,
   AlertCircle,
+  ScanLine,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-
-export interface ReceivedPhonePhoto {
-  id: string;
-  roomCode: string;
-  teacherId: string;
-  teacherName: string;
-  title: string;
-  imageDataUrl: string;
-  uploadedAt: number;
-  receivedAt: number;
-  expiresAt: number;
-}
-
-interface ReceivePhonePhotoModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  moduleLabel?: string;
-  onUsePhoto?: (imageDataUrl: string, meta: ReceivedPhonePhoto) => void;
-}
+import {
+  useMobilePhotoBridge,
+  ReceivedPhonePhoto,
+  MobilePhotoTargetMode,
+} from '../context/MobilePhotoBridgeContext';
 
 function formatWibTime(ts: number): string {
   try {
@@ -64,8 +52,7 @@ async function rotateDataUrl90(dataUrl: string): Promise<string> {
         ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(Math.PI / 2);
         ctx.drawImage(img, -img.width / 2, -img.height / 2);
-        const out = canvas.toDataURL('image/jpeg', 0.9);
-        resolve(out);
+        resolve(canvas.toDataURL('image/jpeg', 0.9));
       } catch (err) {
         reject(err);
       }
@@ -75,147 +62,76 @@ async function rotateDataUrl90(dataUrl: string): Promise<string> {
   });
 }
 
-export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
-  isOpen,
-  onClose,
-  moduleLabel,
-  onUsePhoto,
-}) => {
-  const { currentUser, showToast } = useApp();
-  const [roomCode, setRoomCode] = useState<string>('');
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [expiresAt, setExpiresAt] = useState<number>(0);
-  const [uploads, setUploads] = useState<ReceivedPhonePhoto[]>([]);
-  const [isCreating, setIsCreating] = useState<boolean>(false);
-  const [isClosing, setIsClosing] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>('');
+function getStatusBadge(status: ReceivedPhonePhoto['status']) {
+  if (status === 'processed') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+        <CheckCircle2 className="w-3 h-3" />
+        Selesai Dikoreksi
+      </span>
+    );
+  }
+  if (status === 'processing') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        Sedang Dikoreksi
+      </span>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+        <AlertCircle className="w-3 h-3" />
+        Perlu Cek Ulang
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+      <Clock className="w-3 h-3" />
+      Dalam Antrean
+    </span>
+  );
+}
+
+export const ReceivePhonePhotoModal: React.FC = () => {
+  const { showToast } = useApp();
+  const {
+    roomCode,
+    expiresAt,
+    status,
+    isOnlineConnected,
+    qrDataUrl,
+    scannerUrl,
+    defaultTargetMode,
+    setDefaultTargetMode,
+    moduleLabel,
+    errorMsg,
+    uploads,
+    incomingQueue,
+    processingIds,
+    isModalOpen,
+    closeModal,
+    createSession,
+    endSession,
+    refreshUploads,
+    deleteUpload,
+    updateLocalPhotoImage,
+    routeToCorrectionModule,
+  } = useMobilePhotoBridge();
+
   const [copied, setCopied] = useState<boolean>(false);
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [rotatedImages, setRotatedImages] = useState<Record<string, string>>({});
-  const activeRoomRef = useRef<string>('');
-  const sseRef = useRef<EventSource | null>(null);
+  const [isClosing, setIsClosing] = useState<boolean>(false);
 
-  const fetchUploads = useCallback(async (code: string) => {
-    if (!code) return;
-    try {
-      const res = await fetch(
-        `/api/mobile-sync/session/${encodeURIComponent(code)}?_t=${Date.now()}`,
-        {
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        }
-      );
-      if (res.status === 404) {
-        setErrorMsg('Sesi ruang sudah berakhir. Klik "Sesi Baru" untuk membuat kode baru.');
-        return;
-      }
-      const json = await res.json().catch(() => null);
-      if (res.ok && json && (json.ok || json.success) && Array.isArray(json.uploads)) {
-        setUploads(json.uploads);
-        if (json.expiresAt) setExpiresAt(Number(json.expiresAt));
-        setErrorMsg('');
-      }
-    } catch {
-      // Transient network hiccup; polling/SSE will retry calmly
-    }
-  }, []);
+  if (!isModalOpen) return null;
 
-  const createSession = useCallback(async () => {
-    setIsCreating(true);
-    setErrorMsg('');
-    setUploads([]);
-    setRotatedImages({});
-    try {
-      const res = await fetch('/api/mobile-sync/session', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          teacherId: currentUser?.id || '',
-          module: moduleLabel || 'general',
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || !(json.ok || json.success) || !json.roomCode) {
-        throw new Error(json?.message || `Server merespons HTTP ${res.status}`);
-      }
-      const nextCode = String(json.roomCode).toUpperCase();
-      setRoomCode(nextCode);
-      activeRoomRef.current = nextCode;
-      setExpiresAt(Number(json.expiresAt) || Date.now() + 60 * 60 * 1000);
-      try {
-        const qr = await QRCode.toDataURL(nextCode, {
-          width: 220,
-          margin: 1,
-          color: { dark: '#0f172a', light: '#ffffff' },
-        });
-        setQrDataUrl(qr);
-      } catch {
-        setQrDataUrl('');
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal membuat sesi penerimaan foto.');
-    } finally {
-      setIsCreating(false);
-    }
-  }, [currentUser?.id, moduleLabel]);
-
-  // Initialize session when modal opens
-  useEffect(() => {
-    if (!isOpen) return;
-    if (!activeRoomRef.current) {
-      createSession();
-    } else {
-      fetchUploads(activeRoomRef.current);
-    }
-  }, [isOpen, createSession, fetchUploads]);
-
-  // Real-time SSE listener + lightweight 3s polling fallback while open
-  useEffect(() => {
-    if (!isOpen || !roomCode) return;
-
-    fetchUploads(roomCode);
-
-    try {
-      if (sseRef.current) {
-        sseRef.current.close();
-        sseRef.current = null;
-      }
-      const es = new EventSource(
-        `/api/state/stream?since_ms=${Date.now()}&device_id=receive_photo_modal`
-      );
-      sseRef.current = es;
-      es.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (
-            data?.type === 'mobile_sync_uploaded' &&
-            String(data?.roomCode || data?.entityId || '').toUpperCase() === roomCode
-          ) {
-            fetchUploads(roomCode);
-          }
-        } catch {}
-      };
-    } catch {}
-
-    const pollId = window.setInterval(() => {
-      fetchUploads(roomCode);
-    }, 3000);
-
-    return () => {
-      window.clearInterval(pollId);
-      if (sseRef.current) {
-        sseRef.current.close();
-        sseRef.current = null;
-      }
-    };
-  }, [isOpen, roomCode, fetchUploads]);
-
-  if (!isOpen) return null;
+  const isCreating = status === 'creating';
+  const remainingMin = expiresAt
+    ? Math.max(0, Math.round((expiresAt - Date.now()) / 60000))
+    : 60;
 
   const handleCopyCode = async () => {
     if (!roomCode) return;
@@ -230,14 +146,13 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
   };
 
   const handleDownload = (item: ReceivedPhonePhoto) => {
-    const src = rotatedImages[item.id] || item.imageDataUrl;
     const safeTitle = (item.title || 'dokumen')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 40);
     const a = document.createElement('a');
-    a.href = src;
+    a.href = item.imageDataUrl;
     a.download = `simantri-${safeTitle || 'scan'}-${item.roomCode}.jpg`;
     document.body.appendChild(a);
     a.click();
@@ -247,9 +162,8 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
   const handleRotate = async (item: ReceivedPhonePhoto) => {
     setRotatingId(item.id);
     try {
-      const currentSrc = rotatedImages[item.id] || item.imageDataUrl;
-      const rotated = await rotateDataUrl90(currentSrc);
-      setRotatedImages((prev) => ({ ...prev, [item.id]: rotated }));
+      const rotated = await rotateDataUrl90(item.imageDataUrl);
+      updateLocalPhotoImage(item.id, rotated);
     } catch (err: any) {
       showToast('Gagal Memutar', err?.message || 'Tidak dapat memutar gambar.', 'error');
     } finally {
@@ -257,78 +171,34 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
     }
   };
 
-  const handleDeleteUpload = async (item: ReceivedPhonePhoto) => {
+  const handleDelete = async (item: ReceivedPhonePhoto) => {
     setDeletingId(item.id);
-    try {
-      const res = await fetch(
-        `/api/mobile-sync/session/${encodeURIComponent(item.roomCode)}/uploads/${encodeURIComponent(item.id)}`,
-        {
-          method: 'DELETE',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        }
-      );
-      if (res.ok) {
-        setUploads((prev) => prev.filter((u) => u.id !== item.id));
-        setRotatedImages((prev) => {
-          const next = { ...prev };
-          delete next[item.id];
-          return next;
-        });
-      } else {
-        showToast('Gagal Menghapus', 'Tidak dapat menghapus foto dari sesi.', 'error');
-      }
-    } catch {
-      showToast('Gagal Menghapus', 'Koneksi terputus saat menghapus foto.', 'error');
-    } finally {
-      setDeletingId(null);
+    const ok = await deleteUpload(item);
+    setDeletingId(null);
+    if (!ok) {
+      showToast('Gagal Menghapus', 'Tidak dapat menghapus foto dari sesi.', 'error');
     }
   };
 
-  const handleUse = (item: ReceivedPhonePhoto) => {
-    const src = rotatedImages[item.id] || item.imageDataUrl;
-    if (onUsePhoto) {
-      onUsePhoto(src, { ...item, imageDataUrl: src });
-      showToast('Foto Digunakan', `"${item.title}" siap digunakan di modul ini.`, 'success');
-      onClose();
-    } else {
-      handleDownload(item);
-      showToast(
-        'Foto Diunduh',
-        `"${item.title}" diunduh ke komputer agar siap diunggah ke modul yang diinginkan.`,
-        'info'
-      );
-    }
-  };
-
-  const handleCloseSession = async () => {
-    const code = activeRoomRef.current;
+  const handleEndSession = async () => {
     setIsClosing(true);
     try {
-      if (code) {
-        await fetch(`/api/mobile-sync/session/${encodeURIComponent(code)}`, {
-          method: 'DELETE',
-          cache: 'no-store',
-        });
-      }
-    } catch {}
-    activeRoomRef.current = '';
-    setRoomCode('');
-    setQrDataUrl('');
-    setUploads([]);
-    setRotatedImages({});
-    setIsClosing(false);
-    onClose();
+      await endSession();
+    } finally {
+      setIsClosing(false);
+    }
   };
 
-  const remainingMin = expiresAt
-    ? Math.max(0, Math.round((expiresAt - Date.now()) / 60000))
-    : 60;
+  const modeOptions: Array<{ id: MobilePhotoTargetMode; label: string; desc: string }> = [
+    { id: 'ljk', label: 'Koreksi LJK ASAS', desc: 'Auto-masuk ke LJK Studio' },
+    { id: 'vision', label: 'AI Vision Massal', desc: 'Auto-masuk ke Koreksi Massal' },
+    { id: 'auto', label: 'Pilih Saat Masuk', desc: 'Tanyakan modul tujuan' },
+  ];
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
+      onClick={closeModal}
     >
       <div
         className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
@@ -345,16 +215,17 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
                 Terima Foto dari HP
               </h2>
               <p className="text-xs text-indigo-100 truncate">
-                Pindai dokumen / lembar jawaban dari Aplikasi Android SiMantri v2.1.0
+                Sesi persisten real-time • tetap aktif walau jendela ini disembunyikan
                 {moduleLabel ? ` • ${moduleLabel}` : ''}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeModal}
             className="p-2 rounded-xl hover:bg-white/15 transition-colors cursor-pointer shrink-0"
-            aria-label="Tutup jendela"
+            aria-label="Sembunyikan jendela (sesi tetap aktif)"
+            title="Sembunyikan (Sesi tetap aktif di latar belakang)"
           >
             <X className="w-5 h-5" />
           </button>
@@ -362,11 +233,54 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-slate-50/70">
+          {/* Mode Selector */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Tujuan Otomatis Saat Foto Masuk
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {modeOptions.map((opt) => {
+                const active = defaultTargetMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDefaultTargetMode(opt.id)}
+                    className={`flex flex-col items-start px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-900 shadow-2xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold">{opt.label}</span>
+                    <span className="text-[10.5px] text-slate-500">{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Room Code + QR Card */}
           <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-center rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-2xs">
             <div className="space-y-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Kode Ruang Sesi Laptop
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Kode Ruang Sesi Laptop
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    isOnlineConnected
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isOnlineConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                    }`}
+                  />
+                  {isOnlineConnected ? 'Terhubung Real-Time' : 'Offline — Auto-Reconnect'}
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {isCreating ? (
@@ -390,7 +304,7 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={createSession}
+                  onClick={() => void createSession({ targetMode: defaultTargetMode })}
                   disabled={isCreating}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
@@ -399,18 +313,34 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
                 </button>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Buka menu <strong>Pindai / Kirim Foto ke Laptop</strong> di aplikasi Android
-                SiMantri, masukkan kode ruang di atas atau pindai QR di samping, lalu kirim foto.
+                Pindai QR di samping lewat kamera HP (langsung membuka halaman pemindai) atau ketik
+                kode ruang di aplikasi Android SiMantri. Foto yang dikirim langsung tampil &amp;
+                otomatis masuk ke antrean koreksi AI tanpa refresh.
               </p>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 font-medium">
                 <span className="inline-flex items-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
-                  <span>Menunggu foto masuk otomatis...</span>
+                  <span>
+                    {processingIds.length > 0 || incomingQueue.length > 0
+                      ? `${processingIds.length} sedang dikoreksi • ${incomingQueue.length} dalam antrean`
+                      : 'Menunggu foto masuk otomatis...'}
+                  </span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
                   <span>Berlaku ~{remainingMin} menit</span>
                 </span>
+                {scannerUrl && (
+                  <a
+                    href={scannerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-bold"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Buka Link Scanner</span>
+                  </a>
+                )}
               </div>
             </div>
 
@@ -419,10 +349,10 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
                 <img
                   src={qrDataUrl}
                   alt={`QR Code ${roomCode}`}
-                  className="w-32 h-32 rounded-lg bg-white"
+                  className="w-36 h-36 rounded-lg bg-white"
                 />
                 <span className="mt-1.5 text-[10px] font-bold text-slate-500 tracking-wider">
-                  PINDAI KODE
+                  PINDAI DARI HP
                 </span>
               </div>
             )}
@@ -444,11 +374,11 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
               {roomCode && (
                 <button
                   type="button"
-                  onClick={() => fetchUploads(roomCode)}
+                  onClick={() => void refreshUploads(roomCode)}
                   className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Periksa Ulang</span>
+                  <span>Sinkronkan Ulang</span>
                 </button>
               )}
             </div>
@@ -460,84 +390,92 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
                   Belum ada foto masuk di sesi ini
                 </p>
                 <p className="text-xs text-slate-400 mt-1">
-                  Foto yang dikirim dari HP Android akan langsung tampil di sini secara otomatis.
+                  Foto dari HP akan langsung diarahkan ke modul koreksi tanpa perlu menekan F5.
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {uploads.map((item) => {
-                  const previewSrc = rotatedImages[item.id] || item.imageDataUrl;
-                  return (
-                    <div
-                      key={item.id}
-                      className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs flex flex-col"
-                    >
-                      <div className="relative aspect-[4/3] bg-slate-900/5 flex items-center justify-center overflow-hidden">
-                        <img
-                          src={previewSrc}
-                          alt={item.title}
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                      <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
-                        <div>
+                {uploads.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs flex flex-col"
+                  >
+                    <div className="relative aspect-[4/3] bg-slate-900/5 flex items-center justify-center overflow-hidden">
+                      <img
+                        src={item.imageDataUrl}
+                        alt={item.title}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
                           <h4 className="text-sm font-extrabold text-slate-900 line-clamp-1">
                             {item.title}
                           </h4>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-medium">
-                            <span className="inline-flex items-center gap-1">
-                              <User className="w-3 h-3 text-slate-400" />
-                              <span>{item.teacherName}</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-slate-400" />
-                              <span>{formatWibTime(item.uploadedAt || item.receivedAt)}</span>
-                            </span>
-                          </div>
+                          {getStatusBadge(item.status)}
                         </div>
-
-                        <div className="mt-auto pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleUse(item)}
-                            className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{onUsePhoto ? 'Gunakan di Modul Ini' : 'Pakai / Unduh JPG'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(item)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Unduh JPG</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRotate(item)}
-                            disabled={rotatingId === item.id}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <RotateCw
-                              className={`w-3.5 h-3.5 ${rotatingId === item.id ? 'animate-spin' : ''}`}
-                            />
-                            <span>Putar 90°</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteUpload(item)}
-                            disabled={deletingId === item.id}
-                            className="col-span-2 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{deletingId === item.id ? 'Menghapus...' : 'Hapus'}</span>
-                          </button>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-medium">
+                          <span className="inline-flex items-center gap-1">
+                            <User className="w-3 h-3 text-slate-400" />
+                            <span>{item.teacherName}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            <span>{formatWibTime(item.uploadedAt || item.receivedAt)}</span>
+                          </span>
                         </div>
                       </div>
+
+                      <div className="mt-auto pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => routeToCorrectionModule('ljk', item)}
+                          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          <ScanLine className="w-3.5 h-3.5" />
+                          <span>LJK ASAS</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => routeToCorrectionModule('vision', item)}
+                          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>AI Vision</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(item)}
+                          className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Unduh JPG</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRotate(item)}
+                          disabled={rotatingId === item.id}
+                          className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCw
+                            className={`w-3.5 h-3.5 ${rotatingId === item.id ? 'animate-spin' : ''}`}
+                          />
+                          <span>Putar 90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          disabled={deletingId === item.id}
+                          className="col-span-2 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{deletingId === item.id ? 'Menghapus...' : 'Hapus'}</span>
+                        </button>
+                      </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -547,16 +485,16 @@ export const ReceivePhonePhotoModal: React.FC<ReceivePhonePhotoModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-white border-t border-slate-200 shrink-0">
           <button
             type="button"
-            onClick={handleCloseSession}
+            onClick={handleEndSession}
             disabled={isClosing}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>{isClosing ? 'Menutup Sesi...' : 'Tutup Sesi & Hapus Sementara'}</span>
+            <span>{isClosing ? 'Mengakhiri Sesi...' : 'Akhiri Sesi & Bersihkan'}</span>
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeModal}
             className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
           >
             Sembunyikan (Tetap Aktif)

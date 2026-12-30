@@ -124,6 +124,10 @@ export const MobileUploadView: React.FC = () => {
   const [isSending, setIsSending] = useState<boolean>(false);
   const [sentCount, setSentCount] = useState<number>(0);
   const [sendSuccess, setSendSuccess] = useState<boolean>(false);
+  const [pipelineStage, setPipelineStage] = useState<
+    'idle' | 'compressing' | 'sending' | 'grading' | 'ready' | 'error'
+  >('idle');
+  const [pipelineLabel, setPipelineLabel] = useState<string>('');
   const [reconnectTick, setReconnectTick] = useState<number>(0);
 
   const [isLjkMode, setIsLjkMode] = useState<boolean>(() => {
@@ -190,6 +194,16 @@ export const MobileUploadView: React.FC = () => {
 
   const searchParams = getScannerQueryParams();
   const targetId = (searchParams.get('sessionId') || searchParams.get('target') || '').trim();
+  const isShortBridgeCode = /^[A-Z0-9]{4,12}$/i.test(targetId) && targetId.length <= 10;
+  const queryTargetMode = (searchParams.get('targetMode') || '').trim().toLowerCase();
+  const bridgeTargetMode: 'ljk' | 'vision' | 'auto' =
+    queryTargetMode === 'ljk' || queryTargetMode === 'asas'
+      ? 'ljk'
+      : queryTargetMode === 'vision' || queryTargetMode === 'asts'
+      ? 'vision'
+      : searchParams.get('scanMode') === 'ljk'
+      ? 'ljk'
+      : 'auto';
 
   const updateChannelFlag = useCallback((key: keyof MobileChannelStatus, value: boolean) => {
     channelsRef.current = { ...channelsRef.current, [key]: value };
@@ -900,6 +914,133 @@ export const MobileUploadView: React.FC = () => {
     [targetId, updateChannelFlag]
   );
 
+  const generatePhotoUuid = (): string => {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+    } catch {}
+    return `photo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  };
+
+  const ensureSafeBridgePayload = async (dataUrl: string): Promise<string> => {
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl;
+    if (dataUrl.length <= 1_800_000) return dataUrl;
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 1600;
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          const scale = Math.min(1, maxSide / Math.max(w, h));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(dataUrl);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const q86 = canvas.toDataURL('image/jpeg', 0.86);
+          resolve(q86.length < dataUrl.length ? q86 : dataUrl);
+        } catch {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  };
+
+  const pollBridgePhotoStatus = useCallback((roomCode: string, photoId: string) => {
+    let attempts = 0;
+    const maxAttempts = 25;
+    const tick = async () => {
+      attempts += 1;
+      try {
+        const res = await fetch(
+          `/api/mobile-sync/session/${encodeURIComponent(roomCode)}/uploads/${encodeURIComponent(photoId)}/status?_t=${Date.now()}`,
+          { cache: 'no-store', headers: { Accept: 'application/json' } }
+        );
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const st = String(json?.status || '');
+        if (st === 'processed') {
+          setPipelineStage('ready');
+          setPipelineLabel('Selesai dikoreksi di laptop • Siap foto berikutnya!');
+          window.setTimeout(() => {
+            setPipelineStage((curr) => (curr === 'ready' ? 'idle' : curr));
+          }, 5000);
+          return;
+        }
+        if (st === 'error') {
+          setPipelineStage('error');
+          setPipelineLabel('Diterima laptop, namun perlu cek ulang di layar guru.');
+          return;
+        }
+        if (st === 'processing') {
+          setPipelineStage('grading');
+          setPipelineLabel('Diterima laptop & sedang dikoreksi AI...');
+        }
+      } catch {}
+      if (attempts < maxAttempts) {
+        window.setTimeout(() => void tick(), 2000);
+      }
+    };
+    window.setTimeout(() => void tick(), 1200);
+  }, []);
+
+  const uploadViaBridgeShortCode = useCallback(
+    async (images: string[]): Promise<boolean> => {
+      if (!isShortBridgeCode || images.length === 0) return false;
+      const roomCode = targetId.toUpperCase();
+      let okCount = 0;
+      let lastPhotoId = '';
+
+      for (let i = 0; i < images.length; i++) {
+        const safeDataUrl = await ensureSafeBridgePayload(images[i]);
+        const photoId = generatePhotoUuid();
+        lastPhotoId = photoId;
+        const res = await fetchJsonWithTimeout(
+          '/api/mobile-sync/upload',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              roomId: roomCode,
+              roomCode,
+              sessionId: roomCode,
+              photoId,
+              targetMode: isLjkMode ? 'ljk' : bridgeTargetMode,
+              status: 'pending',
+              title: isLjkMode ? `LJK Siswa #${sentCount + i + 1}` : `Lembar Jawaban #${sentCount + i + 1}`,
+              teacherName: 'Kamera HP',
+              imageDataUrl: safeDataUrl,
+              uploadedAt: Date.now(),
+              timestamp: Date.now(),
+            }),
+          },
+          25000
+        );
+        if (res.ok && (res.data?.ok || res.data?.success)) {
+          okCount += 1;
+          updateChannelFlag('api', true);
+        }
+      }
+
+      if (okCount > 0 && lastPhotoId) {
+        setPipelineStage('grading');
+        setPipelineLabel('Diterima laptop & sedang dikoreksi AI...');
+        pollBridgePhotoStatus(roomCode, lastPhotoId);
+        return true;
+      }
+      return false;
+    },
+    [bridgeTargetMode, isLjkMode, isShortBridgeCode, pollBridgePhotoStatus, sentCount, targetId, updateChannelFlag]
+  );
+
   const sendImageListToLaptop = useCallback(
     async (imagesToSend: string[], clearStagingOnSuccess: boolean) => {
       if (imagesToSend.length === 0 || isDisconnectedByLaptopRef.current) {
@@ -909,8 +1050,23 @@ export const MobileUploadView: React.FC = () => {
 
       setIsSending(true);
       setErrorMsg('');
+      setPipelineStage('sending');
+      setPipelineLabel(`Mengirim ${imagesToSend.length} foto ke laptop...`);
 
       try {
+        // Short-code persistent bridge mode (ReceivePhonePhotoModal -> MobilePhotoBridgeContext -> Auto-Grade)
+        if (isShortBridgeCode) {
+          const bridgeOk = await uploadViaBridgeShortCode(imagesToSend);
+          if (bridgeOk) {
+            setSentCount((prev) => prev + imagesToSend.length);
+            setSendSuccess(true);
+            if (clearStagingOnSuccess) setCapturedImages([]);
+            window.setTimeout(() => setSendSuccess(false), 4500);
+            return;
+          }
+          // Fall through to legacy relay if short-code session wasn't initialized there
+        }
+
         const localBusPromise = uploadViaLocalBusBatches(imagesToSend);
 
         // Prefer chunked Native WebRTC P2P transfer with ACK; auto-fallback to HTTPS Relay API if P2P unavailable
@@ -921,6 +1077,8 @@ export const MobileUploadView: React.FC = () => {
         if (edgeOk || webrtcOk) {
           setSentCount((prev) => prev + imagesToSend.length);
           setSendSuccess(true);
+          setPipelineStage('ready');
+          setPipelineLabel('Foto diterima laptop • Siap foto berikutnya!');
           if (clearStagingOnSuccess) {
             setCapturedImages([]);
           }
@@ -929,15 +1087,18 @@ export const MobileUploadView: React.FC = () => {
           if (!clearStagingOnSuccess) {
             setCapturedImages((prev) => [...prev, ...imagesToSend]);
           }
+          setPipelineStage('error');
+          setPipelineLabel('Gagal mengirim foto. Periksa koneksi internet.');
           throw new Error('Server relay tidak merespons. Pastikan internet aktif lalu tekan Kirim Semua kembali.');
         }
       } catch (err: any) {
+        setPipelineStage('error');
         setErrorMsg(`Gagal mengirim data foto: ${err.message || 'Kesalahan jaringan'}`);
       } finally {
         setIsSending(false);
       }
     },
-    [sendViaWebRtcChunked, uploadViaEdgeRelayWithRetry, uploadViaLocalBusBatches]
+    [isShortBridgeCode, sendViaWebRtcChunked, uploadViaBridgeShortCode, uploadViaEdgeRelayWithRetry, uploadViaLocalBusBatches]
   );
 
   const handleCaptureLiveFrame = useCallback(async () => {
@@ -951,6 +1112,8 @@ export const MobileUploadView: React.FC = () => {
     }
     setCameraError('');
     setIsCompressing(true);
+    setPipelineStage('compressing');
+    setPipelineLabel('Mengompresi gambar tajam untuk AI...');
     setSendSuccess(false);
     try {
       let finalImg = '';
@@ -975,10 +1138,10 @@ export const MobileUploadView: React.FC = () => {
           rawCtx.drawImage(video!, 0, 0, vw, vh);
         }
 
-        const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.95);
+        const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.90);
         const preprocessed = await preprocessLjkAsasPhoto(rawDataUrl, {
-          maxDimension: 2048,
-          jpegQuality: 0.94,
+          maxDimension: 1800,
+          jpegQuality: 0.88,
         });
         finalImg = preprocessed.originalDataUrl || preprocessed.enhancedDataUrl;
       } else {
@@ -1366,6 +1529,28 @@ export const MobileUploadView: React.FC = () => {
         {cameraError && (
           <div className="p-3 bg-amber-950/70 border border-amber-700/60 rounded-2xl text-[11px] text-amber-200 mb-3 w-full">
             {cameraError}
+          </div>
+        )}
+
+        {/* Live Pipeline Stage Feedback */}
+        {pipelineStage !== 'idle' && (
+          <div
+            className={`p-3 rounded-2xl border text-center text-xs font-bold mb-3 w-full flex items-center justify-center gap-2 ${
+              pipelineStage === 'ready'
+                ? 'bg-emerald-950/90 border-emerald-600/60 text-emerald-300'
+                : pipelineStage === 'error'
+                ? 'bg-rose-950/90 border-rose-600/60 text-rose-300'
+                : 'bg-indigo-950/90 border-indigo-500/60 text-indigo-200'
+            }`}
+          >
+            {(pipelineStage === 'compressing' ||
+              pipelineStage === 'sending' ||
+              pipelineStage === 'grading') && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            )}
+            {pipelineStage === 'ready' && <Check className="w-3.5 h-3.5 shrink-0" />}
+            {pipelineStage === 'error' && <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+            <span>{pipelineLabel}</span>
           </div>
         )}
 

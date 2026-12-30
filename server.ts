@@ -2837,20 +2837,29 @@ setInterval(() => {
 }, 15 * 60 * 1000);
 
 // Android v2.1.0 Mobile Photo Sync (short 6-char room codes, 60-min TTL, rate limit)
+type MobilePhotoTargetMode = 'ljk' | 'vision' | 'auto';
+type MobilePhotoStatus = 'pending' | 'processing' | 'processed' | 'error';
+
 interface AndroidPhotoUpload {
   id: string;
+  photoId: string;
+  sessionId: string;
   roomCode: string;
   teacherId: string;
   teacherName: string;
   title: string;
+  targetMode: MobilePhotoTargetMode;
+  status: MobilePhotoStatus;
+  note?: string;
   imageDataUrl: string;
   uploadedAt: number;
   receivedAt: number;
+  processedAt?: number;
   expiresAt: number;
 }
 const ANDROID_PHOTO_TTL_MS = 60 * 60 * 1000;
-const ANDROID_MAX_BODY_BYTES = 2 * 1024 * 1024;
-const ANDROID_UPLOAD_RATE_LIMIT = 30;
+const ANDROID_MAX_BODY_BYTES = 3 * 1024 * 1024;
+const ANDROID_UPLOAD_RATE_LIMIT = 40;
 const androidPhotoUploads = new Map<string, AndroidPhotoUpload[]>();
 const androidUploadRates = new Map<string, number[]>();
 const SHORT_ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2869,6 +2878,21 @@ function makeShortRoomCode(len = 6): string {
     out += SHORT_ROOM_CHARS[Math.floor(Math.random() * SHORT_ROOM_CHARS.length)];
   }
   return out;
+}
+
+function normTargetMode(raw: unknown): MobilePhotoTargetMode {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'ljk' || s === 'asas') return 'ljk';
+  if (s === 'vision' || s === 'asts' || s === 'essay') return 'vision';
+  return 'auto';
+}
+
+function normPhotoStatus(raw: unknown): MobilePhotoStatus {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'processing') return 'processing';
+  if (s === 'processed' || s === 'done') return 'processed';
+  if (s === 'error' || s === 'failed') return 'error';
+  return 'pending';
 }
 
 // Probe endpoint for latency measurement
@@ -2921,7 +2945,7 @@ app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
       ok: false,
       success: false,
       error: 'PAYLOAD_TOO_LARGE',
-      message: 'Ukuran foto terlalu besar. Maksimal 2 MB JSON per unggahan.',
+      message: 'Ukuran foto terlalu besar. Maksimal 3 MB JSON per unggahan.',
     });
   }
   const body = req.body || {};
@@ -2947,10 +2971,12 @@ app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
   rates.push(now);
   androidUploadRates.set(roomCode, rates);
 
-  const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+  const rawImg = body.imageDataUrl || body.imageData || body.imageUrl;
+  const imageDataUrl = typeof rawImg === 'string' ? rawImg.trim() : '';
   if (
     !imageDataUrl.startsWith('data:image/jpeg;base64,') &&
-    !imageDataUrl.startsWith('data:image/png;base64,')
+    !imageDataUrl.startsWith('data:image/png;base64,') &&
+    !imageDataUrl.startsWith('data:image/webp;base64,')
   ) {
     return res.status(400).json({
       ok: false,
@@ -2966,25 +2992,50 @@ app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
       ok: false,
       success: false,
       error: 'ROOM_NOT_FOUND',
-      message: 'Kode sesi belum aktif.',
+      message: 'Kode sesi belum aktif atau sudah kedaluwarsa.',
     });
   }
 
-  const uploadId = `scan-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  const requestedPhotoId = String(body.photoId || body.id || '').trim().slice(0, 120);
+  const uploadId = requestedPhotoId || `scan-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  const photoId = requestedPhotoId || uploadId;
+  const existing = (androidPhotoUploads.get(roomCode) || []).find(
+    (u) => u.id === uploadId || u.photoId === photoId
+  );
+  if (existing) {
+    return res.json({
+      ok: true,
+      success: true,
+      duplicate: true,
+      id: existing.id,
+      photoId: existing.photoId,
+      roomCode,
+      sessionId: roomCode,
+      targetMode: existing.targetMode,
+      status: existing.status,
+      receivedAt: existing.receivedAt,
+      message: 'Dokumen sudah diterima sebelumnya di sesi laptop.',
+    });
+  }
+
   const record: AndroidPhotoUpload = {
     id: uploadId,
+    photoId,
+    sessionId: roomCode,
     roomCode,
     teacherId: String(body.teacherId || '').trim().slice(0, 120),
     teacherName: String(body.teacherName || 'Guru SiMantri').trim().slice(0, 160),
     title: String(body.title || 'Dokumen / Lembar Jawaban').trim().slice(0, 180),
+    targetMode: normTargetMode(body.targetMode || body.mode),
+    status: normPhotoStatus(body.status),
     imageDataUrl,
-    uploadedAt: Number(body.uploadedAt) || now,
+    uploadedAt: Number(body.uploadedAt || body.timestamp) || now,
     receivedAt: now,
     expiresAt: now + ANDROID_PHOTO_TTL_MS,
   };
   const list = (androidPhotoUploads.get(roomCode) || []).filter((u) => u.expiresAt >= now);
   list.unshift(record);
-  androidPhotoUploads.set(roomCode, list.slice(0, 60));
+  androidPhotoUploads.set(roomCode, list.slice(0, 80));
 
   session.status = 'connected';
   session.lastPingMobile = now;
@@ -2994,7 +3045,11 @@ app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
     {
       type: 'mobile_sync_uploaded',
       roomCode,
+      sessionId: roomCode,
       uploadId,
+      photoId,
+      targetMode: record.targetMode,
+      status: record.status,
       teacherName: record.teacherName,
       title: record.title,
       receivedAt: now,
@@ -3006,7 +3061,11 @@ app.post('/api/mobile-sync/upload', (req: Request, res: Response) => {
     ok: true,
     success: true,
     id: uploadId,
+    photoId,
     roomCode,
+    sessionId: roomCode,
+    targetMode: record.targetMode,
+    status: record.status,
     receivedAt: now,
     message: 'Dokumen diterima di sesi laptop.',
   });
@@ -3067,6 +3126,58 @@ app.delete('/api/mobile-sync/session/:roomCode/uploads/:uploadId', (req: Request
     roomCode,
     deletedId: uploadId,
     message: 'Foto berhasil dihapus dari sesi.',
+  });
+});
+
+// Update photo processing lifecycle status (pending -> processing -> processed/error)
+app.patch('/api/mobile-sync/session/:roomCode/uploads/:uploadId', (req: Request, res: Response) => {
+  const now = Date.now();
+  const roomCode = normRoomCode(req.params.roomCode);
+  const uploadId = String(req.params.uploadId || '').trim();
+  const nextStatus = normPhotoStatus(req.body?.status);
+  const note = req.body?.note ? String(req.body.note).slice(0, 240) : undefined;
+  const processedAt = nextStatus === 'processed' || nextStatus === 'error' ? now : undefined;
+  const list = androidPhotoUploads.get(roomCode);
+  if (list) {
+    androidPhotoUploads.set(
+      roomCode,
+      list.map((u) =>
+        u.id === uploadId || u.photoId === uploadId
+          ? { ...u, status: nextStatus, note: note ?? u.note, processedAt: processedAt ?? u.processedAt }
+          : u
+      )
+    );
+  }
+  res.json({
+    ok: true,
+    success: true,
+    roomCode,
+    id: uploadId,
+    photoId: uploadId,
+    status: nextStatus,
+    processedAt,
+  });
+});
+
+// Lightweight photo status poll for phone real-time stage feedback
+app.get('/api/mobile-sync/session/:roomCode/uploads/:uploadId/status', (req: Request, res: Response) => {
+  const roomCode = normRoomCode(req.params.roomCode);
+  const uploadId = String(req.params.uploadId || '').trim();
+  const hit = (androidPhotoUploads.get(roomCode) || []).find(
+    (u) => u.id === uploadId || u.photoId === uploadId
+  );
+  if (!hit) {
+    return res.status(404).json({ ok: false, success: false, error: 'NOT_FOUND', message: 'Status foto tidak ditemukan.' });
+  }
+  res.json({
+    ok: true,
+    success: true,
+    id: hit.id,
+    photoId: hit.photoId,
+    status: hit.status,
+    note: hit.note,
+    receivedAt: hit.receivedAt,
+    processedAt: hit.processedAt,
   });
 });
 

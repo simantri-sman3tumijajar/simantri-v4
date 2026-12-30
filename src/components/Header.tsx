@@ -28,7 +28,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { NotificationBellDropdown } from './NotificationBellDropdown';
 import { FeedbackModal } from './FeedbackModal';
-import { ReceivePhonePhotoModal } from './ReceivePhonePhotoModal';
+import { useMobilePhotoBridge } from '../context/MobilePhotoBridgeContext';
 import { resolveProfilePhotoSrc } from '../utils/imageCompressor';
 import { canAccessKesiswaanPath, getCanonicalAttendanceView } from '../utils/urlRouter';
 import { APP_VERSION_BADGE } from '../constants/version';
@@ -69,7 +69,13 @@ export const Header: React.FC<HeaderProps> = ({
   const { t } = useLanguage();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
-  const [isReceivePhotoOpen, setIsReceivePhotoOpen] = useState(false);
+  const {
+    isSessionActive,
+    isModalOpen: isBridgeModalOpen,
+    openModal: openBridgeModal,
+    incomingQueue,
+    processingIds,
+  } = useMobilePhotoBridge();
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   // Close profile dropdown menu when clicking anywhere outside
@@ -289,16 +295,36 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
 
-            {/* Tombol Terima Foto dari HP Android (Mobile Camera Sync) */}
+            {/* Tombol / Indikator Persisten Terima Foto dari HP Android (Mobile Camera Sync) */}
             <button
               type="button"
-              onClick={() => setIsReceivePhotoOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer shrink-0"
-              title="Terima Foto / Pindaian LJK dari Aplikasi Android SiMantri"
+              onClick={() => openBridgeModal()}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer shrink-0 ${
+                isSessionActive && !isBridgeModalOpen
+                  ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border-emerald-300 shadow-2xs'
+                  : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200/80'
+              }`}
+              title={
+                isSessionActive
+                  ? 'Sesi Terima Foto HP sedang aktif — klik untuk membuka kode ruang & antrean'
+                  : 'Terima Foto / Pindaian LJK dari HP'
+              }
               aria-label="Terima Foto HP"
             >
-              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span className="hidden sm:inline">Terima Foto HP</span>
+              {isSessionActive ? (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              ) : (
+                <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              )}
+              <span className="hidden sm:inline">
+                {isSessionActive && !isBridgeModalOpen
+                  ? processingIds.length > 0
+                    ? `Sesi HP • ${processingIds.length} Dikoreksi`
+                    : incomingQueue.length > 0
+                    ? `Sesi HP • ${incomingQueue.length} Antrean`
+                    : 'Sesi HP Aktif • Menunggu Foto'
+                  : 'Terima Foto HP'}
+              </span>
             </button>
 
             {/* Lonceng Notifikasi Real-Time Selektif & Anti-Spam */}
@@ -681,11 +707,6 @@ export const Header: React.FC<HeaderProps> = ({
       <FeedbackModal
         isOpen={isFeedbackModalOpen}
         onClose={() => setIsFeedbackModalOpen(false)}
-      />
-      {/* Modal Terima Foto / Pindaian dari Aplikasi Android SiMantri */}
-      <ReceivePhonePhotoModal
-        isOpen={isReceivePhotoOpen}
-        onClose={() => setIsReceivePhotoOpen(false)}
       />
     </header>
   );
