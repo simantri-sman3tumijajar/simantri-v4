@@ -23,6 +23,7 @@ export const VIEW_TO_PATH_MAP: Record<string, string> = {
   'jadwal-pelajaran': '/jadwal-pelajaran',
   'archives': '/arsip',
   'ai-studio-hub': '/manajemen-data/ai-studio-hub',
+  'security-center': '/manajemen-data/keamanan',
   'announcements': '/manajemen-data/pengumuman',
   'bimbingan-konseling': '/bimbingan-konseling',
   'rekap-nilai-dashboard': '/rekap-nilai',
@@ -291,6 +292,7 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/manajemen-data/arsip': 'archives',
   '/manajemen-data/pusat-umpan-balik': 'feedback-center',
   '/manajemen-data/ai-studio-hub': 'ai-studio-hub',
+  '/manajemen-data/keamanan': 'security-center',
   '/manajemen-data/pengumuman': 'announcements',
   // Manajemen Ujian path mappings
   '/manajemen-ujian': 'dashboard',
@@ -620,6 +622,7 @@ export function getPathnameFromModule(
     if (currentView === 'archives') return '/manajemen-data/arsip';
     if (currentView === 'feedback-center') return '/manajemen-data/pusat-umpan-balik';
     if (currentView === 'ai-studio-hub') return '/manajemen-data/ai-studio-hub';
+    if (currentView === 'security-center') return '/manajemen-data/keamanan';
     if (currentView === 'announcements') return '/manajemen-data/pengumuman';
     if (currentView === 'jadwal-pelajaran') return '/jadwal-pelajaran';
     if (currentView === 'students') return '/manajemen-siswa';

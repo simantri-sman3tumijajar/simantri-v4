@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { Bold, Italic, Underline } from 'lucide-react';
 import { normalizeFormattedString } from './FormattedQuestionText';
+import { sanitizeSafeHtml } from '../utils/safeHtml';
 
 export interface InlineFormattedInputProps {
   value: string;
@@ -46,10 +47,10 @@ export const InlineFormattedInput: React.FC<InlineFormattedInputProps> = ({
     } catch (e) {}
   }, []);
 
-  // Sync value prop to editor innerHTML
+  // Sync value prop to editor innerHTML (sanitized)
   useEffect(() => {
     if (!editorRef.current) return;
-    const targetHtml = normalizeFormattedString(value || '');
+    const targetHtml = sanitizeSafeHtml(normalizeFormattedString(value || ''));
     if (value !== lastSentValueRef.current || document.activeElement !== editorRef.current) {
       if (editorRef.current.innerHTML !== targetHtml) {
         editorRef.current.innerHTML = targetHtml;
@@ -60,7 +61,7 @@ export const InlineFormattedInput: React.FC<InlineFormattedInputProps> = ({
 
   const handleInput = () => {
     if (!editorRef.current) return;
-    let html = editorRef.current.innerHTML.trim();
+    let html = sanitizeSafeHtml(editorRef.current.innerHTML.trim());
     if (html === '<br>' || html === '<div><br></div>' || html === '<p><br></p>') {
       html = '';
       editorRef.current.innerHTML = '';

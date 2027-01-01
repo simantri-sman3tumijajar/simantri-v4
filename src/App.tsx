@@ -34,6 +34,7 @@ const TeacherFeedbackView = lazy(() => import('./components/TeacherFeedbackView'
 const AdminFeedbackManagementView = lazy(() => import('./components/AdminFeedbackManagementView').then((m) => ({ default: m.AdminFeedbackManagementView })));
 const AdminAnnouncementManagementView = lazy(() => import('./components/AdminAnnouncementManagementView').then((m) => ({ default: m.AdminAnnouncementManagementView })));
 const AdminDeveloperHub = lazy(() => import('./components/AdminDeveloperHub').then((m) => ({ default: m.AdminDeveloperHub })));
+const AdminSecurityCenterView = lazy(() => import('./components/AdminSecurityCenterView').then((m) => ({ default: m.AdminSecurityCenterView })));
 const BeritaAcaraView = lazy(() => import('./components/BeritaAcaraView').then((m) => ({ default: m.BeritaAcaraView })));
 const ArchivesView = lazy(() => import('./components/ArchivesView').then((m) => ({ default: m.ArchivesView })));
 const AcademicCalendarView = lazy(() => import('./components/AcademicCalendarView').then((m) => ({ default: m.AcademicCalendarView })));
@@ -446,6 +447,7 @@ const MainAppLayout: React.FC = () => {
       'archives',
       'feedback-center',
       'ai-studio-hub',
+      'security-center',
       'announcements',
     ];
     const feedbackViews = ['feedback', 'feedback-riwayat'];
@@ -740,7 +742,7 @@ const MainAppLayout: React.FC = () => {
               (mod === 'pengawas' && currentView === 'standalone-supervisor') ||
               (mod === 'sumatif' && ['assessments', 'mass-grading', 'item-analysis', 'raport-sts', 'student-grades', 'berita-acara'].includes(currentView)) ||
               (mod === 'rekap-nilai' && currentView.startsWith('rekap-nilai-')) ||
-              (mod === 'manajemen-data' && ['dashboard', 'students', 'teachers', 'classes-subjects', 'academic-calendar', 'jadwal-pelajaran', 'announcements', 'archives', 'feedback-center', 'ai-studio-hub'].includes(currentView)) ||
+              (mod === 'manajemen-data' && ['dashboard', 'students', 'teachers', 'classes-subjects', 'academic-calendar', 'jadwal-pelajaran', 'announcements', 'archives', 'feedback-center', 'ai-studio-hub', 'security-center'].includes(currentView)) ||
               (mod === 'bk-hebat' && (currentView === 'bimbingan-konseling' || currentView.startsWith('bk-') || currentView === 'students')) ||
               (mod === 'manajemen-ujian' && (currentView === 'exam-management' || currentView.startsWith('exam-') || currentView.startsWith('cbt-') || currentView === 'proctor-monitor' || currentView === 'berita-acara')) ||
               (mod === 'litnum' && currentView === 'litnum-management') ||
@@ -935,6 +937,7 @@ const MainAppLayout: React.FC = () => {
                   {currentView === 'feedback-center' && (currentUser.role === 'admin' || currentUser.isAdmin || currentUser.role === 'kepala_sekolah') && <AdminFeedbackManagementView />}
                   {currentView === 'announcements' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminAnnouncementManagementView />}
                   {currentView === 'ai-studio-hub' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminDeveloperHub />}
+                  {currentView === 'security-center' && (currentUser.role === 'admin' || currentUser.isAdmin) && <AdminSecurityCenterView />}
                   {currentView === 'academic-calendar' && <AcademicCalendarView />}
                   {currentView === 'jadwal-pelajaran' && <ScheduleModuleView />}
                   {currentView === 'archives' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <ArchivesView />}

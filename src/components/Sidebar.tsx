@@ -686,6 +686,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   icon: Bot,
                   badge: 'AI Engine',
                 },
+                {
+                  id: 'security-center',
+                  label: 'Pusat Keamanan Siber',
+                  desc: 'Audit log, sesi aktif, lockout & enkripsi',
+                  icon: ShieldAlert,
+                  badge: 'Zero-Trust',
+                },
               ],
             },
           ] as SidebarCategory[],

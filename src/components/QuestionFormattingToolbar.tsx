@@ -24,6 +24,7 @@ import {
   Languages,
 } from 'lucide-react';
 import { FormattedQuestionText, normalizeFormattedString } from './FormattedQuestionText';
+import { sanitizeSafeHtml } from '../utils/safeHtml';
 import { LatexBuilderModal } from './BankSoal/MathRenderer';
 import { AksaraLampungPicker } from './BankSoal/AksaraLampungPicker';
 import {
@@ -256,11 +257,11 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
     } catch (e) {}
   }, []);
 
-  // Synchronize incoming value into editor HTML
+  // Synchronize incoming value into editor HTML (sanitized)
   useEffect(() => {
     if (!editorRef.current) return;
     const currentHtml = editorRef.current.innerHTML;
-    const targetHtml = convertMarkdownToHtml(value || '');
+    const targetHtml = sanitizeSafeHtml(convertMarkdownToHtml(value || ''));
 
     // Only update innerHTML if it's different and user is not actively typing/focused
     if (targetHtml !== currentHtml && document.activeElement !== editorRef.current) {
@@ -270,7 +271,7 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
 
   const handleEditorInput = () => {
     if (!editorRef.current) return;
-    const html = cleanEditorHtml(editorRef.current.innerHTML);
+    const html = sanitizeSafeHtml(cleanEditorHtml(editorRef.current.innerHTML));
     onChange(html);
     updateActiveStyles();
   };
@@ -332,26 +333,27 @@ export const QuestionFormattingToolbar: React.FC<QuestionFormattingToolbarProps>
    * Insert HTML snippet at current caret position
    */
   const insertHtmlAtCursor = (html: string) => {
+    const safeHtml = sanitizeSafeHtml(html);
     if (editorRef.current) {
       editorRef.current.focus();
     }
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) {
       if (editorRef.current) {
-        editorRef.current.innerHTML += html;
+        editorRef.current.innerHTML += safeHtml;
         handleEditorInput();
       }
       return;
     }
 
     try {
-      document.execCommand('insertHTML', false, html);
+      document.execCommand('insertHTML', false, safeHtml);
     } catch (e) {
       // Fallback
       const range = selection.getRangeAt(0);
       range.deleteContents();
       const el = document.createElement('div');
-      el.innerHTML = html;
+      el.innerHTML = safeHtml;
       const frag = document.createDocumentFragment();
       let node;
       let lastNode;
