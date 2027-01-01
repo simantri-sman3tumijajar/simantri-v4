@@ -191,6 +191,36 @@ export const SubjectJournalAttendanceTab: React.FC<SubjectJournalAttendanceTabPr
     [accessibleClasses, selectedKelasName]
   );
 
+  // Quick handoff from "Jadwal Mengajar Saya" (fills class, subject & period automatically)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('simantri_quick_absensi_target');
+      if (!raw) return;
+      const target = JSON.parse(raw) as {
+        classId?: string;
+        className?: string;
+        subjectId?: string;
+        subjectName?: string;
+        periodNumber?: string;
+      };
+      if (target.subjectId || target.subjectName) {
+        const matchedSubj = accessibleSubjects.find(
+          (s) =>
+            (target.subjectId && s.id === target.subjectId) ||
+            (target.subjectName && s.nama.toLowerCase() === target.subjectName.toLowerCase())
+        );
+        if (matchedSubj) setSelectedMapelId(matchedSubj.id);
+      }
+      if (target.className) {
+        setSelectedKelasName(target.className);
+      }
+      if (target.periodNumber) {
+        setJamKe(String(target.periodNumber));
+      }
+      sessionStorage.removeItem('simantri_quick_absensi_target');
+    } catch {}
+  }, [accessibleSubjects]);
+
   const dayName = useMemo(() => getIndonesianDayName(tanggal), [tanggal]);
 
   // Quick-Pick Schedules for selected Date's Weekday

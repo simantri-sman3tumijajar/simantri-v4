@@ -1,0 +1,248 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimeHHMM(val) {
+      return val is string && val.size() == 5 && val.matches('^[0-2][0-9]:[0-5][0-9]$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Bootstrapped Admin check (email verified + admin collection lookup)
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'adielzovi118@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Allow authenticated school staff to read schedule data securely
+    // (All schedule data is school timetable metadata — zero PII emails/phones/addresses stored here)
+    function isScheduleReader() {
+      return isVerified();
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidScheduleConfig(data) {
+      return data.keys().hasAll(['academicYear', 'semester', 'isActive', 'timezone', 'scheduleVersion', 'targetJpPerClass', 'updatedAt', 'ownerId']) &&
+        data.keys().hasOnly([
+          'academicYear', 'semester', 'isActive', 'timezone', 'scheduleVersion', 'targetJpPerClass',
+          'effectiveDate', 'principalName', 'principalNip', 'schoolName', 'pembudiPrograms',
+          'lastPublishedAt', 'lastPublishedBy', 'updatedAt', 'ownerId'
+        ]) &&
+        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20 &&
+        data.semester in ['Ganjil', 'Genap'] &&
+        data.isActive is bool &&
+        data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 40 &&
+        data.scheduleVersion is int && data.scheduleVersion >= 0 &&
+        data.targetJpPerClass is int && data.targetJpPerClass >= 1 && data.targetJpPerClass <= 80 &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.updatedAt == request.time &&
+        (!('effectiveDate' in data) || (data.effectiveDate is string && data.effectiveDate.size() <= 40)) &&
+        (!('principalName' in data) || (data.principalName is string && data.principalName.size() <= 160)) &&
+        (!('principalNip' in data) || (data.principalNip is string && data.principalNip.size() <= 60)) &&
+        (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 160)) &&
+        (!('pembudiPrograms' in data) || (data.pembudiPrograms is map && data.pembudiPrograms.size() <= 10)) &&
+        (!('lastPublishedBy' in data) || (data.lastPublishedBy is string && data.lastPublishedBy.size() <= 128)) &&
+        (!('lastPublishedAt' in data) || data.lastPublishedAt == request.time);
+    }
+
+    function isValidScheduleTimeSlot(data) {
+      return data.keys().hasAll(['configId', 'dayOfWeek', 'sortOrder', 'startTime', 'endTime', 'slotType', 'label', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'configId', 'dayOfWeek', 'periodNumber', 'hasPeriodNumber', 'sortOrder',
+          'startTime', 'endTime', 'slotType', 'label', 'ownerId', 'updatedAt'
+        ]) &&
+        isValidId(data.configId) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 5 &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        isValidTimeHHMM(data.startTime) &&
+        isValidTimeHHMM(data.endTime) &&
+        data.slotType in ['PEMBIASAAN', 'KBM', 'ISTIRAHAT', 'IBADAH', 'EKSTRAKURIKULER', 'PENDALAMAN'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.updatedAt == request.time &&
+        (!('periodNumber' in data) || data.periodNumber == null || (data.periodNumber is int && data.periodNumber >= 0 && data.periodNumber <= 20)) &&
+        (!('hasPeriodNumber' in data) || data.hasPeriodNumber is bool);
+    }
+
+    function isValidScheduleTeacherCode(data) {
+      return data.keys().hasAll(['configId', 'baseNumber', 'code', 'teacherId', 'teacherName', 'subjectName', 'tmHours', 'tbHours', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'configId', 'baseNumber', 'subCode', 'code', 'teacherId', 'teacherName',
+          'subjectId', 'subjectName', 'tmHours', 'tbHours', 'tmNote', 'ownerId', 'updatedAt'
+        ]) &&
+        isValidId(data.configId) &&
+        data.baseNumber is int && data.baseNumber >= 1 && data.baseNumber <= 999 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 16 &&
+        data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 160 &&
+        data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 160 &&
+        data.tmHours is number && data.tmHours >= 0 && data.tmHours <= 60 &&
+        data.tbHours is number && data.tbHours >= 0 && data.tbHours <= 60 &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.updatedAt == request.time &&
+        (!('subCode' in data) || (data.subCode is string && data.subCode.size() <= 8)) &&
+        (!('subjectId' in data) || (data.subjectId is string && data.subjectId.size() <= 128)) &&
+        (!('tmNote' in data) || (data.tmNote is string && data.tmNote.size() <= 120));
+    }
+
+    function isValidScheduleEntry(data) {
+      return data.keys().hasAll(['configId', 'dayOfWeek', 'timeSlotId', 'classId', 'className', 'assignments', 'teacherIds', 'displayCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'configId', 'dayOfWeek', 'timeSlotId', 'classId', 'className',
+          'assignments', 'teacherIds', 'displayCode', 'overrideConflict', 'ownerId', 'updatedAt'
+        ]) &&
+        isValidId(data.configId) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 5 &&
+        isValidId(data.timeSlotId) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 128 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 80 &&
+        data.assignments is list && data.assignments.size() <= 10 &&
+        (data.assignments.size() == 0 || data.assignments[0] is map) &&
+        data.teacherIds is list && data.teacherIds.size() <= 10 &&
+        (data.teacherIds.size() == 0 || data.teacherIds[0] is string) &&
+        data.displayCode is string && data.displayCode.size() <= 64 &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.updatedAt == request.time &&
+        (!('overrideConflict' in data) || data.overrideConflict is bool);
+    }
+
+    function isValidScheduleSupportDuty(data) {
+      return data.keys().hasAll(['configId', 'dayOfWeek', 'dutyType', 'members', 'memberIds', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['configId', 'dayOfWeek', 'dutyType', 'members', 'memberIds', 'ownerId', 'updatedAt']) &&
+        isValidId(data.configId) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 5 &&
+        data.dutyType in ['GURU_PIKET', 'PIKET_SAPA'] &&
+        data.members is list && data.members.size() <= 30 &&
+        (data.members.size() == 0 || data.members[0] is map) &&
+        data.memberIds is list && data.memberIds.size() <= 30 &&
+        (data.memberIds.size() == 0 || data.memberIds[0] is string) &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidScheduleNotification(data) {
+      return data.keys().hasAll(['configId', 'scheduleVersion', 'title', 'message', 'targetTeacherIds', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['configId', 'scheduleVersion', 'title', 'message', 'targetTeacherIds', 'createdBy', 'createdByName', 'createdAt']) &&
+        isValidId(data.configId) &&
+        data.scheduleVersion is int && data.scheduleVersion >= 1 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.targetTeacherIds is list && data.targetTeacherIds.size() <= 200 &&
+        (data.targetTeacherIds.size() == 0 || data.targetTeacherIds[0] is string) &&
+        data.createdBy is string && data.createdBy == request.auth.uid &&
+        data.createdAt == request.time &&
+        (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 160));
+    }
+
+    // 4. Connection test document (read-only ping)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // 5. Admins registry (managed via Firebase Console; users can only read their own record)
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // 6. Schedule Configs
+    match /schedule_configs/{configId} {
+      allow get: if isScheduleReader() && isValidId(configId);
+      allow list: if isScheduleReader() && resource.data.isActive is bool;
+      allow create: if isAdmin() && isValidId(configId) && isValidScheduleConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidScheduleConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'academicYear', 'semester', 'isActive', 'timezone', 'scheduleVersion', 'targetJpPerClass',
+          'effectiveDate', 'principalName', 'principalNip', 'schoolName', 'pembudiPrograms',
+          'lastPublishedAt', 'lastPublishedBy', 'updatedAt', 'ownerId'
+        ]);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // 7. Dynamic Time Slots
+    match /schedule_time_slots/{slotId} {
+      allow get: if isScheduleReader() && isValidId(slotId);
+      allow list: if isScheduleReader() && resource.data.configId is string;
+      allow create: if isAdmin() && isValidId(slotId) && isValidScheduleTimeSlot(incoming());
+      allow update: if isAdmin() && isValidId(slotId) && isValidScheduleTimeSlot(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'configId', 'dayOfWeek', 'periodNumber', 'hasPeriodNumber', 'sortOrder',
+          'startTime', 'endTime', 'slotType', 'label', 'ownerId', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // 8. Teacher Codes & Workload (TM/TB)
+    match /schedule_teacher_codes/{codeId} {
+      allow get: if isScheduleReader() && isValidId(codeId);
+      allow list: if isScheduleReader() && resource.data.configId is string;
+      allow create: if isAdmin() && isValidId(codeId) && isValidScheduleTeacherCode(incoming());
+      allow update: if isAdmin() && isValidId(codeId) && isValidScheduleTeacherCode(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'configId', 'baseNumber', 'subCode', 'code', 'teacherId', 'teacherName',
+          'subjectId', 'subjectName', 'tmHours', 'tbHours', 'tmNote', 'ownerId', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // 9. Matrix Entries (Multi-teacher parallel support)
+    match /schedule_entries/{entryId} {
+      allow get: if isScheduleReader() && isValidId(entryId);
+      allow list: if isScheduleReader() && resource.data.configId is string;
+      allow create: if isAdmin() && isValidId(entryId) && isValidScheduleEntry(incoming());
+      allow update: if isAdmin() && isValidId(entryId) && isValidScheduleEntry(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'configId', 'dayOfWeek', 'timeSlotId', 'classId', 'className',
+          'assignments', 'teacherIds', 'displayCode', 'overrideConflict', 'ownerId', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // 10. Support Duties (Guru Piket & Piket SAPA)
+    match /schedule_support_duties/{dutyId} {
+      allow get: if isScheduleReader() && isValidId(dutyId);
+      allow list: if isScheduleReader() && resource.data.configId is string;
+      allow create: if isAdmin() && isValidId(dutyId) && isValidScheduleSupportDuty(incoming());
+      allow update: if isAdmin() && isValidId(dutyId) && isValidScheduleSupportDuty(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'configId', 'dayOfWeek', 'dutyType', 'members', 'memberIds', 'ownerId', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(dutyId);
+    }
+
+    // 11. Schedule Notifications (immutable publish log)
+    match /schedule_notifications/{notifId} {
+      allow get: if isScheduleReader() && isValidId(notifId);
+      allow list: if isScheduleReader() && resource.data.configId is string;
+      allow create: if isAdmin() && isValidId(notifId) && isValidScheduleNotification(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+  }
+}

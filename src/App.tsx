@@ -37,6 +37,7 @@ const AdminDeveloperHub = lazy(() => import('./components/AdminDeveloperHub').th
 const BeritaAcaraView = lazy(() => import('./components/BeritaAcaraView').then((m) => ({ default: m.BeritaAcaraView })));
 const ArchivesView = lazy(() => import('./components/ArchivesView').then((m) => ({ default: m.ArchivesView })));
 const AcademicCalendarView = lazy(() => import('./components/AcademicCalendarView').then((m) => ({ default: m.AcademicCalendarView })));
+const ScheduleModuleView = lazy(() => import('./components/ScheduleManagement/ScheduleModuleView').then((m) => ({ default: m.ScheduleModuleView })));
 const KepalaSekolahSupervisionView = lazy(() => import('./components/KepalaSekolahSupervisionView').then((m) => ({ default: m.KepalaSekolahSupervisionView })));
 const PortalSelectionView = lazy(() => import('./components/PortalSelectionView').then((m) => ({ default: m.PortalSelectionView })));
 const RoleGatewayView = lazy(() => import('./components/RoleGatewayView').then((m) => ({ default: m.RoleGatewayView })));
@@ -441,6 +442,7 @@ const MainAppLayout: React.FC = () => {
       'teachers',
       'classes-subjects',
       'academic-calendar',
+      'jadwal-pelajaran',
       'archives',
       'feedback-center',
       'ai-studio-hub',
@@ -500,6 +502,7 @@ const MainAppLayout: React.FC = () => {
         'feedback-center',
         'archives',
         'academic-calendar',
+        'jadwal-pelajaran',
         'bimbingan-konseling',
         'bk-konseling',
         'bk-kerawanan',
@@ -737,12 +740,12 @@ const MainAppLayout: React.FC = () => {
               (mod === 'pengawas' && currentView === 'standalone-supervisor') ||
               (mod === 'sumatif' && ['assessments', 'mass-grading', 'item-analysis', 'raport-sts', 'student-grades', 'berita-acara'].includes(currentView)) ||
               (mod === 'rekap-nilai' && currentView.startsWith('rekap-nilai-')) ||
-              (mod === 'manajemen-data' && ['dashboard', 'students', 'teachers', 'classes-subjects', 'academic-calendar', 'announcements', 'archives', 'feedback-center', 'ai-studio-hub'].includes(currentView)) ||
+              (mod === 'manajemen-data' && ['dashboard', 'students', 'teachers', 'classes-subjects', 'academic-calendar', 'jadwal-pelajaran', 'announcements', 'archives', 'feedback-center', 'ai-studio-hub'].includes(currentView)) ||
               (mod === 'bk-hebat' && (currentView === 'bimbingan-konseling' || currentView.startsWith('bk-') || currentView === 'students')) ||
               (mod === 'manajemen-ujian' && (currentView === 'exam-management' || currentView.startsWith('exam-') || currentView.startsWith('cbt-') || currentView === 'proctor-monitor' || currentView === 'berita-acara')) ||
               (mod === 'litnum' && currentView === 'litnum-management') ||
               (mod === 'tugas' && currentView === 'tugas') ||
-              (mod === 'kesiswaan' && (currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || currentView === 'absensi-mapel' || currentView.startsWith('absensi-mapel-') || currentView === 'jurnal-mengajar')) ||
+              (mod === 'kesiswaan' && (currentView === 'kesiswaan' || currentView.startsWith('kesiswaan-') || currentView === 'absensi-mapel' || currentView.startsWith('absensi-mapel-') || currentView === 'jurnal-mengajar' || currentView === 'jadwal-pelajaran')) ||
               (mod === 'supervisi' && currentView.startsWith('supervisi-')) ||
               (mod === 'masukan-saran' && (currentView === 'feedback' || currentView === 'feedback-riwayat' || currentView === 'feedback-center'));
 
@@ -933,6 +936,7 @@ const MainAppLayout: React.FC = () => {
                   {currentView === 'announcements' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminAnnouncementManagementView />}
                   {currentView === 'ai-studio-hub' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <AdminDeveloperHub />}
                   {currentView === 'academic-calendar' && <AcademicCalendarView />}
+                  {currentView === 'jadwal-pelajaran' && <ScheduleModuleView />}
                   {currentView === 'archives' && (currentUser.role === 'admin' || currentUser.role === 'operator' || currentUser.role === 'kepala_sekolah') && <ArchivesView />}
                   {(currentView === 'bimbingan-konseling' || currentView.startsWith('bk-')) && <BimbinganKonselingView activeTabFromParent={currentView} />}
                   {currentView === 'litnum-management' && <LitNumManagementView />}

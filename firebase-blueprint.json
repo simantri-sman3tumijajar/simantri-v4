@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "ScheduleConfig": {
+      "title": "ScheduleConfig",
+      "description": "Metadata konfigurasi jadwal pelajaran, versi sinkronisasi, dan Program Pembudi per tahun ajaran dan semester.",
+      "type": "object",
+      "properties": {
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "semester": { "type": "string", "enum": ["Ganjil", "Genap"] },
+        "isActive": { "type": "boolean" },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "scheduleVersion": { "type": "integer" },
+        "targetJpPerClass": { "type": "integer" },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "principalName": { "type": "string", "maxLength": 160 },
+        "principalNip": { "type": "string", "maxLength": 60 },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "pembudiPrograms": { "type": "object" },
+        "lastPublishedAt": { "type": "string", "format": "date-time" },
+        "lastPublishedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["academicYear", "semester", "isActive", "timezone", "scheduleVersion", "targetJpPerClass", "updatedAt", "ownerId"]
+    },
+    "ScheduleTimeSlot": {
+      "title": "ScheduleTimeSlot",
+      "description": "Master slot waktu dinamis per hari (Senin-Jumat, WIB) untuk KBM, pembiasaan, istirahat, ibadah, dan ekstrakurikuler.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "integer" },
+        "periodNumber": { "type": "integer" },
+        "hasPeriodNumber": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "startTime": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "maxLength": 5 },
+        "endTime": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "maxLength": 5 },
+        "slotType": { "type": "string", "enum": ["PEMBIASAAN", "KBM", "ISTIRAHAT", "IBADAH", "EKSTRAKURIKULER", "PENDALAMAN"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "dayOfWeek", "sortOrder", "startTime", "endTime", "slotType", "label", "ownerId", "updatedAt"]
+    },
+    "ScheduleTeacherCode": {
+      "title": "ScheduleTeacherCode",
+      "description": "Pemetaan kode dan sub-kode guru (misal 4a, 17c) beserta mata pelajaran dan beban tugas tambahan (TM/TB).",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "baseNumber": { "type": "integer" },
+        "subCode": { "type": "string", "maxLength": 8 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tmHours": { "type": "number" },
+        "tbHours": { "type": "number" },
+        "tmNote": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "baseNumber", "code", "teacherId", "teacherName", "subjectName", "tmHours", "tbHours", "ownerId", "updatedAt"]
+    },
+    "ScheduleEntry": {
+      "title": "ScheduleEntry",
+      "description": "Sel matriks jadwal KBM (Hari + Slot + Kelas) yang mendukung multi-guru/paralel lewat assignments[].",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "integer" },
+        "timeSlotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignments": { "type": "array" },
+        "teacherIds": { "type": "array" },
+        "displayCode": { "type": "string", "maxLength": 64 },
+        "overrideConflict": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "dayOfWeek", "timeSlotId", "classId", "className", "assignments", "teacherIds", "displayCode", "ownerId", "updatedAt"]
+    },
+    "ScheduleSupportDuty": {
+      "title": "ScheduleSupportDuty",
+      "description": "Jadwal Guru Piket Harian dan Piket SAPA (Salam Pagi) Senin-Jumat.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "integer" },
+        "dutyType": { "type": "string", "enum": ["GURU_PIKET", "PIKET_SAPA"] },
+        "members": { "type": "array" },
+        "memberIds": { "type": "array" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "dayOfWeek", "dutyType", "members", "memberIds", "ownerId", "updatedAt"]
+    },
+    "ScheduleNotification": {
+      "title": "ScheduleNotification",
+      "description": "Notifikasi penerbitan dan perubahan jadwal untuk web SiMantri dan sinkronisasi Android.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scheduleVersion": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "targetTeacherIds": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "scheduleVersion", "title", "message", "targetTeacherIds", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/schedule_configs/{configId}": {
+      "schema": { "$ref": "#/entities/ScheduleConfig" },
+      "description": "Metadata konfigurasi jadwal aktif, versi sinkronisasi, dan Program Pembudi."
+    },
+    "/schedule_time_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/ScheduleTimeSlot" },
+      "description": "Master slot waktu dinamis per hari (Senin-Jumat)."
+    },
+    "/schedule_teacher_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/ScheduleTeacherCode" },
+      "description": "Kode dan sub-kode guru pengampu mapel serta beban TM/TB."
+    },
+    "/schedule_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/ScheduleEntry" },
+      "description": "Sel matriks jadwal pelajaran dengan dukungan multi-guru paralel."
+    },
+    "/schedule_support_duties/{dutyId}": {
+      "schema": { "$ref": "#/entities/ScheduleSupportDuty" },
+      "description": "Penugasan Guru Piket Harian dan Piket SAPA per hari."
+    },
+    "/schedule_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ScheduleNotification" },
+      "description": "Notifikasi publikasi jadwal untuk web & Android SiMantri."
+    }
+  }
+}

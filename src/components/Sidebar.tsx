@@ -644,6 +644,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   badge: 'A4',
                 },
                 {
+                  id: 'jadwal-pelajaran',
+                  label: 'Manajemen Jadwal Pelajaran',
+                  desc: 'Matriks KBM, beban kerja, piket & notif real-time',
+                  icon: Clock,
+                  badge: 'Cloud',
+                },
+                {
                   id: 'announcements',
                   label: 'Kelola Pengumuman Sekolah',
                   desc: 'Siaran pengumuman ke portal siswa & guru',
@@ -1099,6 +1106,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 desc: 'Persentase kehadiran per mapel, rombel & ekspor',
                 icon: FileSpreadsheet,
                 badge: 'Semester',
+              },
+              {
+                id: 'jadwal-pelajaran',
+                label: 'Jadwal Mengajar Saya',
+                desc: 'Jadwal WIB real-time, piket, notif & PDF',
+                icon: CalendarDays,
+                badge: 'Live',
               },
             ],
           });

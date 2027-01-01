@@ -20,6 +20,7 @@ export const VIEW_TO_PATH_MAP: Record<string, string> = {
   'feedback-center': '/pusat-umpan-balik',
   'berita-acara': '/berita-acara',
   'academic-calendar': '/kalender-akademik',
+  'jadwal-pelajaran': '/jadwal-pelajaran',
   'archives': '/arsip',
   'ai-studio-hub': '/manajemen-data/ai-studio-hub',
   'announcements': '/manajemen-data/pengumuman',
@@ -285,6 +286,8 @@ export const PATH_TO_VIEW_MAP: Record<string, string> = {
   '/manajemen-data/kelas-mapel': 'classes-subjects',
   '/manajemen-data/kalender-akademik': 'academic-calendar',
   '/manajemen-data/kalender-pendidikan': 'academic-calendar',
+  '/manajemen-data/jadwal-pelajaran': 'jadwal-pelajaran',
+  '/jadwal-pelajaran': 'jadwal-pelajaran',
   '/manajemen-data/arsip': 'archives',
   '/manajemen-data/pusat-umpan-balik': 'feedback-center',
   '/manajemen-data/ai-studio-hub': 'ai-studio-hub',
@@ -433,6 +436,7 @@ export function getModuleFromPathname(pathname: string): AppModuleType {
     clean === '/absensi' ||
     clean === '/absensi-mapel' ||
     clean === '/jurnal-mengajar' ||
+    clean === '/jadwal-pelajaran' ||
     clean === '/presensi' ||
     clean === '/gtk/kesiswaan' ||
     clean === '/gtk/presensi-siswa' ||
@@ -574,6 +578,7 @@ export function getPathnameFromModule(
   }
   if (module === 'kesiswaan') {
     if (currentView === 'absensi-mapel' || currentView === 'jurnal-mengajar') return '/absensi-mapel';
+    if (currentView === 'jadwal-pelajaran') return '/jadwal-pelajaran';
     if (currentView === 'absensi-mapel-laporan') return '/absensi-mapel/laporan';
     if (currentView === 'absensi-mapel-riwayat') return '/absensi-mapel/riwayat';
     if (currentView === 'absensi-mapel-rekap') return '/absensi-mapel/rekap';
@@ -616,6 +621,7 @@ export function getPathnameFromModule(
     if (currentView === 'feedback-center') return '/manajemen-data/pusat-umpan-balik';
     if (currentView === 'ai-studio-hub') return '/manajemen-data/ai-studio-hub';
     if (currentView === 'announcements') return '/manajemen-data/pengumuman';
+    if (currentView === 'jadwal-pelajaran') return '/jadwal-pelajaran';
     if (currentView === 'students') return '/manajemen-siswa';
     return '/manajemen-siswa';
   }
