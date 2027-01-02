@@ -45,6 +45,7 @@ import {
   verifyPassword,
   verifySecurityAdminPasscode,
 } from './src/server/security.ts';
+import { registerScheduleRoutes } from './src/server/scheduleStore.ts';
 
 const isIgnorableServerLog = (str: string): boolean => {
   if (!str) return false;
@@ -7101,6 +7102,9 @@ Kembalikan dalam JSON terstruktur.`;
     });
   }
 });
+
+// Self-Contained Schedule Management & Live SSE Push (100% Independent — NO Google/FCM)
+registerScheduleRoutes(app);
 
 // Zero-Trust CBT Network & IP Verification
 app.get('/api/cbt/network-verify', (req: Request, res: Response) => {

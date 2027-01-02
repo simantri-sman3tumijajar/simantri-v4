@@ -18,14 +18,15 @@ import {
   SLOT_TYPE_LABELS,
   ScheduleSlotType,
   ScheduleTimeSlot,
-  sanitizeFirestoreId,
+  parseTimeToMinutes,
+  sanitizeId,
 } from '../../types/schedule';
 import {
   applyDefaultSman3Template,
   deleteTimeSlot,
   reorderTimeSlotsBatch,
   saveTimeSlot,
-} from '../../services/scheduleFirestoreService';
+} from '../../services/scheduleApiService';
 
 interface TimeSlotsManagerTabProps {
   configId: string;
@@ -149,24 +150,30 @@ export const TimeSlotsManagerTab: React.FC<TimeSlotsManagerTabProps> = ({
       const existing = editingId ? daySlots.find((s) => s.id === editingId) : null;
       const sortOrder = existing ? existing.sortOrder : daySlots.length + 1;
       const slotId =
-        existing?.id || sanitizeFirestoreId(`${configId}_d${activeDay}_s${Date.now().toString(36)}`);
+        existing?.id || sanitizeId(`${configId}_d${activeDay}_s${Date.now().toString(36)}`);
       await saveTimeSlot({
         id: slotId,
+        slotId,
         configId,
         dayOfWeek: activeDay,
+        dayName: DAY_LABELS[activeDay],
         periodNumber: parsedPeriod,
         hasPeriodNumber: parsedPeriod !== null,
         sortOrder,
+        orderIndex: sortOrder,
         startTime: form.startTime,
         endTime: form.endTime,
+        startMinutes: parseTimeToMinutes(form.startTime),
+        endMinutes: parseTimeToMinutes(form.endTime),
         slotType: form.slotType,
         label: form.label.trim(),
+        isTeachingSlot: form.slotType === 'KBM' || form.slotType === 'PENDALAMAN',
       });
       setEditingId(null);
       setShowAdd(false);
-      onNotify('success', `Slot waktu hari ${DAY_LABELS[activeDay]} berhasil disimpan ke Cloud Firestore.`);
+      onNotify('success', `Slot waktu hari ${DAY_LABELS[activeDay]} berhasil disimpan ke server SiMantri.`);
     } catch (err: any) {
-      onNotify('error', `Gagal menyimpan slot waktu: ${err?.message || 'Cek izin akses Firestore.'}`);
+      onNotify('error', `Gagal menyimpan slot waktu: ${err?.message || 'Cek koneksi server.'}`);
     } finally {
       setBusy(false);
     }
@@ -206,13 +213,13 @@ export const TimeSlotsManagerTab: React.FC<TimeSlotsManagerTabProps> = ({
     setBusy(true);
     setConfirmReset(false);
     try {
-      await applyDefaultSman3Template(configId, timeSlots);
+      await applyDefaultSman3Template(configId);
       onNotify(
         'success',
-        'Template default SMAN 3 Tumijajar (Senin–Jumat, WIB) berhasil diterapkan ke Cloud Firestore.'
+        'Template default SMAN 3 Tumijajar (Senin–Jumat, WIB) berhasil dimuat ke server SiMantri.'
       );
     } catch (err: any) {
-      onNotify('error', `Gagal menerapkan template: ${err?.message || 'Cek izin akses.'}`);
+      onNotify('error', `Gagal memuat template: ${err?.message || 'Cek koneksi server.'}`);
     } finally {
       setBusy(false);
     }
@@ -261,7 +268,7 @@ export const TimeSlotsManagerTab: React.FC<TimeSlotsManagerTabProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Terapkan Template Default SMAN 3 Tumijajar
+              Muat Template Default SMAN 3 Tumijajar
             </button>
           )}
 
@@ -404,7 +411,7 @@ export const TimeSlotsManagerTab: React.FC<TimeSlotsManagerTabProps> = ({
               <tr>
                 <td colSpan={6} className="py-10 px-4 text-center text-slate-500 text-sm">
                   Belum ada slot waktu untuk hari {DAY_LABELS[activeDay]}. Klik{' '}
-                  <strong className="text-slate-700">Terapkan Template Default SMAN 3 Tumijajar</strong> atau tambah manual.
+                  <strong className="text-slate-700">Muat Template Default SMAN 3 Tumijajar</strong> atau tambah manual.
                 </td>
               </tr>
             ) : (

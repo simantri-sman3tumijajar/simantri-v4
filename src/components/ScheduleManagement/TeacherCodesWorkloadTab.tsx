@@ -5,9 +5,9 @@ import {
   ScheduleTeacherCode,
   ScheduleTimeSlot,
   computeWorkloadSummary,
-  sanitizeFirestoreId,
+  sanitizeId,
 } from '../../types/schedule';
-import { deleteTeacherCode, saveTeacherCode } from '../../services/scheduleFirestoreService';
+import { deleteTeacherCode, saveTeacherCode } from '../../services/scheduleApiService';
 import { ClassItem, SubjectItem, Teacher } from '../../types';
 
 interface TeacherCodesWorkloadTabProps {
@@ -157,7 +157,7 @@ export const TeacherCodesWorkloadTab: React.FC<TeacherCodesWorkloadTabProps> = (
     setBusy(true);
     try {
       const id =
-        editingCodeId || sanitizeFirestoreId(`${configId}_code_${fullCode}_${Date.now().toString(36)}`);
+        editingCodeId || sanitizeId(`${configId}_code_${fullCode}_${Date.now().toString(36)}`);
       await saveTeacherCode({
         id,
         configId,

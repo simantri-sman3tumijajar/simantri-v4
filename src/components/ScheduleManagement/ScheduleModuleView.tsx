@@ -3,11 +3,9 @@ import {
   AlertTriangle,
   CalendarClock,
   Calculator,
-  Cloud,
-  CloudOff,
+  CheckCircle2,
   FileDown,
   Grid3X3,
-  LogOut,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -24,31 +22,19 @@ import {
   ScheduleSupportDuty,
   ScheduleTeacherCode,
   ScheduleTimeSlot,
+  TeacherCompiledSchedule,
+  TeacherNotificationPrefs,
   buildConfigId,
+  buildPrePublishValidation,
   detectScheduleConflicts,
 } from '../../types/schedule';
 import {
-  FirebaseUser,
-  SCHEDULE_FIREBASE_PROJECT_ID,
-  SCHEDULE_FIRESTORE_DATABASE_ID,
-  onAuthStateChanged,
-  scheduleAuth,
-  signInScheduleGoogle,
-  signOutScheduleGoogle,
-  testScheduleFirestoreConnection,
-} from '../../services/firebaseScheduleClient';
-import {
-  ensureActiveScheduleConfig,
+  fetchScheduleFull,
   mapEntriesToJadwalMengajar,
   publishScheduleAndNotify,
   showBrowserTeachingNotification,
-  subscribeScheduleConfig,
-  subscribeScheduleEntries,
-  subscribeScheduleNotifications,
-  subscribeScheduleSupportDuties,
-  subscribeScheduleTeacherCodes,
-  subscribeScheduleTimeSlots,
-} from '../../services/scheduleFirestoreService';
+  subscribeScheduleEvents,
+} from '../../services/scheduleApiService';
 import {
   exportClassSchedulePdf,
   exportMasterSchedulePdf,
@@ -63,17 +49,21 @@ import { TeacherScheduleDashboard } from './TeacherScheduleDashboard';
 type ModuleTab = 'MY_SCHEDULE' | 'MATRIX' | 'TIME_SLOTS' | 'TEACHER_CODES' | 'SUPPORT';
 
 export const ScheduleModuleView: React.FC = () => {
-  const { state, currentUser, setCurrentView, showToast, saveJadwalMengajarBatch } = useApp();
+  const {
+    state,
+    currentUser,
+    setCurrentView,
+    showToast,
+    saveClass,
+    saveJadwalMengajarBatch,
+  } = useApp();
   const isAdmin = isUserAdminOrOperator(currentUser);
 
   const [activeTab, setActiveTab] = useState<ModuleTab>(isAdmin ? 'MATRIX' : 'MY_SCHEDULE');
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [cloudReachable, setCloudReachable] = useState<boolean | null>(null);
-  const [listenerError, setListenerError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
 
-  // Active semester config id derived from SiMantri schoolInfo
   const defaultAcademicYear = state.schoolInfo?.tahunAjaranAktif || '2026/2027';
   const defaultSemester: 'Ganjil' | 'Genap' =
     state.schoolInfo?.semesterAktif === 'Genap' ? 'Genap' : 'Ganjil';
@@ -82,14 +72,17 @@ export const ScheduleModuleView: React.FC = () => {
     [defaultAcademicYear, defaultSemester]
   );
 
-  // Real-time Firestore state
+  // Self-contained central server state (NO Google / NO Firestore / NO FCM)
   const [config, setConfig] = useState<ScheduleConfig | null>(null);
   const [timeSlots, setTimeSlots] = useState<ScheduleTimeSlot[]>([]);
   const [teacherCodes, setTeacherCodes] = useState<ScheduleTeacherCode[]>([]);
   const [entries, setEntries] = useState<ScheduleEntry[]>([]);
   const [duties, setDuties] = useState<ScheduleSupportDuty[]>([]);
+  const [teachingBlocks, setTeachingBlocks] = useState<TeacherCompiledSchedule[]>([]);
   const [notifications, setNotifications] = useState<ScheduleNotification[]>([]);
-  const [initializingConfig, setInitializingConfig] = useState(false);
+  const [notificationPrefsMap, setNotificationPrefsMap] = useState<
+    Record<string, TeacherNotificationPrefs>
+  >({});
 
   // Publish modal state
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -106,7 +99,7 @@ export const ScheduleModuleView: React.FC = () => {
   const [pdfTeacherId, setPdfTeacherId] = useState<string>('');
 
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
-  const firstNotifSnapshotRef = useRef(true);
+  const firstLoadRef = useRef(true);
 
   const notify = useCallback(
     (kind: 'success' | 'error' | 'info', msg: string) => {
@@ -117,149 +110,84 @@ export const ScheduleModuleView: React.FC = () => {
     [showToast]
   );
 
-  // Startup connection test & Auth listener
-  useEffect(() => {
-    let active = true;
-    testScheduleFirestoreConnection().then((ok) => {
-      if (active) setCloudReachable(ok);
-    });
-    const unsubAuth = onAuthStateChanged(scheduleAuth, (user) => {
-      if (!active) return;
-      setFirebaseUser(user);
-      setAuthReady(true);
-    });
-    return () => {
-      active = false;
-      unsubAuth();
-    };
-  }, []);
-
-  // Ensure config doc exists once an authenticated admin opens module
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    let cancelled = false;
-    setListenerError(null);
-
-    if (isAdmin) {
-      setInitializingConfig(true);
-      ensureActiveScheduleConfig({
-        academicYear: defaultAcademicYear,
-        semester: defaultSemester,
-        schoolName: state.schoolInfo?.namaSekolah || 'SMA Negeri 3 Tumijajar',
-        principalName: state.schoolInfo?.namaKepalaSekolah || '',
-        principalNip: state.schoolInfo?.nipKepalaSekolah || '',
-        targetJpPerClass: 47,
-      })
-        .catch((err) => {
-          if (!cancelled) {
-            setListenerError(
-              err instanceof Error ? err.message : 'Gagal menyiapkan dokumen jadwal di Firestore.'
-            );
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setInitializingConfig(false);
+  const loadSnapshot = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setLoadError(null);
+      try {
+        const snap = await fetchScheduleFull({
+          configId,
+          academicYear: defaultAcademicYear,
+          semester: defaultSemester,
         });
-    }
+        setConfig(snap.config);
+        setTimeSlots(snap.timeSlots || []);
+        setTeacherCodes(snap.teacherCodes || []);
+        setEntries(snap.entries || []);
+        setDuties(snap.duties || []);
+        setTeachingBlocks(snap.teachingBlocks || []);
+        setNotifications(snap.notifications || []);
+        setNotificationPrefsMap(snap.notificationPrefs || {});
 
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    authReady,
-    firebaseUser,
-    isAdmin,
-    configId,
-    defaultAcademicYear,
-    defaultSemester,
-    state.schoolInfo?.namaSekolah,
-    state.schoolInfo?.namaKepalaSekolah,
-    state.schoolInfo?.nipKepalaSekolah,
-  ]);
+        if (firstLoadRef.current) {
+          (snap.notifications || []).forEach((n) => seenNotifIdsRef.current.add(n.id));
+          firstLoadRef.current = false;
+        }
+      } catch (err: any) {
+        setLoadError(err?.message || 'Gagal memuat jadwal dari server pusat SiMantri.');
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [configId, defaultAcademicYear, defaultSemester]
+  );
 
-  // Real-time Firestore listeners (strictly gated on authReady && firebaseUser)
   useEffect(() => {
-    if (!authReady || !firebaseUser) {
-      setConfig(null);
-      setTimeSlots([]);
-      setTeacherCodes([]);
-      setEntries([]);
-      setDuties([]);
-      setNotifications([]);
-      return;
-    }
+    loadSnapshot(false);
+  }, [loadSnapshot]);
 
-    const onErr = (err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      setListenerError(msg);
-    };
-
-    const unsubs = [
-      subscribeScheduleConfig(configId, setConfig, onErr),
-      subscribeScheduleTimeSlots(configId, setTimeSlots, onErr),
-      subscribeScheduleTeacherCodes(configId, setTeacherCodes, onErr),
-      subscribeScheduleEntries(configId, setEntries, onErr),
-      subscribeScheduleSupportDuties(configId, setDuties, onErr),
-      subscribeScheduleNotifications(
-        configId,
-        (items) => {
-          setNotifications(items);
-          if (firstNotifSnapshotRef.current) {
-            items.forEach((n) => seenNotifIdsRef.current.add(n.id));
-            firstNotifSnapshotRef.current = false;
-            return;
+  // Real-time self-contained SSE listener with polling fallback
+  useEffect(() => {
+    const unsub = subscribeScheduleEvents({
+      onConnectionChange: (ok) => setLiveConnected(ok),
+      onUpdated: (payload) => {
+        if (!payload.configId || payload.configId === configId) {
+          loadSnapshot(true);
+        }
+      },
+      onPublished: (payload) => {
+        loadSnapshot(true);
+        const notif = payload.notification;
+        if (notif && !seenNotifIdsRef.current.has(notif.id)) {
+          seenNotifIdsRef.current.add(notif.id);
+          const forMe =
+            !currentUser ||
+            !notif.targetTeacherIds ||
+            notif.targetTeacherIds.length === 0 ||
+            notif.targetTeacherIds.includes(currentUser.id);
+          if (forMe) {
+            showBrowserTeachingNotification(notif.title, notif.message);
+            notify('info', `${notif.title}: ${notif.message}`);
           }
-          items.forEach((n) => {
-            if (!seenNotifIdsRef.current.has(n.id)) {
-              seenNotifIdsRef.current.add(n.id);
-              const forMe =
-                !currentUser ||
-                !n.targetTeacherIds ||
-                n.targetTeacherIds.length === 0 ||
-                n.targetTeacherIds.includes(currentUser.id);
-              if (forMe) {
-                showBrowserTeachingNotification(n.title, n.message);
-                notify('info', `${n.title}: ${n.message}`);
-              }
-            }
-          });
-        },
-        onErr
-      ),
-    ];
-
-    return () => {
-      unsubs.forEach((u) => u());
-    };
-  }, [authReady, firebaseUser, configId, currentUser, notify]);
-
-  const handleGoogleConnect = async () => {
-    setAuthBusy(true);
-    setListenerError(null);
-    try {
-      await signInScheduleGoogle();
-      notify('success', 'Terhubung ke Cloud Firestore.');
-    } catch (err: any) {
-      notify('error', `Gagal login Google: ${err?.message || 'Coba ulangi.'}`);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGoogleDisconnect = async () => {
-    setAuthBusy(true);
-    try {
-      await signOutScheduleGoogle();
-      notify('info', 'Koneksi Google Firestore diputus.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
+        }
+      },
+      onPrefsUpdated: (payload) => {
+        if (payload?.teacherId && payload?.prefs) {
+          setNotificationPrefsMap((prev) => ({
+            ...prev,
+            [payload.teacherId]: payload.prefs,
+          }));
+        }
+      },
+    });
+    return unsub;
+  }, [configId, currentUser, loadSnapshot, notify]);
 
   const activeConfig: ScheduleConfig = useMemo(
     () =>
       config || {
         id: configId,
+        configId,
         academicYear: defaultAcademicYear,
         semester: defaultSemester,
         isActive: true,
@@ -271,7 +199,6 @@ export const ScheduleModuleView: React.FC = () => {
         principalNip: state.schoolInfo?.nipKepalaSekolah || '',
         schoolName: state.schoolInfo?.namaSekolah || 'SMA Negeri 3 Tumijajar',
         pembudiPrograms: DEFAULT_PEMBUDI_PROGRAMS,
-        ownerId: firebaseUser?.uid || '',
       },
     [
       config,
@@ -281,12 +208,25 @@ export const ScheduleModuleView: React.FC = () => {
       state.schoolInfo?.namaKepalaSekolah,
       state.schoolInfo?.nipKepalaSekolah,
       state.schoolInfo?.namaSekolah,
-      firebaseUser?.uid,
     ]
   );
 
   const conflicts = useMemo(() => detectScheduleConflicts(entries), [entries]);
   const activeConflictsCount = conflicts.filter((c) => !c.isOverridden).length;
+  const classNames = useMemo(() => state.classes.map((c) => c.nama), [state.classes]);
+
+  const prePublishValidation = useMemo(
+    () =>
+      buildPrePublishValidation({
+        config: activeConfig,
+        timeSlots,
+        teacherCodes,
+        entries,
+        duties,
+        classNames,
+      }),
+    [activeConfig, timeSlots, teacherCodes, entries, duties, classNames]
+  );
 
   const handleSyncToAbsensiMapel = async () => {
     setSyncingAbsensi(true);
@@ -309,39 +249,35 @@ export const ScheduleModuleView: React.FC = () => {
   };
 
   const handlePublish = async () => {
-    if (!firebaseUser) {
-      notify('error', 'Hubungkan akun Google terlebih dahulu.');
-      return;
-    }
     setPublishing(true);
     try {
-      const affectedIds = Array.from(
-        new Set(entries.flatMap((e) => e.teacherIds || []))
-      );
-      const nextVer = await publishScheduleAndNotify({
+      const affectedIds = Array.from(new Set(entries.flatMap((e) => e.teacherIds || [])));
+      const result = await publishScheduleAndNotify({
         configId: activeConfig.id,
-        currentVersion: activeConfig.scheduleVersion,
         title: publishTitle,
         message: publishMessage,
         targetTeacherIds: affectedIds,
-        publishedByName: currentUser?.nama || firebaseUser.displayName || 'Admin',
+        publishedById: currentUser?.id || 'admin',
+        publishedByName: currentUser?.nama || 'Admin',
       });
-      // Also mirror into Absensi Mata Pelajaran state
+
       const mapped = mapEntriesToJadwalMengajar(
-        { ...activeConfig, scheduleVersion: nextVer },
+        { ...activeConfig, scheduleVersion: result.scheduleVersion },
         timeSlots,
         entries
       );
       if (mapped.length > 0) {
         await saveJadwalMengajarBatch(mapped);
       }
+
       setShowPublishModal(false);
+      await loadSnapshot(true);
       notify(
         'success',
-        `Jadwal versi v${nextVer} berhasil diterbitkan & notifikasi dikirim ke ${affectedIds.length} guru.`
+        `Jadwal versi v${result.scheduleVersion} diterbitkan (${result.compiledTeachers} guru disinkronkan untuk Web & Android).`
       );
     } catch (err: any) {
-      notify('error', `Gagal menerbitkan jadwal: ${err?.message || 'Pastikan akun adalah Admin.'}`);
+      notify('error', `Gagal menerbitkan jadwal: ${err?.message || 'Cek koneksi server.'}`);
     } finally {
       setPublishing(false);
     }
@@ -366,16 +302,20 @@ export const ScheduleModuleView: React.FC = () => {
     [setCurrentView]
   );
 
-  // Friendly fallback for non-admin teacher lookup
   const currentTeacherId = currentUser?.id || '';
-  const currentTeacherName = currentUser?.nama || firebaseUser?.displayName || 'Guru';
+  const currentTeacherName = currentUser?.nama || 'Guru';
+  const myCompiledSchedule = useMemo(
+    () => teachingBlocks.find((b) => b.teacherId === currentTeacherId) || null,
+    [teachingBlocks, currentTeacherId]
+  );
+  const myNotificationPrefs = notificationPrefsMap[currentTeacherId] || null;
 
   const tabs: Array<{ id: ModuleTab; label: string; icon: React.ReactNode; adminOnly?: boolean }> = [
-    { id: 'MY_SCHEDULE', label: 'Jadwal Mengajar Saya', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'MY_SCHEDULE', label: 'Jadwal & Notifikasi Saya', icon: <UserCheck className="w-4 h-4" /> },
     { id: 'MATRIX', label: 'Matriks Jadwal', icon: <Grid3X3 className="w-4 h-4" />, adminOnly: true },
     { id: 'TIME_SLOTS', label: 'Master Slot Waktu', icon: <CalendarClock className="w-4 h-4" />, adminOnly: true },
     { id: 'TEACHER_CODES', label: 'Kode Guru & Beban Kerja', icon: <Calculator className="w-4 h-4" />, adminOnly: true },
-    { id: 'SUPPORT', label: 'Piket, SAPA & Pembudi', icon: <ShieldCheck className="w-4 h-4" />, adminOnly: true },
+    { id: 'SUPPORT', label: 'Piket, SAPA, Wali & Pembudi', icon: <ShieldCheck className="w-4 h-4" />, adminOnly: true },
   ];
 
   const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
@@ -386,7 +326,7 @@ export const ScheduleModuleView: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            SMAN 3 Tumijajar • Cloud Firestore Real-Time
+            SMAN 3 Tumijajar • Server Pusat SiMantri {liveConnected ? '• Sinkron Langsung' : ''}
           </p>
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight mt-1">
             Manajemen Jadwal Pelajaran & Notifikasi Mengajar
@@ -414,7 +354,17 @@ export const ScheduleModuleView: React.FC = () => {
 
         {/* Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          {firebaseUser && isAdmin && (
+          <button
+            type="button"
+            onClick={() => loadSnapshot(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            title="Muat ulang data terbaru"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Muat Ulang
+          </button>
+
+          {isAdmin && (
             <>
               <button
                 type="button"
@@ -540,186 +490,133 @@ export const ScheduleModuleView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
               >
                 <Send className="w-3.5 h-3.5" />
-                Terbitkan & Kirim Notifikasi
+                Simpan & Publikasikan
               </button>
             </>
-          )}
-
-          {firebaseUser && (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleDisconnect}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs text-slate-500 hover:text-slate-900 border border-slate-200 rounded-lg bg-white"
-              title={`Terhubung sebagai ${firebaseUser.email || firebaseUser.uid}`}
-            >
-              <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline max-w-[140px] truncate">
-                {firebaseUser.email || 'Cloud'}
-              </span>
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
           )}
         </div>
       </div>
 
-      {/* Cloud Auth Gate */}
-      {!authReady ? (
-        <div className="py-16 text-center text-sm text-slate-500">
-          Menghubungkan ke layanan Cloud Firestore...
+      {/* Error Warning */}
+      {loadError && (
+        <div className="flex items-start gap-2.5 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3 text-xs text-rose-900">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <div className="font-semibold">Gagal terhubung ke server jadwal SiMantri</div>
+            <p className="mt-0.5 opacity-90">{loadError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadSnapshot(false)}
+            className="text-rose-700 font-semibold hover:underline shrink-0"
+          >
+            Coba Lagi
+          </button>
         </div>
-      ) : !firebaseUser ? (
-        <div className="border border-slate-200 rounded-xl bg-white p-8 max-w-xl mx-auto text-center space-y-4">
-          <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto">
-            <CloudOff className="w-6 h-6 text-slate-600" />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Hubungkan Akun Google untuk Akses Cloud Firestore
-            </h2>
-            <p className="text-sm text-slate-600">
-              Modul Jadwal Pelajaran tersimpan aman dan real-time di Cloud Firebase Firestore (proyek{' '}
-              <span className="font-mono text-xs">{SCHEDULE_FIREBASE_PROJECT_ID}</span>) agar dapat langsung dibaca oleh Web SiMantri dan Aplikasi Android SiMantri.
-            </p>
-          </div>
-          {cloudReachable === false && (
-            <p className="text-xs text-rose-600">
-              Periksa koneksi internet Anda — layanan Cloud Firestore sedang tidak terjangkau.
-            </p>
-          )}
-          <div className="pt-1">
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleConnect}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Cloud className="w-4 h-4" />
-              {authBusy ? 'Menghubungkan...' : 'Hubungkan Akun Google'}
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-400">
-            Database: <span className="font-mono">{SCHEDULE_FIRESTORE_DATABASE_ID}</span>
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Listener Error Warning */}
-          {listenerError && (
-            <div className="flex items-start gap-2.5 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3 text-xs text-rose-900">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold">Akses Cloud Firestore perlu diperiksa</div>
-                <p className="mt-0.5 break-all opacity-90">{listenerError}</p>
-                <p className="mt-1 text-rose-700">
-                  Jika muncul <em>permission-denied</em> saat menyimpan, pastikan UID akun Google Anda terdaftar di koleksi <code className="bg-rose-100 px-1 rounded">admins</code> di Firebase Console.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setListenerError(null)}
-                className="text-rose-500 hover:text-rose-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap gap-1 border-b border-slate-200">
-            {visibleTabs.map((t) => {
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
-                    active
-                      ? 'border-slate-900 text-slate-900'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {t.icon}
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Tab Content */}
-          {initializingConfig && !config ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              Menyiapkan konfigurasi jadwal semester aktif...
-            </div>
-          ) : (
-            <div className="pt-1">
-              {activeTab === 'MY_SCHEDULE' && (
-                <TeacherScheduleDashboard
-                  config={activeConfig}
-                  timeSlots={timeSlots}
-                  entries={entries}
-                  duties={duties}
-                  notifications={notifications}
-                  teacherId={currentTeacherId}
-                  teacherName={currentTeacherName}
-                  onOpenAbsensiMapel={handleOpenAbsensiMapel}
-                />
-              )}
-
-              {activeTab === 'MATRIX' && isAdmin && (
-                <ScheduleMatrixEditor
-                  configId={activeConfig.id}
-                  timeSlots={timeSlots}
-                  teacherCodes={teacherCodes}
-                  entries={entries}
-                  classes={state.classes}
-                  onNotify={notify}
-                />
-              )}
-
-              {activeTab === 'TIME_SLOTS' && isAdmin && (
-                <TimeSlotsManagerTab
-                  configId={activeConfig.id}
-                  timeSlots={timeSlots}
-                  onNotify={notify}
-                />
-              )}
-
-              {activeTab === 'TEACHER_CODES' && isAdmin && (
-                <TeacherCodesWorkloadTab
-                  configId={activeConfig.id}
-                  teacherCodes={teacherCodes}
-                  entries={entries}
-                  timeSlots={timeSlots}
-                  teachers={state.teachers}
-                  subjects={state.subjects}
-                  classes={state.classes}
-                  targetJpPerClass={activeConfig.targetJpPerClass}
-                  onNotify={notify}
-                />
-              )}
-
-              {activeTab === 'SUPPORT' && isAdmin && (
-                <SupportDutiesTab
-                  config={activeConfig}
-                  duties={duties}
-                  teachers={state.teachers}
-                  onNotify={notify}
-                />
-              )}
-            </div>
-          )}
-        </>
       )}
 
-      {/* Publish & Notify Modal */}
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+        {visibleTabs.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+                active
+                  ? 'border-slate-900 text-slate-900'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Tab Content */}
+      {loading && !config ? (
+        <div className="py-16 text-center text-sm text-slate-500">
+          Memuat data jadwal pelajaran dari server pusat SiMantri...
+        </div>
+      ) : (
+        <div className="pt-1">
+          {activeTab === 'MY_SCHEDULE' && (
+            <TeacherScheduleDashboard
+              config={activeConfig}
+              timeSlots={timeSlots}
+              entries={entries}
+              duties={duties}
+              notifications={notifications}
+              compiledSchedule={myCompiledSchedule}
+              notificationPrefs={myNotificationPrefs}
+              teacherId={currentTeacherId}
+              teacherName={currentTeacherName}
+              onPrefsUpdated={(prefs) =>
+                setNotificationPrefsMap((prev) => ({ ...prev, [prefs.teacherId]: prefs }))
+              }
+              onNotificationsChanged={() => loadSnapshot(true)}
+              onNotify={notify}
+              onOpenAbsensiMapel={handleOpenAbsensiMapel}
+            />
+          )}
+
+          {activeTab === 'MATRIX' && isAdmin && (
+            <ScheduleMatrixEditor
+              configId={activeConfig.id}
+              timeSlots={timeSlots}
+              teacherCodes={teacherCodes}
+              entries={entries}
+              classes={state.classes}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'TIME_SLOTS' && isAdmin && (
+            <TimeSlotsManagerTab
+              configId={activeConfig.id}
+              timeSlots={timeSlots}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'TEACHER_CODES' && isAdmin && (
+            <TeacherCodesWorkloadTab
+              configId={activeConfig.id}
+              teacherCodes={teacherCodes}
+              entries={entries}
+              timeSlots={timeSlots}
+              teachers={state.teachers}
+              subjects={state.subjects}
+              classes={state.classes}
+              targetJpPerClass={activeConfig.targetJpPerClass}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'SUPPORT' && isAdmin && (
+            <SupportDutiesTab
+              config={activeConfig}
+              duties={duties}
+              teachers={state.teachers}
+              classes={state.classes}
+              onSaveClass={saveClass}
+              onNotify={notify}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Pre-Publish Validation & Publish Modal */}
       {showPublishModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
-                Terbitkan Jadwal & Kirim Notifikasi
+                Simpan & Publikasikan Jadwal
               </h3>
               <button
                 type="button"
@@ -729,16 +626,72 @@ export const ScheduleModuleView: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4 text-sm">
+
+            <div className="p-5 space-y-4 text-sm overflow-y-auto flex-1">
               <p className="text-xs text-slate-600">
                 Versi jadwal akan dinaikkan dari <strong>v{activeConfig.scheduleVersion}</strong> ke{' '}
-                <strong>v{activeConfig.scheduleVersion + 1}</strong>, disinkronkan ke Absensi Mapel, dan dikirim sebagai notifikasi ke guru terdampak serta Aplikasi Android SiMantri.
+                <strong>v{activeConfig.scheduleVersion + 1}</strong>, blok jam berurutan otomatis digabung (Smart Block Merging), disinkronkan ke Absensi Mapel, serta dikirim ke Web & Aplikasi Android SiMantri.
               </p>
-              {activeConflictsCount > 0 && (
-                <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
-                  Perhatian: masih terdapat <strong>{activeConflictsCount}</strong> bentrok jadwal yang belum di-override.
+
+              {/* Ringkasan Validasi Sebelum Publish */}
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5 text-xs">
+                <div className="font-semibold text-slate-800 uppercase tracking-wide text-[11px]">
+                  Ringkasan Validasi Sebelum Publikasi
                 </div>
-              )}
+                <div className="grid grid-cols-2 gap-2 tabular-nums">
+                  <div className="flex items-center gap-1.5">
+                    {prePublishValidation.activeConflicts.length > 0 ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      Bentrok aktif: <strong>{prePublishValidation.activeConflicts.length}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>
+                      Blok mengajar: <strong>{prePublishValidation.totalTeachingBlocks}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {prePublishValidation.classesBelowTarget.length > 0 && (
+                  <div className="text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                    <strong>{prePublishValidation.classesBelowTarget.length} kelas</strong> di bawah target{' '}
+                    {activeConfig.targetJpPerClass} JP:{' '}
+                    {prePublishValidation.classesBelowTarget
+                      .slice(0, 5)
+                      .map((c) => `${c.className} (${c.currentJp})`)
+                      .join(', ')}
+                    {prePublishValidation.classesBelowTarget.length > 5 ? ', ...' : ''}
+                  </div>
+                )}
+
+                {prePublishValidation.classesAboveTarget.length > 0 && (
+                  <div className="text-rose-800 bg-rose-50 border border-rose-200 rounded px-2.5 py-1.5">
+                    <strong>{prePublishValidation.classesAboveTarget.length} kelas</strong> melebihi target{' '}
+                    {activeConfig.targetJpPerClass} JP:{' '}
+                    {prePublishValidation.classesAboveTarget
+                      .slice(0, 5)
+                      .map((c) => `${c.className} (${c.currentJp})`)
+                      .join(', ')}
+                  </div>
+                )}
+
+                {prePublishValidation.teachersWithoutSchedule.length > 0 && (
+                  <div className="text-slate-700 bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                    <strong>{prePublishValidation.teachersWithoutSchedule.length} guru</strong> berkode belum masuk matriks:{' '}
+                    {prePublishValidation.teachersWithoutSchedule
+                      .slice(0, 4)
+                      .map((t) => t.teacherName)
+                      .join(', ')}
+                    {prePublishValidation.teachersWithoutSchedule.length > 4 ? ', ...' : ''}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Judul Notifikasi</label>
                 <input
@@ -758,6 +711,7 @@ export const ScheduleModuleView: React.FC = () => {
                 />
               </div>
             </div>
+
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
@@ -773,7 +727,7 @@ export const ScheduleModuleView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                {publishing ? 'Menerbitkan...' : 'Terbitkan Sekarang'}
+                {publishing ? 'Mempublikasikan...' : 'Simpan & Publikasikan'}
               </button>
             </div>
           </div>

@@ -20,7 +20,7 @@ import {
   buildDisplayCode,
   detectScheduleConflicts,
 } from '../../types/schedule';
-import { saveScheduleEntriesBatch } from '../../services/scheduleFirestoreService';
+import { saveScheduleEntriesBatch } from '../../services/scheduleApiService';
 import { ClassItem } from '../../types';
 
 interface ScheduleMatrixEditorProps {

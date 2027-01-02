@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, Save, Sparkles, X, Plus } from 'lucide-react';
+import { ShieldCheck, Save, Sparkles, X, Plus, Users } from 'lucide-react';
 import {
   DAY_LABELS,
   DAY_LIST,
@@ -10,13 +10,15 @@ import {
   ScheduleSupportDuty,
   SupportDutyType,
 } from '../../types/schedule';
-import { saveScheduleConfigMeta, saveSupportDuty } from '../../services/scheduleFirestoreService';
-import { Teacher } from '../../types';
+import { saveScheduleConfigMeta, saveSupportDuty } from '../../services/scheduleApiService';
+import { ClassItem, Teacher } from '../../types';
 
 interface SupportDutiesTabProps {
   config: ScheduleConfig;
   duties: ScheduleSupportDuty[];
   teachers: Teacher[];
+  classes: ClassItem[];
+  onSaveClass: (cls: ClassItem) => Promise<boolean>;
   disabled?: boolean;
   onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
 }
@@ -25,6 +27,8 @@ export const SupportDutiesTab: React.FC<SupportDutiesTabProps> = ({
   config,
   duties,
   teachers,
+  classes,
+  onSaveClass,
   disabled,
   onNotify,
 }) => {
@@ -118,6 +122,24 @@ export const SupportDutiesTab: React.FC<SupportDutiesTabProps> = ({
       onNotify('error', `Gagal menghapus petugas: ${err?.message || 'Cek izin akses.'}`);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const [savingClassId, setSavingClassId] = useState<string | null>(null);
+
+  const handleWaliKelasChange = async (cls: ClassItem, waliKelas: string) => {
+    setSavingClassId(cls.id);
+    try {
+      const ok = await onSaveClass({ ...cls, waliKelas });
+      if (ok) {
+        onNotify('success', `Wali Kelas ${cls.nama} diperbarui menjadi ${waliKelas || '—'}.`);
+      } else {
+        onNotify('error', `Gagal menyimpan Wali Kelas ${cls.nama}.`);
+      }
+    } catch (err: any) {
+      onNotify('error', `Gagal menyimpan Wali Kelas: ${err?.message || 'Cek koneksi.'}`);
+    } finally {
+      setSavingClassId(null);
     }
   };
 
@@ -235,6 +257,70 @@ export const SupportDutiesTab: React.FC<SupportDutiesTabProps> = ({
                   })}
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Wali Kelas per Rombel (Synced with SiMantri Master Classes) */}
+      <div className="space-y-3 border-t border-slate-200 pt-6">
+        <div>
+          <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Users className="w-4 h-4 text-slate-700" />
+            Penetapan Wali Kelas per Rombel
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Terhubung langsung dengan Master Kelas SiMantri dan otomatis tampil pada dokumen PDF resmi per kelas serta jadwal induk.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-3 w-36">Rombel</th>
+                <th className="py-2.5 px-3 w-24">Fase</th>
+                <th className="py-2.5 px-3">Wali Kelas</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {classes.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center text-xs text-slate-400">
+                    Belum ada data kelas di Master Data SiMantri.
+                  </td>
+                </tr>
+              ) : (
+                classes.map((cls) => (
+                  <tr key={cls.id} className="hover:bg-slate-50/60">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">{cls.nama}</td>
+                    <td className="py-2.5 px-3 text-xs text-slate-500">{cls.fase}</td>
+                    <td className="py-2 px-3">
+                      <div className="flex items-center gap-2 max-w-md">
+                        <select
+                          value={cls.waliKelas || ''}
+                          disabled={disabled || savingClassId === cls.id}
+                          onChange={(e) => handleWaliKelasChange(cls, e.target.value)}
+                          className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md disabled:bg-slate-50"
+                        >
+                          <option value="">— Belum Ditetapkan —</option>
+                          {teachers.map((t) => (
+                            <option key={t.id} value={t.nama}>
+                              {t.nama}
+                            </option>
+                          ))}
+                          {cls.waliKelas && !teachers.some((t) => t.nama === cls.waliKelas) && (
+                            <option value={cls.waliKelas}>{cls.waliKelas}</option>
+                          )}
+                        </select>
+                        {savingClassId === cls.id && (
+                          <span className="text-[11px] text-slate-400">Menyimpan...</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
