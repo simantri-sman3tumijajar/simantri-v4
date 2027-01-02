@@ -219,3 +219,92 @@ CREATE INDEX IF NOT EXISTS idx_mobile_images_room_id ON mobile_scanner_images (r
 -- 9. Initial Bootstrap Seed (Default system version)
 INSERT OR IGNORE INTO app_state_meta (key, version, last_updated)
 VALUES ('master', 1, datetime('now'));
+
+-- 10. Self-Contained Schedule Management & Notification Tables (NO Google / NO FCM)
+CREATE TABLE IF NOT EXISTS schedule_configs (
+  config_id TEXT PRIMARY KEY,
+  academic_year TEXT NOT NULL,
+  semester TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  schedule_version INTEGER NOT NULL DEFAULT 1,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedule_time_slots (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  day_of_week INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_slots_cfg ON schedule_time_slots (config_id, day_of_week, sort_order);
+
+CREATE TABLE IF NOT EXISTS schedule_teacher_codes (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_codes_cfg ON schedule_teacher_codes (config_id);
+
+CREATE TABLE IF NOT EXISTS schedule_entries (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  day_of_week INTEGER NOT NULL,
+  time_slot_id TEXT NOT NULL,
+  class_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_entries_cfg ON schedule_entries (config_id);
+
+CREATE TABLE IF NOT EXISTS schedule_duties (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  day_of_week INTEGER NOT NULL,
+  duty_type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_duties_cfg ON schedule_duties (config_id);
+
+CREATE TABLE IF NOT EXISTS schedule_teaching_blocks (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  teacher_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_blocks_cfg ON schedule_teaching_blocks (config_id, teacher_id);
+
+CREATE TABLE IF NOT EXISTS schedule_notifications (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL,
+  schedule_version INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sched_notif_cfg ON schedule_notifications (config_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS schedule_notification_prefs (
+  teacher_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedule_sync_meta (
+  key TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL DEFAULT 1,
+  event_name TEXT NOT NULL,
+  payload TEXT,
+  updated_at TEXT NOT NULL
+);
+

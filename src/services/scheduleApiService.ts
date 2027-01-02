@@ -33,23 +33,57 @@ export interface ScheduleSnapshot {
 }
 
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...(init?.headers || {}),
-    },
-  });
-  let data: any = null;
+  let res: Response;
   try {
-    data = await res.json();
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(init?.headers || {}),
+      },
+    });
   } catch {
-    data = null;
+    throw new Error('Tidak dapat menjangkau server pusat SiMantri. Periksa koneksi internet Anda lalu coba lagi.');
   }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const rawText = await res.text();
+  let data: any = null;
+
+  if (contentType.includes('application/json')) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = null;
+    }
+  } else {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      // Returned HTML (e.g., SPA fallback index.html or edge error page)
+      if (/<!doctype html|<html/i.test(rawText)) {
+        throw new Error(
+          `Endpoint ${url.split('?')[0]} mengembalikan halaman HTML (${res.status}), bukan JSON API. Pastikan deployment Cloudflare Pages Functions terbaru sudah aktif.`
+        );
+      }
+      data = null;
+    }
+  }
+
   if (!res.ok || data?.success === false) {
-    throw new Error(data?.message || `Permintaan gagal (${res.status})`);
+    if (data?.message) {
+      throw new Error(data.message);
+    }
+    if (res.status === 404) {
+      throw new Error(`Endpoint ${url.split('?')[0]} tidak ditemukan (HTTP 404).`);
+    }
+    if (res.status >= 500) {
+      throw new Error(`Terjadi kesalahan server/database SiMantri (HTTP ${res.status}). Silakan coba beberapa saat lagi.`);
+    }
+    throw new Error(`Permintaan jadwal gagal (HTTP ${res.status}).`);
   }
+
   return data as T;
 }
 
